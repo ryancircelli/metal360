@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: 0BSD -->
 # Metal360
 
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Metal360-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ryancircelli)
+
 **Metal360** is a clean-room (`0BSD`) static-recompilation Xbox 360 packager, `.m360` single-file container toolkit, and native console launcher for **macOS (Apple Silicon)** and **iOS (zero-JIT native Metal)**.
 
 You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, or extracted game folder — plus any Title Updates and DLC you own. Metal360 recompiles the PowerPC executable ahead of time to native arm64 C++ via the pinned `rexglue-sdk` engine, derives all safety and optimization analyses automatically, and produces either a standalone macOS `.app` bundle or a zero-JIT signed iOS game module playable inside the native **Metal360** console launcher.
