@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Headless checks of an explicit engine build, locally or on a configured SSH host.
+No fork checkout, generated-code symlink, game data, or golden mutation.
+"""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--host', help='SSH destination; paths below belong to that host')
+    p.add_argument('--source', required=True, help='engine source root (contains CMakeLists.txt)')
+    p.add_argument('--build', required=True, help='already configured engine build directory')
+    p.add_argument('--buildq', help='build queue executable; required on macOS')
+    p.add_argument('--tests', default='unit|ppc|codegen', help='ctest name regex; UI/crash tests always excluded')
+    p.add_argument('--metal360', help='metal360 checkout: also run its Python unit tests')
+    a = p.parse_args()
+    if a.host:
+        args = [x for x in sys.argv[1:]]
+        i = args.index('--host'); del args[i:i + 2]
+        # Send our own source; no installation or shell interpolation of user paths.
+        cmd = 'python3 - ' + shlex.join(args)
+        return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', a.host, cmd],
+                              input=Path(__file__).read_bytes()).returncode
+    source, build = Path(a.source).expanduser().resolve(), Path(a.build).expanduser().resolve()
+    if not (source / 'CMakeLists.txt').is_file() or not (build / 'CMakeCache.txt').is_file():
+        p.error('pass engine source and configured build directories')
+    cache = (build / 'CMakeCache.txt').read_text()
+    configured = next((x.split('=', 1)[1] for x in cache.splitlines() if x.startswith('CMAKE_HOME_DIRECTORY:INTERNAL=')), '')
+    if not configured or Path(configured).resolve() != source:
+        p.error('--build was configured from a different --source')
+    q = a.buildq
+    if sys.platform == 'darwin' and not q:
+        q = os.environ.get('METAL360_BUILDQ', os.path.expanduser(os.environ.get('RUNQ_SPOOL', '~/Games/Xbox360/bo2-build/runq')) + '/bin/buildq')
+    out = build / 'metal360-check'; out.mkdir(exist_ok=True)
+    env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    failed = build_failed = False
+    steps = [('build', ([q, '--'] if q else []) + ['cmake', '--build', str(build), '--config', 'Release']),
+             ('unit', ['ctest', '--test-dir', str(build), '-C', 'Release', '--output-on-failure', '--no-tests=error',
+                       '-R', a.tests, '-E', 'crash|UI|dialog|window|present|ImGui|overlay|title app|A title'])]
+    m360 = Path(a.metal360).expanduser().resolve() if a.metal360 else None
+    if m360:
+        if not (m360 / 'src' / 'metal360').is_dir():
+            p.error('--metal360 is not a metal360 checkout')
+        steps.append(('metal360', [sys.executable, '-m', 'unittest', 'discover', '-s', str(m360 / 'tests'), '-t', str(m360)]))
+        env['PYTHONPATH'] = str(m360 / 'src')
+    for name, cmd in steps:
+        log = out / (name + '.log')
+        if build_failed and name == 'unit':   # the metal360 tests don't use the engine build, so they still run
+            print(f'SKIP {name} build failed | {log}'); continue
+        with log.open('wb') as f:
+            rc = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.STDOUT, cwd=m360 if name == 'metal360' else None).returncode
+        print(f'{"PASS" if rc == 0 else "FAIL"} {name} exit {rc} | {log}', flush=True)
+        failed |= rc != 0
+        build_failed |= name == 'build' and rc != 0
+    return int(failed)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

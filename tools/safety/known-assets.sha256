@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: 0BSD
+# SHA-256 of known game files and assets (rule S009). Filled by the local
+# release harness from the owner's own dumps: hashes only, never the files.

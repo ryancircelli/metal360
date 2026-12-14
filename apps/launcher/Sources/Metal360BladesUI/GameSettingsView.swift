@@ -1,0 +1,635 @@
+// SPDX-License-Identifier: 0BSD
+
+import Metal360LauncherCore
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Tri-state picker backing for optional boolean per-game overrides (`nil` = Global, `true` = On, `false` = Off).
+private enum TriStateOverride: Int, CaseIterable, Identifiable {
+    case global = 0
+    case on = 1
+    case off = 2
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .global: return "Global"
+        case .on: return "On"
+        case .off: return "Off"
+        }
+    }
+
+    init(boolValue: Bool?) {
+        switch boolValue {
+        case nil: self = .global
+        case true: self = .on
+        case false: self = .off
+        }
+    }
+
+    var boolValue: Bool? {
+        switch self {
+        case .global: return nil
+        case .on: return true
+        case .off: return false
+        }
+    }
+}
+
+/// Virtual gamepad per-game override choice (iOS).
+private enum TouchControlsChoice: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case always = "always"
+    case hidden = "hidden"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Auto"
+        case .always: return "Always On"
+        case .hidden: return "Hidden"
+        }
+    }
+
+    init(rawOverride: String?) {
+        switch rawOverride?.lowercased() {
+        case PerGameSettingsOverride.touchControlsAlways:
+            self = .always
+        case PerGameSettingsOverride.touchControlsHidden:
+            self = .hidden
+        default:
+            self = .auto
+        }
+    }
+
+    var rawOverride: String? {
+        switch self {
+        case .auto: return nil
+        case .always: return PerGameSettingsOverride.touchControlsAlways
+        case .hidden: return PerGameSettingsOverride.touchControlsHidden
+        }
+    }
+}
+
+/// Touch-native and controller-friendly Per-Game Settings sheet (iOS Portrait & Landscape + macOS).
+public struct GameSettingsView: View {
+    @ObservedObject public var viewModel: BladesLauncherViewModel
+    public let game: GameEntry
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var shaderCacheBytes: UInt64 = 0
+    @State private var shaderCacheStatusText: String = "Not yet compiled"
+    @State private var showClearCacheConfirmation: Bool = false
+
+    private let accent = BladesTheme.accent(for: .games)
+
+    public init(viewModel: BladesLauncherViewModel, game: GameEntry) {
+        self.viewModel = viewModel
+        self.game = game
+    }
+
+    private var liveGame: GameEntry {
+        viewModel.liveGame(for: game)
+    }
+
+    private var currentOverride: PerGameSettingsOverride {
+        viewModel.gameOverride(for: liveGame)
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    gameHeaderCard
+                    videoAndShadersCard
+                    #if os(iOS)
+                    controlsCard
+                    gameArchiveCard
+                    #endif
+                    resetSection
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+            }
+            .background(BladesTheme.canvasBackground.ignoresSafeArea())
+            .navigationTitle("Game Settings")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        viewModel.gameSettingsTarget = nil
+                        dismiss()
+                    }
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear {
+            refreshShaderCacheStatus()
+        }
+        .confirmationDialog(
+            "Clear Shader Cache for \(liveGame.displayName)?",
+            isPresented: $showClearCacheConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Shader Cache", role: .destructive) {
+                viewModel.clearShaderCache(for: liveGame)
+                refreshShaderCacheStatus()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Deletes only compiled Metal shaders in <support>/cache. Your game saves and savepoints are never touched.")
+        }
+    }
+
+    // MARK: - Section 1: Game Header
+
+    private var gameHeaderCard: some View {
+        BladeCard(accent: accent, isHighlighted: true) {
+            HStack(alignment: .top, spacing: 14) {
+                artworkThumbnail
+                    .frame(width: 84, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                    )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(liveGame.displayName)
+                        .font(.system(size: 18, weight: .heavy, design: .rounded))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                        .lineLimit(2)
+
+                    HStack(spacing: 6) {
+                        badgePill(liveGame.gameID.uppercased(), tint: accent)
+                        if let titleId = liveGame.titleId, !titleId.isEmpty {
+                            badgePill("TID \(titleId)", tint: BladesTheme.accent(for: .settings))
+                        }
+                        if !currentOverride.isEmpty {
+                            badgePill("CUSTOM", tint: BladesTheme.accent(for: .home))
+                        }
+                    }
+
+                    assetStatusSummary
+                }
+
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var artworkThumbnail: some View {
+        if let image = loadCoverImage(for: liveGame) {
+            image
+                .resizable()
+                .scaledToFill()
+        } else {
+            ZStack {
+                BladesTheme.coverGradient(for: liveGame.gameID)
+                Image(systemName: "opticaldisc.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.88))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var assetStatusSummary: some View {
+        switch liveGame.source {
+        case .macOSBundle(let bundleURL, _, _):
+            VStack(alignment: .leading, spacing: 2) {
+                Label("macOS Bundle • v\(liveGame.version)", systemImage: "macstudio.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
+                Text(bundleURL.path)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .lineLimit(2)
+            }
+
+        case .iOSModule(_, _, let assetsURL, let assetsImported):
+            if assetsImported, let assetsURL {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "opticaldisc.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(BladesTheme.accent(for: .home))
+                        Text(assetsURL.lastPathComponent)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                            .lineLimit(1)
+                    }
+                    if let m360 = liveGame.m360Metadata {
+                        Text(m360.badgeSummary)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(accent)
+                            .lineLimit(2)
+                    } else if let size = fileSize(at: assetsURL) {
+                        Text(M360ArchiveMetadata.formatByteCount(size))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                }
+            } else {
+                Label("Retail .m360 archive not yet imported", systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+            }
+        }
+    }
+
+    // MARK: - Section 2: Video & Shaders
+
+    private var videoAndShadersCard: some View {
+        BladeCard(accent: Color(red: 0.24, green: 0.72, blue: 0.96)) {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Video & Shaders", systemImage: "display")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                // Show FPS Counter
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Show FPS Counter")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text("Global: \(viewModel.settings.video.showFPS ? "On" : "Off")")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                    Picker("Show FPS Counter", selection: showFPSBinding) {
+                        ForEach(TriStateOverride.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                // Precompile Shaders Before Play
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Precompile Shaders Before Play")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text("Global: \(viewModel.settings.video.precompileShadersBeforePlay ? "On" : "Off")")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                    Picker("Precompile Shaders Before Play", selection: precompileBinding) {
+                        ForEach(TriStateOverride.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                // Render Scale
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Render Scale")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text(String(format: "Global: %.2gx", viewModel.settings.video.renderScale))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                    Picker("Render Scale", selection: renderScaleBinding) {
+                        Text("Global").tag(0.0)
+                        Text("0.75x").tag(0.75)
+                        Text("1.0x").tag(1.0)
+                        Text("1.5x").tag(1.5)
+                        Text("2.0x").tag(2.0)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                // Shader Cache Status & Actions
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("Shader Cache", systemImage: "flame.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text(shaderCacheStatusText)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(shaderCacheBytes > 0 ? BladesTheme.accent(for: .home) : BladesTheme.textSecondary)
+                    }
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            launchPrecompileButton
+                            clearCacheButton
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            launchPrecompileButton
+                            clearCacheButton
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var launchPrecompileButton: some View {
+        BladeActionButton(
+            "Launch & Precompile Shaders",
+            systemImage: "bolt.fill",
+            accent: accent,
+            isPrimary: true,
+            isDisabled: !liveGame.source.isReadyToLaunch
+        ) {
+            let target = liveGame
+            viewModel.gameSettingsTarget = nil
+            dismiss()
+            viewModel.launchGame(target, saveState: nil, forcePrecompileShaders: true)
+        }
+    }
+
+    private var clearCacheButton: some View {
+        BladeActionButton(
+            "Clear Shader Cache",
+            systemImage: "trash.fill",
+            accent: .orange,
+            isPrimary: false,
+            isDisabled: shaderCacheBytes == 0
+        ) {
+            showClearCacheConfirmation = true
+        }
+    }
+
+    // MARK: - Section 3: Controls (iOS)
+
+    #if os(iOS)
+    private var controlsCard: some View {
+        BladeCard(accent: Color(red: 0.20, green: 0.78, blue: 0.86)) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Controls", systemImage: "gamecontroller.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Virtual Gamepad")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("Virtual Gamepad", selection: touchControlsBinding) {
+                        ForEach(TouchControlsChoice.allCases) { choice in
+                            Text(choice.label).tag(choice)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                BladeActionButton(
+                    "Edit Touch Layout",
+                    systemImage: "slider.horizontal.below.rectangle",
+                    accent: Color(red: 0.20, green: 0.78, blue: 0.86),
+                    isPrimary: false
+                ) {
+                    viewModel.gameSettingsTarget = nil
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        viewModel.showTouchGamepadEditor = true
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Section 4: Game Archive (.m360 — iOS)
+
+    private var gameArchiveCard: some View {
+        BladeCard(accent: BladesTheme.accent(for: .saveStates)) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Game Archive (.m360)", systemImage: "shippingbox.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                if let m360 = liveGame.m360Metadata {
+                    Text(m360.badgeSummary)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(accent)
+                } else {
+                    Text("Import a single-file .m360 archive (Copy to Local or Link In-Place from iCloud Drive).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    if liveGame.m360Metadata != nil {
+                        BladeActionButton(
+                            viewModel.isImporting ? "Merging…" : "Merge DLC / Update (.m360)",
+                            systemImage: "plus.rectangle.on.folder.fill",
+                            accent: accent,
+                            isPrimary: true,
+                            isDisabled: viewModel.isImporting
+                        ) {
+                            viewModel.triggerMergeM360(for: liveGame)
+                        }
+                    }
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            importCopyButton
+                            importLinkButton
+                            importURLButton
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            importCopyButton
+                            importLinkButton
+                            importURLButton
+                        }
+                    }
+
+                    // This sheet covers the launcher's status banner, so import results show here too.
+                    if let error = viewModel.errorMessage {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.orange)
+                    } else if let status = viewModel.statusMessage {
+                        Text(status)
+                            .font(.system(size: 12))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+
+                    if viewModel.hasBookmarkedAsset(for: liveGame) {
+                        BladeActionButton(
+                            "Unlink Archive",
+                            systemImage: "link.badge.minus",
+                            accent: .orange,
+                            isPrimary: false,
+                            isDisabled: viewModel.isImporting
+                        ) {
+                            viewModel.unlinkAsset(for: liveGame)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var importCopyButton: some View {
+        BladeActionButton(
+            viewModel.isImporting ? "Importing…" : "Import / Replace (.m360)",
+            systemImage: "opticaldisc.fill",
+            accent: BladesTheme.accent(for: .saveStates),
+            isPrimary: liveGame.m360Metadata == nil,
+            isDisabled: viewModel.isImporting
+        ) {
+            viewModel.triggerM360Import(context: .games(gameID: liveGame.gameID))
+        }
+    }
+
+    private var importLinkButton: some View {
+        BladeActionButton(
+            "Link In-Place (.m360)",
+            systemImage: "link",
+            accent: BladesTheme.accent(for: .saveStates),
+            isPrimary: false,
+            isDisabled: viewModel.isImporting
+        ) {
+            viewModel.triggerM360LinkImport(context: .games(gameID: liveGame.gameID))
+        }
+    }
+
+    private var importURLButton: some View {
+        BladeActionButton(
+            "Download from URL…",
+            systemImage: "network",
+            accent: BladesTheme.accent(for: .saveStates),
+            isPrimary: false,
+            isDisabled: viewModel.isImporting
+        ) {
+            viewModel.triggerURLDownload()
+        }
+    }
+    #endif
+
+    // MARK: - Section 5: Reset to Global Defaults
+
+    private var resetSection: some View {
+        HStack {
+            BladeActionButton(
+                "Reset to Global Defaults",
+                systemImage: "arrow.counterclockwise",
+                accent: BladesTheme.accent(for: .settings),
+                isPrimary: false,
+                isDisabled: currentOverride.isEmpty
+            ) {
+                viewModel.resetGameOverrides(for: liveGame)
+            }
+            Spacer()
+        }
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - Bindings & Helpers
+
+    private var showFPSBinding: Binding<TriStateOverride> {
+        Binding(
+            get: { TriStateOverride(boolValue: currentOverride.showFPS) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.showFPS = newValue.boolValue }
+            }
+        )
+    }
+
+    private var precompileBinding: Binding<TriStateOverride> {
+        Binding(
+            get: { TriStateOverride(boolValue: currentOverride.precompileShadersBeforePlay) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.precompileShadersBeforePlay = newValue.boolValue }
+            }
+        )
+    }
+
+    private var renderScaleBinding: Binding<Double> {
+        Binding(
+            get: { currentOverride.renderScale ?? 0.0 },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) {
+                    $0.renderScale = newValue > 0.0 ? newValue : nil
+                }
+            }
+        )
+    }
+
+    private var touchControlsBinding: Binding<TouchControlsChoice> {
+        Binding(
+            get: { TouchControlsChoice(rawOverride: currentOverride.touchControlsOverride) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) {
+                    $0.touchControlsOverride = newValue.rawOverride
+                }
+            }
+        )
+    }
+
+    private func refreshShaderCacheStatus() {
+        shaderCacheBytes = viewModel.shaderCacheSizeBytes(for: liveGame)
+        shaderCacheStatusText = viewModel.shaderCacheStatus(for: liveGame)
+    }
+
+    private func badgePill(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tint.opacity(0.24)))
+            .overlay(Capsule().strokeBorder(tint.opacity(0.6), lineWidth: 1))
+    }
+
+    private func fileSize(at url: URL) -> UInt64? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = (attrs[.size] as? NSNumber)?.uint64Value
+        else {
+            return nil
+        }
+        return size
+    }
+
+    private func loadCoverImage(for game: GameEntry) -> Image? {
+        if let data = GameArtworkLoader.loadArtworkData(
+            for: game,
+            bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL,
+            useUserDefaultsBookmarkFallback: true
+        ) {
+            #if os(macOS)
+            if let nsImg = NSImage(data: data) {
+                return Image(nsImage: nsImg)
+            }
+            #else
+            if let uiImg = UIImage(data: data) {
+                return Image(uiImage: uiImg)
+            }
+            #endif
+        }
+        #if os(macOS)
+        if case .macOSBundle(let bundleURL, _, _) = game.source {
+            return Image(nsImage: NSWorkspace.shared.icon(forFile: bundleURL.path))
+        }
+        #endif
+        return nil
+    }
+}

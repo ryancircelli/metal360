@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: 0BSD
+# Content-safety scan of staged files. Enable with: git config core.hooksPath .githooks
+set -e
+root=$(git rev-parse --show-toplevel)
+files=$(git diff --cached --name-only --diff-filter=ACMR -z | tr '\0' '\n')
+[ -z "$files" ] && exit 0
+# Scan the staged content, not the working tree: export the index to a temp dir.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git checkout-index --prefix="$tmp/" --stdin <<EOF2
+$files
+EOF2
+cd "$tmp"
+printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 python3 "$root/tools/safety/scan.py" --root "$tmp"

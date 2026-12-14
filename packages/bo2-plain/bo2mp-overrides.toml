@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: 0BSD
+# Retail TU2 default_mp.xex. Replace the cg_fov getter's result at its camera uses.
+# Both projection setup and the main camera calculation keep the local-client
+# index in r30. The auxiliary camera projection keeps it in r29.
+[[midasm_hook]]
+address = 0x821AFD00
+name = "Bo2LocalFieldOfView"
+registers = ["r30", "f1"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x821B0294
+name = "Bo2LocalFieldOfView"
+registers = ["r30", "f1"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8219F4EC
+name = "Bo2LocalFieldOfView"
+registers = ["r29", "f1"]
+after_instruction = true
+
+# Retail TU2 default_mp.xex: generic spin-wait poll/wake hook addresses
+# (see rexglue-sdk src/kernel/thread_spin.cpp).
+
+# Worker dispatch poll site inside default_mp.xex (0x8284B208).
+[[midasm_hook]]
+address = 0x8284B208
+name = "rex_guest_poll"
+after_instruction = true
+
+# Work-queue enqueue sites inside default_mp.xex that wake parked worker threads.
+[[midasm_hook]]
+address = 0x8284A9BC
+name = "rex_guest_work_posted"
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8284AC30
+name = "rex_guest_work_posted"
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8284B47C
+name = "rex_guest_work_posted"
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x8284B9BC
+name = "rex_guest_work_posted"
+after_instruction = true
+
+# Command-buffer entry (sub_824032D8): check deferred runtime.relaunch on the game's thread.
+[[midasm_hook]]
+address = 0x824032D8
+name = "rex_guest_check_relaunch"

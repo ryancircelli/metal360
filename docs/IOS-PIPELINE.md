@@ -1,0 +1,189 @@
+<!-- SPDX-License-Identifier: 0BSD -->
+# Metal360 iOS Pipeline (Zero-JIT Native Metal)
+
+Metal360 brings ahead-of-time statically recompiled Xbox 360 titles to **iOS 17+ (`arm64-iphoneos`)** using native **Metal** rendering, **zero JIT**, and a **`.m360`-only** single-file asset workflow.
+
+Because Xbox 360 PowerPC binaries are recompiled ahead of time to native arm64 C++ and linked into signed `.dylib` modules inside the `.ipa`, Metal360 requires no `MAP_JIT`, no `pthread_jit_write_protect_np`, and no runtime code generation — making it fully compatible with standard iOS W^X code signing (Xcode, TestFlight, AltStore, Feather).
+
+---
+
+## 1. Architecture Overview
+
+```text
+Metal360Launcher.app (iOS, arm64)
+├── Metal360Launcher                  # Portrait SwiftUI launcher + forced-landscape UIKit Metal host
+├── Metal360.entitlements             # extended-virtual-addressing + increased-memory-limit
+├── GameModules/
+│   ├── bo2/GameModule.json           # Per-title metadata (title_id, dylib, launch_modules, companion_dlls)
+│   ├── nfsmw/GameModule.json
+│   └── ...
+└── Frameworks/
+    ├── librexbase.dylib              # Shared ReXGlue runtime (signed)
+    ├── librexkernel.dylib
+    ├── librexgpu-xenos-metal.dylib   # Native Metal Xenos GPU backend
+    ├── libSDL3.0.dylib               # UIKit + CoreAudio + MFi/GCController
+    ├── FFmpeg.framework/             # LGPL-2.1 dynamic framework (for IPA distribution)
+    ├── libmspack.framework/          # LGPL-2.1 dynamic framework (for IPA distribution)
+    ├── libgame_bo2.dylib             # Recompiled BO2 SP (RTLD_LOCAL)
+    ├── libgame_bo2mp.dylib           # Recompiled BO2 MP/Zombies companion XEX (RTLD_LOCAL)
+    └── libgame_<id>.dylib            # Additional embedded signed game modules
+
+<App Sandbox>/Documents/Metal360/
+├── Library/
+│   ├── bo2.m360                      # User-imported single-file .m360 container (base + TU + DLC + meta/)
+│   ├── nfsmw.m360                    # Auto-routed by Title ID read from the .m360 header/TOC
+│   └── ...
+├── Saves/<game_id>/                  # Per-title saves, profiles, and shader caches
+└── Savepoints/<game_id>/*.rexsp      # Save states
+```
+
+---
+
+## 2. `.m360`-Only iOS Workflow & Automatic `title_id` Routing
+
+On iOS, games are supplied exclusively as **single-file `.m360` archives** (see [M360-FORMAT.md](M360-FORMAT.md)):
+
+1. **Pack on macOS:** Pack your retail ISO, GOD (SVOD) dump, or extracted game folder — together with STFS Title Updates, DLC, box art (`--cover`), and Metal shader seeds (`--shader-seed-dir`) — into one `.m360` file:
+   ```sh
+   metal360 pack-m360 \
+     --content-tree /path/to/Content/0000000000000000/415608C3 \
+     --cover /path/to/cover.png \
+     --shader-seed-dir /path/to/shader_seed \
+     -o bo2.m360
+   ```
+   To add or update cover art or shader seeds later without rewriting multi-gigabyte game data, use millisecond tail-append merge:
+   ```sh
+   metal360 merge-m360 bo2.m360 --shader-seed-dir /path/to/shader_seed --cover /path/to/cover.png
+   ```
+2. **Import on iOS:** Transfer the `.m360` file via AirDrop, iCloud Drive, USB Files, or the in-app **Import `.m360`** picker (`UIDocumentPickerViewController`).
+3. **Automatic `title_id` routing:** The launcher validates the 64-byte `.m360` header and JSON TOC in under 2 ms, reads `title_id` (e.g. `415608C3`), matches it against the embedded `GameModule.json` catalog, extracts `meta/cover.png` (or `cover.jpg`) directly for the library card, and mounts the archive via stateless `pread()` with zero extraction and zero `mmap` virtual-address pressure.
+
+---
+
+## 3. True In-App Multi-Game Switching & Companion Modules
+
+### In-App Multi-Game Switching (`rex_ios_request_shutdown` + `RTLD_LOCAL`)
+- Every embedded `libgame_<id>.dylib` is loaded with **`RTLD_LOCAL`** through the engine's game-registrar bridge so multiple recompiled titles never collide on global PPC symbol tables.
+- Exiting a running game invokes **`rex_ios_request_shutdown()`**, cleanly draining the Metal command queue, tearing down guest threads and VFS mounts, releasing the 4 GiB guest address reservation, and returning to the launcher — allowing seamless **in-app switching** between any number of games in one session without force-quitting the app.
+
+### Companion-XEX Handoff (`XamLoaderLaunchTitle`)
+- Titles with separate campaign and multiplayer/Zombies executables (**Call of Duty: Black Ops II** and **Call of Duty: Black Ops**, `default.xex` ↔ `default_mp.xex`) appear as a **single unified card** in the launcher.
+- When the game calls `XamLoaderLaunchTitle`, the iOS host seamlessly hands off to the embedded companion dylib (e.g. `libgame_bo2mp.dylib` or `libgame_bo1_mp.dylib`) with launch data preserved.
+
+### Multi-DLL Companion Module Support
+- Titles that dynamically load XEX-format DLLs or facade modules at runtime are compiled ahead of time and bundled alongside the main module:
+  - **Halo 3:** `WaveShell-Xbox.dll`, `WavesLibDLL.dll`, `waves/L360.dll`, `waves/Q10.dll`
+  - **Forza Horizon:** `SpeechFacade_default.xex`, `XMediaFacade_default.xex`
+  - **Need for Speed: Hot Pursuit (2010):** `Alaska.xex.DLL`
+  - **Need for Speed: Most Wanted (2012):** `HAWAII.XEX.DLL`
+
+---
+
+## 4. Presentation, Input & Shader Precompilation
+
+- **Portrait Launcher + Forced-Landscape Gameplay:** The 2008 NXE-inspired SwiftUI launcher runs naturally in **portrait** for one-handed browsing and importing; launching any game automatically transitions the UIKit `CAMetalLayer` host view controller to **forced landscape** (`UIInterfaceOrientationMaskLandscape`).
+- **Wing-Mounted UIKit Multi-Touch Gamepad:** Native UIKit multi-touch overlay mounted on the left and right wings of the landscape viewport (floating or fixed dual thumbsticks, D-Pad, `A`/`B`/`X`/`Y` diamond, analog `LT`/`RT` and `LB`/`RB` shoulders, `Back`/`Guide`/`Start` pills, haptic feedback, and drag-to-reposition layout persistence). Automatically hides when a physical Bluetooth/MFi controller (`GCController`) is connected, merging touch and hardware input through `rex::hid::TouchInputBridge`.
+- **Show FPS HUD:** Per-game and global toggle for a lightweight on-screen frame-rate counter.
+- **Shader Precompilation (`Warming Shaders` + Precompile Before Play):**
+  - `.m360` archives containing `meta/shader_seed/<TITLE_ID>.{xsh,metal.xpso}` automatically feed `MetalPipelineCache` at startup.
+  - When **Precompile Before Play** is enabled, the iOS host displays a live **`Warming Shaders`** progress overlay backed by the engine's C-ABI shader-precompile progress callback before presenting gameplay, eliminating mid-game shader compilation stutters.
+
+---
+
+## 5. Required Entitlements & 16 KiB Page Alignment
+
+ReXGlue reserves a contiguous **4 GiB+ guest virtual address space** (`0x100000000` virtual + physical alias views). The iOS app requires two Apple kernel entitlements (template at [templates/ios/Metal360.entitlements](../templates/ios/Metal360.entitlements)):
+
+1. **`com.apple.developer.kernel.extended-virtual-addressing` (`true`)** — Xcode capability *Extended Virtual Addressing*, permitting contiguous 4 GiB+ guest `mmap` reservations on 64-bit iOS 17+ devices.
+2. **`com.apple.developer.kernel.increased-memory-limit` (`true`)** — Xcode capability *Increased Memory Limit*, raising the Jetsam physical RAM ceiling so 512 MiB Xbox 360 RAM plus Metal render targets and texture caches fit comfortably.
+
+> **16 KiB Pages:** iOS arm64 uses 16 KiB host pages (matching Apple Silicon macOS). The SDK automatically enables `REX_PHYSICAL_OFFSET_IN_CODE=1` on `APPLE` + `arm64`, adding the `0xE0000000` physical view offset in recompiled code without needing 4 KiB `mmap` granularity.
+
+---
+
+## 6. Cross-Compiling & Packing an iOS `.ipa`
+
+### 6.1 Cross-Compile the `rexglue-sdk` Runtime (`ios-arm64`)
+
+```sh
+cmake --preset ios-arm64
+cmake --build --preset ios-arm64-release -- -j 4
+```
+
+Key iOS CMake configuration details:
+- Deployment target: `iOS 17.0`, `-arch arm64`, `REX_PLATFORM_IOS=1`.
+- Native Metal backend (`rexgpu-xenos-metal`) with UIKit `CAMetalLayer` presentation (`REXGLUE_GPU_VULKAN=OFF`, `REX_METAL_NO_CONVERTER=1`).
+- SDL3 configured with `uikit`, `metal`, `coreaudio`, `mfi`, `virtual` (`SDL_HIDAPI_LIBUSB=OFF`, `SDL_DIALOG=OFF`, `SDL_VULKAN=OFF`).
+- `posix_spawn` split-screen and host AIR CLI optimizer are disabled on `REX_PLATFORM_IOS`; single-copy mode and precompiled iOS `.metallib` / runtime `MTLDevice` compilation are used instead.
+
+### 6.2 Build the Unsigned Launcher IPA & Pack Game Dylibs
+
+```sh
+# 1. Build unsigned Payload/Metal360Launcher.app IPA (no Apple Developer account required)
+apps/launcher/scripts/build_ios_ipa.sh ./out/Metal360Launcher.ipa
+
+# 2. Embed compiled arm64-iphoneos game dylibs + shared rex* runtime frameworks into the IPA
+python3 apps/launcher/scripts/pack_ios_game_ipa.py \
+  --base-ipa ./out/Metal360Launcher.ipa \
+  --output ./out/Metal360-iOS.ipa \
+  ...
+```
+
+Run `python3 apps/launcher/scripts/pack_ios_game_ipa.py --help` for the full set of `--game` / `--sdk-lib-dir` / `--framework` flags.
+
+---
+
+## 7. LGPL-2.1 Compliance on iOS (`FFmpeg` & `libmspack`)
+
+For iOS `.ipa` distribution under **LGPL-2.1 Section 6**:
+- Bundle `FFmpeg` (`libavutil` + `libavcodec`) and `libmspack` as **dynamic `.framework` binaries** inside `Metal360Launcher.app/Frameworks/` (`FFmpeg.framework`, `libmspack.framework`) signed with the app's provisioning profile, rather than statically linking them into the main binary.
+- Provide the corresponding LGPL-2.1 source archive and build scripts so users can rebuild and re-sign replacement frameworks in the `.ipa`.
+- `src/metal360/ios.py` tracks `lgpl_frameworks` explicitly in the iOS bundle manifest so packaging verification catches missing dynamic frameworks.
+
+---
+
+## 8. Self-Hosted AltStore / Feather `source.json` Feed
+
+You can host your own private AltStore or Feather app source on any HTTPS server (e.g. a local web server, GitHub Pages, or a private VPN host) to install and update your self-built `.ipa` over the air:
+
+1. Host the built `.ipa`, an icon PNG, and a `source.json` manifest over HTTPS at `https://<your-host>/source.json`:
+
+```json
+{
+  "name": "Metal360 (Self-Hosted)",
+  "identifier": "io.metal360.source",
+  "sourceURL": "https://<your-host>/source.json",
+  "apps": [
+    {
+      "name": "Metal360",
+      "bundleIdentifier": "io.metal360.launcher",
+      "developerName": "Metal360 Contributors",
+      "subtitle": "Native Metal Xbox 360 Static Recompilation Launcher",
+      "localizedDescription": "Zero-JIT ahead-of-time recompiled Xbox 360 launcher for iOS. Bring your own legally dumped .m360 archives.",
+      "iconURL": "https://<your-host>/icon.png",
+      "tintColor": "#107C10",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-14",
+          "localizedDescription": "Unified .m360 launcher with in-app multi-game switching and shader precompilation.",
+          "downloadURL": "https://<your-host>/Metal360-iOS.ipa",
+          "size": 0
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.developer.kernel.extended-virtual-addressing",
+          "com.apple.developer.kernel.increased-memory-limit"
+        ],
+        "privacy": {}
+      }
+    }
+  ]
+}
+```
+
+2. Update `"size"` to the exact byte size of `Metal360-iOS.ipa` (`stat -f%z Metal360-iOS.ipa`).
+3. In **AltStore** or **Feather**, add `https://<your-host>/source.json` under **Sources** and tap **Install**.
+4. Import your `.m360` files via the Files app or AirDrop and launch directly from the Metal360 library.

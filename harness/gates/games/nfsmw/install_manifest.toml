@@ -1,0 +1,20 @@
+# Read by tools/gates/install_guard.py: gate.py install refuses an app that lacks these or lacks a PASS record for each gate on the same build.
+binaries = ["nfsmw", "libusb-1.0.dylib"]   # Contents/MacOS
+required_paths = ["Resources/runtime", "Resources/AppIcon.icns"]
+gates = ["boot", "guide", "open", "cache", "drive"]
+required_support_files = ["**/NAME/NAME"] # career save payload; the console/title IDs are profile-specific
+
+# Reviewed 11-27 against the installed fork apps (theory-metal360-cutover section 3). Each pattern is a loss the
+# switch to metal360 means to make; gate.py install allows only these (plus --allow-loss) and refuses anything else.
+[allow_loss]
+"file:MacOS/librexgpu-metal.dylib" = "v0.11 engine: GPU backends are librexgpu.dylib + librexgpu-xenos-metal.dylib"
+"file:MacOS/librexgpu-xenos.dylib" = "v0.11 engine: renamed librexgpu-xenos-{metal,vulkan,null}.dylib"
+"file:MacOS/librexruntime.dylib" = "v0.11 engine: runtime split into librexkernel/librexapp/librexbase"
+"file:Resources/runtime/*.toml" = "fork settings file; metal360 builds the package [runtime.cvars] into the app"
+"plist-key:BO2PackedBy" = "fork packer stamp; metal360 writes Metal360Build"
+"dir:PlugIns" = "fork shader plug-in bundle (only shader_seed/454107D9.xsh + .metal.xpso); the new app ships the union list in Resources/shader_seed + shader_prebuild, and install step 4e adds the old shipped list to the owner's cache"
+"dir:PlugIns/ShaderLibrary.bundle" = "same as dir:PlugIns (review 12-08: the known plug-in only, not any PlugIns folder)"
+"file:PlugIns/ShaderLibrary.bundle/*" = "same as dir:PlugIns"
+"dir:MacOS/shader_seed" = "fork symlink to ../Resources/runtime/shader_seed; metal360 app keeps its list in Resources/shader_seed"
+"file:Resources/data/game/console_id.txt" = "legacy fork build artifact absent in retail ISO; saves use profile-specific console IDs under Application Support"
+"plist-key:Rex*" = "fork launcher keys; the metal360 launcher reads Metal360Game/Metal360SupportName/Metal360DataEnv"

@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Use the installed build pool for any source/build layout, including metal360."""
+import os
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from queue_client import backend
+os.execv(backend('buildq'), [backend('buildq'), *sys.argv[1:]])

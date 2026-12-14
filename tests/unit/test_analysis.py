@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: 0BSD
+"""Stage 6b on synthetic generated code: derivations, determinism, the exit-9 contract."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from metal360.analysis import derive, model, run
+from metal360.errors import Exit, Metal360Error
+from tests.fixtures import codegen_synth as synth
+
+
+class Analysis(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.tmp = Path(t.name)
+
+    def scan(self, **kw):
+        d = synth.write_tree(self.tmp / "cg", **kw)
+        return d, model.scan_codegen(d, jobs=1)
+
+    def test_scan_finds_functions(self):
+        _, funcs = self.scan()
+        self.assertEqual([hex(f.addr) for f in funcs[:3]], ["0x82000100", "0x82000120", "0x82000140"])
+        self.assertEqual(funcs[0].loops[0]["loads"], 1)
+        self.assertEqual(funcs[0].loops[0]["calls"], 0)
+
+    def test_call_regex_accepts_v011_tail_calls(self):
+        for line in ("\t__imp__KeSetCurrentStackPointers(ctx, base);",
+                     "\tREX_MUSTTAIL return __imp__KeSetCurrentStackPointers(ctx, base);"):
+            self.assertEqual(model.CALL_RE.match(line).group(2), "KeSetCurrentStackPointers")
+
+    def test_barriers_polling_loop(self):
+        d, funcs = self.scan()
+        r = derive.derive_barriers(funcs, None)
+        self.assertEqual(r.status, "derived")
+        why = {(s["function"], s["label"]): s["why"] for s in r.data["sites"]}
+        self.assertEqual(why[("0x82000100", "loc_82000100")], "poll")
+        self.assertEqual(len(why), 1)
+
+    def test_hooks_need_the_image(self):
+        d, funcs = self.scan(with_image=False)
+        img = model.read_image(d)
+        self.assertEqual(derive.derive_hooks(funcs, img).status, "underivable")
+
+    def test_hooks_with_image(self):
+        d, funcs = self.scan()
+        r = derive.derive_hooks(funcs, model.read_image(d))
+        self.assertEqual(r.status, "derived")
+        self.assertIn("0x82000100", r.data["address_taken"])     # a pointer in data and a constant in code
+        self.assertEqual(r.data["indirect_call_sites"], ["0x82000158"])
+
+    def test_setjmp_longjmp_and_locals(self):
+        _, funcs = self.scan()
+        r = derive.derive_setjmp(funcs, None)
+        self.assertEqual((r.status, r.data["setjmp"], r.data["longjmp"]), ("derived", "0x82000200", "0x82000300"))
+        self.assertEqual(r.data["sites"][0]["locals"], [30])
+
+    def test_setjmp_with_callee_saved_registers_as_locals(self):
+        # Codegen that keeps r14-r31/f14-f31 in C++ locals writes `REX_STORE_U64(ctx.r3.u32 + 0, r14.u64)` (BO2's
+        # package); the scan found no setjmp there.
+        import re
+        d = synth.write_tree(self.tmp / "cg")
+        for f in model.recomp_sources(d):
+            f.write_text(re.sub(r"ctx\.([rf](?:1[4-9]|2\d|3[01]))\.", r"\1.", f.read_text()))
+        r = derive.derive_setjmp(model.scan_codegen(d, jobs=1), None)
+        self.assertEqual((r.status, r.data["setjmp"], r.data["longjmp"]), ("derived", "0x82000200", "0x82000300"))
+
+    def test_setjmp_ambiguous_is_underivable(self):
+        _, funcs = self.scan(two_setjmp=True)
+        self.assertEqual(derive.derive_setjmp(funcs, None).status, "underivable")
+
+    def test_setjmp_ignores_fiber_context_restore(self):
+        _, funcs = self.scan(fiber_longjmp=True)
+        r = derive.derive_setjmp(funcs, None)
+        self.assertEqual((r.status, r.data["longjmp"]), ("derived", "0x82000300"))
+
+    def test_stack_thread_size(self):
+        _, funcs = self.scan()
+        r = derive.derive_stack(funcs, None)
+        self.assertEqual(r.data["max_frame"], 96)
+        self.assertEqual(r.data["thread_create_sites"][0]["stack_size"], 0)
+
+    def test_run_writes_files_and_is_deterministic(self):
+        d, _ = self.scan()
+        o1, o2 = self.tmp / "o1", self.tmp / "o2"
+        run.analyse(d, o1, jobs=1)
+        run.analyse(d, o2, jobs=2)
+        names = sorted(p.name for p in o1.iterdir())
+        self.assertEqual(names, sorted(p.name for p in o2.iterdir()))
+        for n in names:
+            self.assertEqual((o1 / n).read_bytes(), (o2 / n).read_bytes(), n)
+        self.assertEqual(json.loads((o1 / "setjmp.json").read_text())["status"], "derived")
+
+    def test_required_underivable_exits_9(self):
+        d, _ = self.scan(two_setjmp=True)
+        with self.assertRaises(Metal360Error) as cm:
+            run.analyse(d, self.tmp / "o", title="Synth", log_path="the log", jobs=1)
+        self.assertEqual(cm.exception.code, Exit.ANALYSIS)
+        self.assertIn("Could not derive setjmp for Synth", cm.exception.message)
+        self.assertIn("core recompiler gap", cm.exception.message)
+
+    def test_unoptimised_is_stamped(self):
+        d, _ = self.scan()
+        run.analyse(d, self.tmp / "o", unoptimised=True, jobs=1)
+        self.assertTrue(json.loads((self.tmp / "o" / "summary.json").read_text())["unoptimised"])
+
+
+if __name__ == "__main__":
+    unittest.main()

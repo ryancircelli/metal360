@@ -1,0 +1,51 @@
+# BO2 plain, 4 local players in Town Survival. Every menu step waits on the screen's own words (OCR), not on time:
+# Main Menu -> Zombies (relaunch) -> Local -> globe -> Town -> Survival -> Local lobby -> pads 2-4 join -> Start Match.
+# Run: gate.py play bo2 --app PLAIN.app --steps this (needs kernel.local_profile_count = 4 in the package).
+players = 4
+# intro movie -> Press Start -> Main Menu (MULTIPLAYER and ZOMBIES both on screen: CAMPAIGN alone is also the Campaign menu an extra A opens)
+tap a every=4 until wait text "MULTIPLAYER[\s\S]*ZOMBIES" timeout=180
+wait stable for=2 timeout=30
+press down
+wait text "\(\s*ZOMBIES" timeout=15
+shot zombies-selected
+press a
+# Zombies runs in the second binary: the title relaunches, then the Zombies front end
+wait text "SYSTEM LINK" timeout=240
+wait stable for=3 timeout=60
+press down
+sleep 1
+press down
+sleep 1
+shot local-selected
+press a
+# Local -> a movie/globe without words; A until the globe is up. The globe starts on a different location
+# from run to run, so pick one, then back/next/pick until the mode screen reads Town Survival.
+tap a every=4 until wait change timeout=60
+wait stable for=4 timeout=90
+shot map-select
+tap a every=4 until wait text "SURVIVAL" timeout=60
+wait stable for=2 timeout=30
+press down
+sleep 1
+tap b,right,a,down every=8 gap=2 until wait text "Survive in Town" timeout=150
+shot survival-selected
+press a
+wait text "START MATCH" timeout=90
+wait text "1 Player" timeout=30
+shot lobby-one
+# one A per joining pad, each confirmed by the lobby count (a second A on a joined pad would be Start Match)
+press a p2
+wait text "2 Players" timeout=20
+press a p3
+wait text "3 Players" timeout=20
+press a p4
+wait text "4 Players" timeout=20
+shot lobby-four-pad
+# Start Match: A on pad 1 until the lobby is gone and some text shows (several lobby words must all be missing: OCR can miss one, and a blank fade frame is not "gone"; an A right after a join can be dropped), then the points HUD
+tap a every=6 p1 until wait text "^(?=[\s\S]*\w)(?![\s\S]*(START MATCH|Players|HELLHOUNDS|DIFFICULTY))" timeout=120
+wait text "\b500\b" timeout=240
+sleep 5
+shot spawned
+exec savepoint save {OUT}/town4.rexsp
+sleep 20
+shot alive01

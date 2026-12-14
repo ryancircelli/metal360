@@ -1,0 +1,50 @@
+players = 1
+# boot -> MP menu -> Main Menu box -> Zombies (self relaunch) -> Zombies front end
+wait stable for=4 timeout=90
+tap b every=4 until wait change timeout=30
+wait stable for=3 timeout=30
+press up
+sleep 1
+tap a every=6 until wait change timeout=60
+wait stable for=6 timeout=180
+shot z1-front
+# LOCAL -> globe -> Green Run map
+press down
+sleep 0.5
+press down
+sleep 0.5
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z2-globe
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z3-map
+# cursor starts on TranZit; right = Town
+press right
+sleep 1.5
+shot z4-town
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z5-mode
+press down
+sleep 1
+shot z6-survival
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z7
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z8-lobby
+# Start Match; the Town survival map file opens, then a black "User Connected" screen, then the player spawns
+tap a every=5 until wait change timeout=40
+wait log "so_zsurvival_zm_transit.ff" timeout=60
+wait stable for=2 threshold=3 timeout=90
+shot z9-black
+# the HUD corner (points, ammo) lights up at spawn
+wait change threshold=25 timeout=120
+sleep 8
+shot z10-spawned
+exec savepoint save {OUT}/town-spawn.rexsp
+shot z11-after-save
+sleep 10
+shot z12

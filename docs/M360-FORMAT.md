@@ -1,0 +1,227 @@
+<!-- SPDX-License-Identifier: 0BSD -->
+
+# `.m360` Single-File Game Container Format (v1)
+
+The `.m360` format is a clean-room, uncompressed, 4096-byte-aligned, seekable binary archive designed for Xbox 360 titles packaged for **Metal360** (macOS and iOS).
+
+## Design Goals
+
+1. **Single-file transport**: Keeps multi-gigabyte titles with Title Updates, DLC packages, and multi-disc assets (thousands of files) in one file so iCloud Drive, Files app, AirDrop, and USB transfers never stall on per-file metadata synchronization.
+2. **Zero extraction & zero `mmap` virtual-address pressure**: Every file slice lives at a known byte offset and is read directly via stateless positional I/O (`pread()`). Open files consume zero `mmap` address space on iOS.
+3. **Single-pass streaming writer**: Payload data is written sequentially in 4 MB chunks with no temporary staging files; the Table of Contents (TOC) is appended at the end, and the 64-byte header at offset `0` is finalized last.
+4. **Instant truncation & corruption detection**: The fixed header stores `total_size` and `toc_crc32`, allowing C++, Python, and Swift readers to detect truncated iCloud downloads or corrupt archives in under 2 ms without scanning payload bytes.
+5. **Xbox 360 VFS compatibility**: Preserves distinct logical mounts (`game`, `update`, `content`, `disc2`, `disc3`, `meta`) with case-insensitive path resolution matching FATX/GDFX semantics.
+
+---
+
+## Binary Layout
+
+All multi-byte integer fields are **little-endian**.
+
+```text
++---------------------------------------------------------------+ offset 0
+|  64-byte Fixed Header                                         |
++---------------------------------------------------------------+ offset 64
+|  Zero padding to payload_align (4096 bytes)                   |
++---------------------------------------------------------------+ offset 4096
+|  File 0 payload bytes  (padded to payload_align)              |
+|  File 1 payload bytes  (padded to payload_align)              |
+|  ...                                                          |
+|  File N-1 payload bytes (padded to payload_align)             |
++---------------------------------------------------------------+ offset toc_offset
+|  UTF-8 JSON Table of Contents (toc_size bytes)                |
++---------------------------------------------------------------+ offset total_size
+```
+
+### Fixed Header (64 bytes at offset `0`)
+
+| Offset | Size | Type       | Field           | Description |
+|-------:|-----:|------------|-----------------|-------------|
+| `0`    | 4    | `char[4]`  | `magic`         | ASCII `"M360"` (`0x4D 0x33 0x36 0x30`) |
+| `4`    | 2    | `uint16`   | `version`       | Format version: `1` (`0x01 0x00`) |
+| `6`    | 2    | `uint16`   | `flags`         | Reserved bitflags: `0` (`0x00 0x00`) |
+| `8`    | 8    | `uint64`   | `toc_offset`    | Byte offset to UTF-8 JSON TOC |
+| `16`   | 8    | `uint64`   | `toc_size`      | Byte length of UTF-8 JSON TOC |
+| `24`   | 4    | `uint32`   | `toc_crc32`     | IEEE 802.3 CRC32 (poly `0xEDB88320`) of the `toc_size` TOC bytes |
+| `28`   | 4    | `uint32`   | `payload_align` | Alignment in bytes for payload entries (v1 writer uses `4096`) |
+| `32`   | 8    | `uint64`   | `total_size`    | Expected total archive size in bytes (`toc_offset + toc_size`) |
+| `40`   | 24   | `uint8[24]`| `reserved`      | Zero-filled (`0x00`) |
+
+The first 8 bytes of a valid v1 `.m360` file are always:
+`4D 33 36 30 01 00 00 00`.
+
+### Payload Area
+
+- Non-empty files begin at offsets that are multiples of `payload_align` (`4096` bytes) in the range `[64, toc_offset)`.
+- Padding bytes between entries are `0x00`.
+- Zero-byte files have `"size": 0` and `"offset": 0` (or any valid offset `<= toc_offset`).
+- All payload slices are uncompressed raw bytes and may be read concurrently via `pread(fd, buf, len, entry.offset + rel_offset)`.
+
+### UTF-8 JSON Table of Contents
+
+Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty UTF-8 JSON with no BOM.
+
+```json
+{
+  "version": 1,
+  "game_id": "bo2",
+  "title_id": "415608C3",
+  "display_name": "Call of Duty: Black Ops II",
+  "disc_count": 1,
+  "mounts": ["game", "update", "content"],
+  "dlc_count": 8,
+  "entries": [
+    {
+      "mount": "game",
+      "path": "default_mp.xex",
+      "offset": 4096,
+      "size": 12345678
+    },
+    {
+      "mount": "update",
+      "path": "default_mp.xexp",
+      "offset": 12353536,
+      "size": 2172928
+    },
+    {
+      "mount": "content",
+      "path": "0000000000000000/415608C3/00000002/303D76C31440625195B6B338D4F88241661B782E41/dlc1_load_zm.ff",
+      "offset": 14528512,
+      "size": 1048576
+    }
+  ]
+}
+```
+
+#### Top-Level TOC Fields
+
+| Key            | Type       | Required | Description |
+|----------------|------------|----------|-------------|
+| `version`      | integer    | Yes      | Must equal `1` |
+| `game_id`      | string     | Yes      | Short launcher/package identifier (e.g. `"bo2"`, `"nfsmw"`) |
+| `title_id`     | string     | Yes      | 8-character uppercase hex Xbox 360 Title ID (e.g. `"415608C3"`), or `""` if unknown |
+| `display_name` | string     | Yes      | Human-readable title name |
+| `disc_count`   | integer    | Yes      | Number of game discs (`>= 1`) |
+| `mounts`       | string[]   | Yes      | Ordered list of non-empty mount names present in `entries` |
+| `dlc_count`    | integer    | Yes      | Number of DLC package folders under `content` (`0` if none) |
+| `update_label` | string     | No       | Optional human-readable title update label (e.g. `"TU2"`) |
+| `has_shader_seed` | boolean | No       | `true` when one or more shader seed files are embedded under `meta/shader_seed/` |
+| `shader_seed_files` | string[] | No    | Sorted list of embedded `meta` mount paths under `shader_seed/` (e.g. `["shader_seed/415608C3.metal.xpso", "shader_seed/415608C3.xsh"]`) |
+| `entries`      | object[]   | Yes      | Flat list of all archived files |
+
+#### Entry Object Fields
+
+| Key      | Type    | Required | Description |
+|----------|---------|----------|-------------|
+| `mount`  | string  | Yes      | Logical mount name (`"game"`, `"update"`, `"content"`, `"disc2"`, `"disc3"`, `"meta"`) |
+| `path`   | string  | Yes      | Normalized forward-slash relative path without leading `/` or `..` segments |
+| `offset` | integer | Yes      | Byte offset from start of `.m360` file (`0 <= offset <= toc_offset`) |
+| `size`   | integer | Yes      | File length in bytes (`offset + size <= toc_offset`) |
+| `disc`   | integer | No       | Optional 1-based disc number (`1`, `2`, `3`, ...) for multi-disc titles |
+
+---
+
+## Standard Mounts & Runtime Mapping
+
+| Mount name | Runtime VFS Mount / Usage |
+|------------|---------------------------|
+| `game`     | `\Device\Harddisk0\Partition1`, linked as `game:` and `d:` (read-only) |
+| `update`   | `\Device\Harddisk0\PartitionUpdate`, linked as `update:` when non-empty and not overridden by an explicit host `--update_data_root` |
+| `content`  | `\Device\Harddisk0\PartitionContent`, linked as `content:` and queried by `XAM ContentManager` (`XamContentCreateEnumerator`, `XamContentAggregateCreateEnumerator`, `XamContentCreate*`) for zero-copy DLC loading |
+| `disc2`, `disc3`, ... | Secondary game disc slices for multi-disc remounting |
+| `meta`     | Launcher & engine metadata files (never exposed to guest game mounts): `cover.png` / `cover.jpg` box art and `shader_seed/<TITLE_ID>.xsh` + `shader_seed/<TITLE_ID>.metal.xpso` pre-discovered Metal shader seeds |
+
+### Embedded `meta` Mount Conventions
+
+- **`cover.png` / `cover.jpg`**: Box art image (`.jpeg` normalized to `cover.jpg`, default `cover.png`) displayed by the Metal360 launcher without external sidecar files.
+- **`shader_seed/<TITLE_ID>.xsh` and `shader_seed/<TITLE_ID>.metal.xpso`**: Pre-collected Xbox 360 shader microcode and Metal pipeline state descriptors. When `rexglue-sdk` mounts an `.m360` archive (and any lexicographically layered sibling sidecars `<stem>-*.m360` / `<stem>.*.m360`), `MetalPipelineCache` automatically loads `meta/shader_seed/<TITLE_ID>.{xsh,metal.xpso}` unless overridden by an explicit `metal_shader_seed` directory.
+- Both cover art and shader seeds can be packed initially via `pack-m360 --cover ... --shader-seed-dir ...` or tail-appended in milliseconds into an existing multi-GB `.m360` via `merge-m360 <base.m360> --cover ... --shader-seed-dir ...` without rewriting base game payloads.
+
+### Path Normalization & Lookup Rules
+
+- Writers **MUST** normalize all `path` fields to POSIX forward slashes (`/`), strip any leading `/`, and reject `.` or `..` components or empty segments.
+- Readers **MUST** reject any entry whose `path` is empty, starts with `/`, contains `\` or NUL, or contains a `.` or `..` path component.
+- Runtime lookups in `rexglue-sdk` are **case-insensitive** per path component (matching Xbox 360 FATX/GDFX behavior).
+
+---
+
+## Validation Rules
+
+A compliant reader **MUST** verify all of the following before exposing any mount:
+
+1. Host file size `>= 64`.
+2. `magic == "M360"`, `version == 1`, `flags == 0`.
+3. `actual_file_size >= total_size` (immediately rejects truncated or incomplete iCloud downloads while tolerating unreferenced trailing bytes left behind if a crash occurred mid tail-append merge before the header swap).
+4. `toc_offset >= 64`, `toc_size > 0`, `toc_size <= 67108864` (64 MiB safety cap), and `toc_offset + toc_size == total_size` (checked without integer overflow).
+5. `payload_align` is a non-zero power of two.
+6. `crc32(toc_bytes) == toc_crc32`.
+7. TOC JSON parses cleanly, `toc.version == 1`, and every entry satisfies `offset <= toc_offset` and `size <= toc_offset - offset`.
+
+---
+
+## Crash-Safe Tail-Append In-Place Merge (`merge-m360`)
+
+Because the JSON TOC sits at the tail of the archive, merging a small add-on `.m360` (Title Update or DLC) into an existing 7–15 GB base `.m360` requires **zero recopy** of the base payload:
+
+1. Validate both base and add-on headers and TOCs.
+2. Seek to `align_up(max(eof, base.total_size), base.payload_align)` — leaving base's existing payload AND its old TOC intact.
+3. Stream-append only the add-on's payload slices (4096-byte aligned, 4 MiB chunks) and write the merged JSON TOC (add-on entries override matching case-insensitive `(mount, path)` keys; `mounts`, `dlc_count`, and `disc_count` are recomputed).
+4. `fsync()` the appended data and new TOC, then atomically overwrite the 64-byte header at offset `0` (`new_toc_offset`, `new_toc_size`, `new_toc_crc32`, `new_total_size`) and `fsync()`.
+
+If power is lost or the process is killed before step 4, the old header at offset `0` still points to the untouched old TOC and the base archive remains 100% readable.
+
+---
+
+## Sidecar `.m360` Layer Auto-Mounting
+
+For non-destructive overlays (especially on iCloud Drive, where mutating a 15 GB base file would trigger a full re-upload), `rexglue-sdk` automatically discovers sibling archives in the same directory as `<stem>.m360`:
+
+- Matches regular files named `<stem>-*.m360` or `<stem>.*.m360` (case-insensitive, excluding hidden `.*` files and the base file itself), sorted lexicographically (e.g. `bo2-tu2.m360`, `bo2-dlc1.m360`).
+- Layers `game`, `update`, and `content` entries in order from base through the last sidecar: later layers override earlier entries for the same case-insensitive path, while non-conflicting files and mounts union seamlessly.
+
+---
+
+## CLI Packing Examples (`metal360 pack-m360`)
+
+`metal360 pack-m360` streams directly from ISO, GOD (SVOD), STFS Title Update / DLC packages, or extracted folders into a single `.m360` archive with zero temporary extraction:
+
+```sh
+# From an extracted folder (game/, optional update/, content/, disc2/, disc3/)
+metal360 pack-m360 --data-dir ./bo2-data -o bo2.m360
+
+# From an ISO + STFS Title Update (000B0000) + STFS DLC (00000002)
+metal360 pack-m360 \
+  --iso ./bo2.iso \
+  --stfs ./tu00000001_00000000 \
+  --stfs ./303D76C31440625195B6B338D4F88241661B782E41 \
+  -o bo2.m360
+
+# From a GOD (SVOD) dump (header file or folder containing <hex> + <hex>.data/) + STFS packages
+metal360 pack-m360 \
+  --god ./Content/0000000000000000/415608C3/00007000/415608C3AABBCCDD \
+  --stfs ./tu00000001_00000000 \
+  --stfs ./dlc1_stfs \
+  -o bo2.m360
+
+# Multi-disc GOD dump (repeatable --god -> mounts game, disc2, disc3, ...)
+metal360 pack-m360 --god ./disc1_god --god ./disc2_god -o me2.m360
+
+# Full Xbox 360 Content tree (auto-picks 00007000 GOD, highest-version 000B0000 TU, and 00000002 DLCs)
+metal360 pack-m360 --content-tree ./Content/0000000000000000/415608C3 --cover ./cover.png --shader-seed-dir ./shader_seed -o bo2.m360
+
+# Tail-append shader seeds and/or cover art into an existing .m360 in milliseconds (zero base recopy)
+metal360 merge-m360 bo2.m360 --shader-seed-dir ./shader_seed --cover ./cover.png
+
+# Inspect and verify
+metal360 inspect-m360 bo2.m360
+metal360 verify-m360 bo2.m360
+```
+
+---
+
+## Apple Uniform Type Identifier (UTI)
+
+- Exported UTI: `io.metal360.archive`
+- Conforms to: `public.data`
+- File extension: `m360`
+- MIME type: `application/x-metal360-archive`

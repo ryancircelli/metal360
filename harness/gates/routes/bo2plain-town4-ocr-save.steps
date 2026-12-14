@@ -1,0 +1,49 @@
+# BO2 plain, 4 local players, Town Survival spawn save point. Needs the OCR step "wait text" (harness of bo2-plain-features-core 72e1bf5 or later).
+# Menus from bo2-plain-features-core-3 measure1.steps; profiles come from kernel.local_profile_count = 4, and a fresh profile shows the Difficulty notice before the lobby.
+# Passed in forced Low Power (bo2-plain-job-wake, 2026-12-07), where the timing-based town4 routes drop presses and fall behind.
+players = 4
+# intro movie -> Press Start -> Main Menu (MULTIPLAYER and ZOMBIES both on screen: CAMPAIGN alone is also the Campaign menu an extra A opens)
+tap a every=4 until wait text "MULTIPLAYER[\s\S]*ZOMBIES" timeout=180
+wait stable for=2 timeout=30
+press down
+wait text "\(\s*ZOMBIES" timeout=15
+shot zombies-selected
+press a
+# Zombies runs in the second binary: the title relaunches, then the Zombies front end
+wait text "SYSTEM LINK" timeout=240
+wait stable for=3 timeout=60
+press down
+sleep 1
+press down
+sleep 1
+shot local-selected
+press a
+# Local -> a movie/globe without words; A until the globe is up. The globe starts on a different location
+# from run to run, so pick one, then back/next/pick until the mode screen reads Town Survival.
+tap a every=4 until wait change timeout=60
+wait stable for=4 timeout=90
+shot map-select
+tap a every=4 until wait text "SURVIVAL" timeout=60
+wait stable for=2 timeout=30
+press down
+sleep 1
+tap b,right,a,down every=8 gap=2 until wait text "Survive in Town" timeout=150
+shot survival-selected
+press a
+# job-wake: a profile without settings first shows the Difficulty notice (OK = A)
+tap a every=5 until wait text "START MATCH" timeout=120
+press a p2
+sleep 6
+press a p3
+sleep 6
+press a p4
+sleep 6
+wait text "4 Players" timeout=30
+shot lobby4
+tap a every=6 p1 until wait text "^(?=[\s\S]*\w)(?![\s\S]*(START MATCH|Players|Player|HELLHOUNDS|DIFFICULTY))" timeout=120
+wait text "\b500\b" timeout=240
+sleep 8
+shot spawned4
+exec savepoint save {OUT}/town4.rexsp
+sleep 20
+shot alive01

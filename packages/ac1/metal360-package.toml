@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "ac1"
+name = "Assassin's Creed"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["555307D4"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "44f320feebf8241d35e80affc491dafa5ef18bcdd0e62b1c4874a8ec99cc997e", label = "disc executable" },
+]
+
+[app]
+bundle_name = "Assassin's Creed"
+bundle_id = "io.github.ryancircelli.ac1-360"
+support_name = "ac1-360"
+
+[app.identities.unified]
+bundle_id = "io.metal360.ac1"
+support_name = "ac1"
+
+[migrate]
+legacy_support_names = ["ac1-360"]

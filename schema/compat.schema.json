@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryancircelli/metal360/schema/compat.schema.json",
+  "$comment": "SPDX-License-Identifier: 0BSD. Schema for compat/compat.toml. Enforced in code by src/metal360/compat.py. Evidence rules per level: docs/DESIGN.md section 7.",
+  "title": "metal360 compatibility list",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema"],
+  "properties": {
+    "schema": { "const": 1 },
+    "title": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title_id", "name", "level"],
+        "properties": {
+          "title_id": { "type": "string", "pattern": "^[0-9A-F]{8}$" },
+          "name": { "type": "string", "minLength": 1 },
+          "package": { "type": "string", "description": "Package id, or empty for a generic build." },
+          "level": { "enum": ["playable", "gameplay-issues", "menu", "boots", "untested"] },
+          "tested": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "metal360": { "type": "string" },
+          "sdk": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+          "has_dlc": { "type": "boolean" },
+          "notes": { "type": "string" },
+          "issues": { "type": "array", "items": { "type": "string" } },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "boot": { "type": "string" },
+              "gameplay": { "type": "string" },
+              "replay": { "type": "string" },
+              "dlc": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

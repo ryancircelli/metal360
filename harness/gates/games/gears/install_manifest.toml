@@ -1,0 +1,26 @@
+# Read by tools/gates/install_guard.py: gate.py install refuses an app that lacks these or lacks a PASS record for each gate on the same build.
+binaries = ["gears", "libusb-1.0.dylib"]   # Contents/MacOS
+required_paths = ["Resources/runtime", "Resources/AppIcon.icns", "Resources/shader_seed/4D5307D5.xsh", "Resources/shader_seed/4D5307D5.metal.xpso", "Resources/shader_prebuild/index.tsv"]
+gates = ["boot", "guide", "open", "cache", "drive", "seed"]
+
+# Reviewed 11-27 against the installed fork apps (theory-metal360-cutover section 3). Each pattern is a loss the
+# switch to metal360 means to make; gate.py install allows only these (plus --allow-loss) and refuses anything else.
+[allow_loss]
+"file:MacOS/librexgpu-metal.dylib" = "v0.11 engine: GPU backends are librexgpu.dylib + librexgpu-xenos-metal.dylib"
+"file:MacOS/librexgpu-xenos.dylib" = "v0.11 engine: renamed librexgpu-xenos-{metal,vulkan,null}.dylib"
+"file:MacOS/librexruntime.dylib" = "v0.11 engine: runtime split into librexkernel/librexapp/librexbase"
+"file:Resources/runtime/*.toml" = "fork settings file; metal360 builds the package [runtime.cvars] into the app"
+"plist-key:BO2PackedBy" = "fork packer stamp; metal360 writes Metal360Build"
+"plist-key:Rex*" = "fork launcher keys; the metal360 launcher reads Metal360Game/Metal360SupportName/Metal360DataEnv"
+
+# The converter carries the installed shader set as bundle resources and prebuilt pipelines.
+"dir:MacOS/shader_seed" = "legacy seed path replaced by Resources/shader_seed"
+"dir:PlugIns" = "legacy ShaderLibrary plugin replaced by shader_seed and shader_prebuild resources"
+"dir:PlugIns/ShaderLibrary.bundle" = "legacy ShaderLibrary plugin replaced by shader_seed and shader_prebuild resources"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Info.plist" = "metadata removed with the legacy plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Resources/runtime/shader_seed/4D5307D5.metal.xpso" = "pipeline seed carried in Resources/shader_seed"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Resources/runtime/shader_seed/4D5307D5.xsh" = "shader seed carried in Resources/shader_seed"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeDirectory" = "signature removed with the legacy plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeRequirements" = "signature removed with the legacy plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeResources" = "signature removed with the legacy plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeSignature" = "signature removed with the legacy plugin"

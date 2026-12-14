@@ -1,0 +1,5 @@
+# Multiplayer entry: main menu -> Multiplayer -> Solo; capture/logs should confirm default_mp.xex handover.
+# Keep this as an unmeasured cold-launch route using the profile-write startup prefix.
+duration_s = 300
+players = 1
+pad1 = wait_log "XamUserWriteProfileSettings" 30, 85-86:start, 95-95.25:down, 108-109:a, 120-120.25:down, 123-123.25:down, 126-126.25:down, 132-133:a, 144-145:a, 156-157:a, 168-169:a, 180-181:a, 0:until_log "XamUserWriteProfileSettings" 600, 12-12.25:down, 24-24.25:a, 70-71:a, 90-91:a, 110-111:a, 130-131:a

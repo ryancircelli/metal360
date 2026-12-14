@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "fallout3"
+name = "Fallout 3"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["425307D5"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "a8c568e5ded73479eb901d913af83634cb33a66331cea9f1c090059a88d56396", label = "disc executable" },
+]
+
+[runtime.cvars]
+fullscreen = false
+input_remember_slots = true
+
+[app]
+bundle_name = "Fallout 3"
+bundle_id = "io.github.ryancircelli.fallout3-360"
+support_name = "fallout3-360"
+
+[app.identities.unified]
+bundle_id = "io.metal360.fallout3"
+support_name = "fallout3"
+
+[migrate]
+legacy_support_names = ["fallout3-360"]

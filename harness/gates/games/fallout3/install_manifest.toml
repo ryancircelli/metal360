@@ -1,0 +1,60 @@
+# Read by tools/gates/install_guard.py: gate.py install refuses an app that lacks these or lacks a PASS record for each gate on the same build.
+binaries = ["fallout3", "libusb-1.0.dylib"]   # Contents/MacOS
+required_paths = ["Resources/runtime", "Resources/AppIcon.icns"]
+gates = ["boot", "guide", "open", "cache", "drive"]
+
+# Reviewed 11-27 against the installed fork apps (theory-metal360-cutover section 3). Each pattern is a loss the
+# switch to metal360 means to make; gate.py install allows only these (plus --allow-loss) and refuses anything else.
+[allow_loss]
+"file:MacOS/librexgpu-metal.dylib" = "v0.11 engine: GPU backends are librexgpu.dylib + librexgpu-xenos-metal.dylib"
+"file:MacOS/librexgpu-xenos.dylib" = "v0.11 engine: renamed librexgpu-xenos-{metal,vulkan,null}.dylib"
+"file:MacOS/librexruntime.dylib" = "v0.11 engine: runtime split into librexkernel/librexapp/librexbase"
+"file:Resources/runtime/*.toml" = "fork settings file; metal360 builds the package [runtime.cvars] into the app"
+"plist-key:BO2PackedBy" = "fork packer stamp; metal360 writes Metal360Build"
+"plist-key:Rex*" = "fork launcher keys; the metal360 launcher reads Metal360Game/Metal360SupportName/Metal360DataEnv"
+"dir:PlugIns" = "fork shader plug-in bundle (shader_seed 425307D5 .xsh + .metal.xpso only); install step 4e adds that list to the new support folder's stored list"
+"dir:PlugIns/ShaderLibrary.bundle" = "same as dir:PlugIns (the known plug-in only, not any PlugIns folder)"
+"file:PlugIns/ShaderLibrary.bundle/*" = "same as dir:PlugIns"
+"dir:MacOS/shader_seed" = "fork link to the shader list folder; metal360 apps keep lists in Resources/shader_seed"
+
+# GOTY DVD2 for the accepted base disc (media ID 66420EB4).
+# Plain base-disc builds (Metal360Build has_dlc=false and has_title_update=false) omit the DVD2 payload;
+# GOTY builds must ship every file below intact.
+optional_payload_if_base = true
+
+# The runtime loads game/default.xexp. The DLC needs the unpacked data and its enumeration headers.
+[required_payload_sha256]
+"Resources/data/game/default.xexp" = "2ad18b23267ba7ea823acb61aebf102337865f2e4e32ab5ce155be1fb2c8be26"
+"Resources/data/content/0000000000000000/425307D5/00000002/045674ED426A195154CDABBE34D8F83F571C329442/Zeta - Main.bsa" = "bf448287a463db34aef0ab7d67ad84da343f6c7fc4a952fbc4130baf8f01694d"
+"Resources/data/content/0000000000000000/425307D5/00000002/045674ED426A195154CDABBE34D8F83F571C329442/Zeta - Sounds.bsa" = "0da1fc90e967928ca2942386b44f85db6f81c43117fc6220a6b0e54b3661079a"
+"Resources/data/content/0000000000000000/425307D5/00000002/045674ED426A195154CDABBE34D8F83F571C329442/Zeta.esm" = "e34bbf1123603b86696f4730cdfabd06b4ef3abc1e7aa1d5acb6c851202bed05"
+"Resources/data/content/0000000000000000/425307D5/00000002/045674ED426A195154CDABBE34D8F83F571C329442/spa.bin" = "2a057a02a25fc4d7419e9c8d35942cac2ff84f63ced5d84d6161000a1ba36e4f"
+"Resources/data/content/0000000000000000/425307D5/00000002/110FD9E2B1FDDD987308655D15EDC0E8C0704FD942/ThePitt - Main.bsa" = "c4d4b3e2c22f48332af4d20875df5ce1f0f563f6dcd217c3e09377ab7a8c21de"
+"Resources/data/content/0000000000000000/425307D5/00000002/110FD9E2B1FDDD987308655D15EDC0E8C0704FD942/ThePitt - Sounds.bsa" = "6ffb0039352b937e5e69dbca8ea3e47967fb814762ad1c5d1b51872b6035c40f"
+"Resources/data/content/0000000000000000/425307D5/00000002/110FD9E2B1FDDD987308655D15EDC0E8C0704FD942/ThePitt.esm" = "cf747f11aee781b611e688c965cb363e82e952ac4d821d46c13b9f4ca042f724"
+"Resources/data/content/0000000000000000/425307D5/00000002/110FD9E2B1FDDD987308655D15EDC0E8C0704FD942/spa.bin" = "f5c00a852a5f865722dc845ad9b690f88d3c563cc690f54f4ff6be0573dc4aae"
+"Resources/data/content/0000000000000000/425307D5/00000002/13A23F52544334979EF84F1EB6863E3FAF65ABAF42/Anchorage - Main.bsa" = "b212711134e37769ead9d6c57a028ec7433dfb8a3a869d185be76da1451721ce"
+"Resources/data/content/0000000000000000/425307D5/00000002/13A23F52544334979EF84F1EB6863E3FAF65ABAF42/Anchorage - Sounds.bsa" = "e723d2e0f8c409a0933f96f323855bb366521fe45e5534702802c354beb8e2a0"
+"Resources/data/content/0000000000000000/425307D5/00000002/13A23F52544334979EF84F1EB6863E3FAF65ABAF42/Anchorage.esm" = "1abf286336e585cc2898086d03d0933c1b8e9c6dcce45b42d7faf3835f7b7f56"
+"Resources/data/content/0000000000000000/425307D5/00000002/13A23F52544334979EF84F1EB6863E3FAF65ABAF42/spa.bin" = "3f7a1acc8a2834e802896b50e78965cb3d9f92e5af6ea9ce575078e3eeefb2b7"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/2 weeks later.bik" = "9535fcdb456868fc3e21e03296588f035b562797e32f6be35a09a28a57883983"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/B09.bik" = "f88240055e1e57995971e54bcef0d7a3af5887c18669194449081b0820addd47"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/B27.bik" = "8c916a5988094d0bded921e977cae107ed5c10450b825de36385cfd4a0a785f6"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/B28.bik" = "5a290ff48b5c64c99498af9f99e59a67ab5f42d7fe858a9c945422f946c6c8f7"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/B29.bik" = "d2ca7b0d7c74087a69b20f0743890566eca16ef0b7e48d0ab1442a4596fbfa58"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/BrokenSteel - Main.bsa" = "8373882296179112e7fa7f7735c75d4cb5e547b72d9558462a663c47d624402c"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/BrokenSteel - Sounds.bsa" = "5c5336c72f0e14e880d58551774bc4227543ec736d614301d2d6393662deb697"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/BrokenSteel.esm" = "9ee6b6cca86ca9e7e9ad5dee3842ece4831a6de1cc4b97d0fe80bd282e42bd6f"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/ContentFileInfo.txt" = "9f0ffde05004804af3f5aa2601bf50d596fd58dbdaf97b5e76aa7ad9e283cda1"
+"Resources/data/content/0000000000000000/425307D5/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42/spa.bin" = "797c299fc079b6b6edfdda743aa239c239917a331bda2246690162461d65a30f"
+"Resources/data/content/0000000000000000/425307D5/00000002/D1A54BFA36C8B26C9219FC13B0DDC0069424E9C942/PointLookout - Main.bsa" = "2d0dc2ecbd6bb664e29e1583628f69dcacc9aad2162e0dfa1b581f0463aed697"
+"Resources/data/content/0000000000000000/425307D5/00000002/D1A54BFA36C8B26C9219FC13B0DDC0069424E9C942/PointLookout - Sounds.bsa" = "49278c1e752e3c941bd5628730b787445d275d100dcc8d22c8f15a36cf7fe49e"
+"Resources/data/content/0000000000000000/425307D5/00000002/D1A54BFA36C8B26C9219FC13B0DDC0069424E9C942/PointLookout.esm" = "56bd9366ec97b2d48b2ce2fce00fcbb7372c0b0df9ffaad8716af6d1b1e926d7"
+"Resources/data/content/0000000000000000/425307D5/00000002/D1A54BFA36C8B26C9219FC13B0DDC0069424E9C942/spa.bin" = "dba2de42128d8be74712b454ec9153c5c8e900d55776b3069b8ea87cd00a3b22"
+"Resources/data/content/0000000000000000/425307D5/Headers/00000002/045674ED426A195154CDABBE34D8F83F571C329442.header" = "a86a731beb530398db65b02cb3ffa0a02093b31fc7ff7dba097e73d93a873e3b"
+"Resources/data/content/0000000000000000/425307D5/Headers/00000002/110FD9E2B1FDDD987308655D15EDC0E8C0704FD942.header" = "6cc75a55497cd1a0b1abf5345eedc9b55b0e50525637b578089081aad855535f"
+"Resources/data/content/0000000000000000/425307D5/Headers/00000002/13A23F52544334979EF84F1EB6863E3FAF65ABAF42.header" = "398f2d3c365a04039fbaeb04f368cf11b0fde69270e079eecd0678ba7e2909c6"
+"Resources/data/content/0000000000000000/425307D5/Headers/00000002/3E966B4C6F6097086F393A7B749ACACC4A5BB55E42.header" = "bf084ac2d5d29773f4c0d14fb78e1625f21c093b1ef1c9c0ce01aca0be2d21e5"
+"Resources/data/content/0000000000000000/425307D5/Headers/00000002/D1A54BFA36C8B26C9219FC13B0DDC0069424E9C942.header" = "1e320ef68d745a23e8dca6f75850277bc66a4aa8ad6a1b1c2be63a50a3f93c14"
+"Resources/data/update/Update.esp" = "cf7d39b9d08c9e57bb25933aa246d04cec3cd95967a05f57464ff2c9a07f76c6"
+"Resources/data/update/default.xexp" = "2ad18b23267ba7ea823acb61aebf102337865f2e4e32ab5ce155be1fb2c8be26"

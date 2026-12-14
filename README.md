@@ -1,0 +1,145 @@
+<!-- SPDX-License-Identifier: 0BSD -->
+# Metal360
+
+**Metal360** is a clean-room (`0BSD`) static-recompilation Xbox 360 packager, `.m360` single-file container toolkit, and native console launcher for **macOS (Apple Silicon)** and **iOS (zero-JIT native Metal)**.
+
+You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, or extracted game folder — plus any Title Updates and DLC you own. Metal360 recompiles the PowerPC executable ahead of time to native arm64 C++ via the pinned `rexglue-sdk` engine, derives all safety and optimization analyses automatically, and produces either a standalone macOS `.app` bundle or a zero-JIT signed iOS game module playable inside the native **Metal360** console launcher.
+
+> **Legal & Clean-Room Notice:** Bring your own legally dumped retail game discs. Metal360 contains **zero** retail game files, assets, encryption keys, firmware, or Microsoft XDK code. Recompiler output is generated locally on your machine and is never committed to this repository. Xbox and Xbox 360 are trademarks of Microsoft; this project is not affiliated with or endorsed by Microsoft.
+
+---
+
+## Highlights
+
+- **Ahead-of-Time Static Recompilation (Zero JIT):** Compiles Xbox 360 PowerPC binaries to native arm64 machine code with native **Metal** rendering — compatible with macOS Apple Silicon and standard iOS code signing without JIT workarounds.
+- **Single-File `.m360` Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with millisecond crash-safe tail-append merges (`merge-m360`).
+- **Native 2008 NXE-Inspired Console Launcher (`apps/launcher/`):** Multiplatform SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** with controller, keyboard/mouse, and touch navigation, cover art cards, unified multi-XEX cards, per-game settings, savepoint browsing, macOS split-screen (2–4 copies), and an iOS wing-mounted multi-touch gamepad.
+- **Pure-TOML Game Packages:** 10 of 11 supported game packages require **zero per-game C++ code** — fixes live in the shared core engine and pipeline, not per-title hacks.
+- **Clean-Room `0BSD`:** All original Metal360 code and in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
+
+---
+
+## Supported Game Catalog (11 Packages)
+
+Any Xbox 360 title can also be attempted without a package using `--generic`. See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
+
+| Title | Package ID | Title ID | Package Type | Features | Platforms |
+|---|---|---|---|---|---|
+| **Call of Duty: Black Ops II** | `bo2` (`packages/bo2-plain`) | `415608C3` | TOML + minimal 0BSD hooks | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats & GSC mods, DLC | macOS, iOS |
+| **Call of Duty: Black Ops** | `bo1` | `41560855` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), DLC | macOS, iOS |
+| **Need for Speed: Most Wanted (2005)** | `nfsmw` | `454107D9` | Pure TOML (zero C++) | Auto-exposure Guide toggle, zero per-game C++ | macOS, iOS |
+| **Need for Speed: Most Wanted (2012)** | `nfsmw2012` | `45410961` | Pure TOML (zero C++) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
+| **Need for Speed: Hot Pursuit (2010)** | `nfshp` | `45410903` | Pure TOML (zero C++) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
+| **Halo 3** | `halo3` | `4D5307E6` | Pure TOML (zero C++) | 4 companion audio DLLs (`WaveShell-Xbox.dll`, `WavesLibDLL.dll`, `waves/L360.dll`, `waves/Q10.dll`) | macOS, iOS |
+| **Forza Horizon** | `fh1` | `4D5309C9` | Pure TOML (zero C++) | 2 companion facade XEXs (`SpeechFacade`, `XMediaFacade`), Guide settings, DLC | macOS, iOS |
+| **Gears of War** | `gears` | `4D5307D5` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
+| **Fallout 3** | `fallout3` | `425307D5` | Pure TOML (zero C++) | Multi-disc GOTY add-on installer disc support, zero C++ | macOS, iOS |
+| **Mass Effect 2** | `me2` | `454108CE` | Pure TOML (zero C++) | Multi-disc (2 discs sharing one code image), zero C++ | macOS, iOS |
+| **Assassin's Creed** | `ac1` | `555307D4` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
+
+---
+
+## Requirements
+
+- **macOS host:** Apple Silicon Mac, macOS 15+, full Xcode with the Metal toolchain, CMake 3.25+, Ninja, Git, Python 3.11+, and ~30 GB free disk space.
+- **iOS target (optional):** iOS 17+ arm64 device (iPhone / iPad) with Xcode iOS SDK for building the unsigned `.ipa` (signed on-device via AltStore / Feather / Xcode).
+
+Verify your environment with:
+
+```sh
+PYTHONPATH=src python3 -m metal360 doctor
+```
+
+Every failed check prints a one-line fix.
+
+---
+
+## Quick Start
+
+### 1. Build a Native macOS `.app`
+
+```sh
+# Identify a disc image (.iso) or extracted game folder
+PYTHONPATH=src python3 -m metal360 identify /path/to/game.iso
+
+# Build a native Metal macOS .app (supports --disc, --dlc, --title-update, --patches)
+PYTHONPATH=src python3 -m metal360 build /path/to/game.iso \
+  --title-update /path/to/tu_stfs \
+  --dlc /path/to/dlc_folder \
+  --out ~/Games/Launchers
+```
+
+The first build fetches the pinned `rexglue-sdk` commit from [deps/pins.toml](deps/pins.toml) and builds the `rexglue` code generator into `~/Library/Caches/metal360/`. Pass `--generic` to attempt any title without a package, or `--dry-run` to validate inputs without building.
+
+### 2. Pack & Maintain a Single-File `.m360` Container
+
+`.m360` archives bundle base game data, multi-disc slices, Title Updates, DLC, cover art, and Metal shader seeds in a single uncompressed, 4096-byte-aligned file readable directly via `pread()` on macOS and iOS:
+
+```sh
+# Pack from ISO + STFS Title Update + STFS DLC + cover art + shader seeds
+PYTHONPATH=src python3 -m metal360 pack-m360 \
+  --iso /path/to/game.iso \
+  --stfs /path/to/tu00000001_00000000 \
+  --stfs /path/to/dlc_package \
+  --cover /path/to/cover.png \
+  --shader-seed-dir /path/to/shader_seed \
+  -o game.m360
+
+# Or pack directly from an Xbox 360 Content/<TitleID> tree (auto-picks GOD, highest TU, and DLCs)
+PYTHONPATH=src python3 -m metal360 pack-m360 \
+  --content-tree /path/to/Content/0000000000000000/415608C3 \
+  --cover /path/to/cover.png \
+  -o bo2.m360
+
+# Tail-append shader seeds, cover art, or an add-on .m360 in milliseconds (zero base recopy)
+PYTHONPATH=src python3 -m metal360 merge-m360 bo2.m360 \
+  --shader-seed-dir /path/to/shader_seed \
+  --cover /path/to/cover.png
+
+# Inspect and verify archive integrity (header, bounds, CRC32)
+PYTHONPATH=src python3 -m metal360 inspect-m360 bo2.m360
+PYTHONPATH=src python3 -m metal360 verify-m360 bo2.m360
+```
+
+See [docs/M360-FORMAT.md](docs/M360-FORMAT.md) for the full binary specification and sidecar overlay rules.
+
+### 3. Build the Standalone macOS `Metal360.app` Console Launcher
+
+```sh
+apps/launcher/scripts/build_macos_app.sh ~/Applications/Metal360.app
+```
+
+This builds the native SwiftUI `Metal360.app` launcher, generates its procedural `AppIcon.icns`, and ad-hoc signs the bundle. It automatically discovers your built `.app` titles, `.m360` archives, and `.rexsp` savepoints.
+
+### 4. Build & Install the iOS Launcher IPA (Zero JIT)
+
+```sh
+# 1. Build the unsigned arm64 iOS launcher IPA
+apps/launcher/scripts/build_ios_ipa.sh ./out/Metal360Launcher.ipa
+
+# 2. Embed ahead-of-time compiled arm64-iphoneos game dylibs into the IPA
+python3 apps/launcher/scripts/pack_ios_game_ipa.py \
+  --base-ipa ./out/Metal360Launcher.ipa \
+  --output ./out/Metal360-iOS.ipa \
+  ...
+```
+
+Sign and install the resulting `.ipa` on your iOS 17+ device with Xcode, AltStore, or Feather, then import your `.m360` files via the Files app or AirDrop. See [docs/IOS-PIPELINE.md](docs/IOS-PIPELINE.md) for full cross-compilation, entitlements, multi-game switching, and self-hosted AltStore/Feather feed instructions.
+
+---
+
+## Documentation Sitemap
+
+All documentation lives under [docs/](docs/README.md):
+
+- **Core Architecture & Design:** [docs/architecture.md](docs/architecture.md) · [docs/DESIGN.md](docs/DESIGN.md) · [docs/codegen-contract.md](docs/codegen-contract.md)
+- **Container & Launchers:** [docs/M360-FORMAT.md](docs/M360-FORMAT.md) · [docs/BLADES-LAUNCHER-DESIGN.md](docs/BLADES-LAUNCHER-DESIGN.md) · [docs/IOS-PIPELINE.md](docs/IOS-PIPELINE.md)
+- **Games & Packages:** [docs/compat.md](docs/compat.md) · [docs/adding-a-game.md](docs/adding-a-game.md) · [docs/package-interface.md](docs/package-interface.md) · [docs/package-manifest.md](docs/package-manifest.md) · [docs/multi-disc.md](docs/multi-disc.md) · [docs/patches.md](docs/patches.md)
+- **Testing & Releases:** [docs/testing.md](docs/testing.md) · [docs/perf-log-format.md](docs/perf-log-format.md) · [docs/release.md](docs/release.md) · [docs/troubleshooting.md](docs/troubleshooting.md) · [harness/gates/README.md](harness/gates/README.md)
+- **Licensing & Safety:** [docs/licensing-and-provenance.md](docs/licensing-and-provenance.md) · [docs/content-safety.md](docs/content-safety.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
+
+---
+
+## License & Attribution
+
+All original Metal360 code and in-repo game packages (including `packages/bo2-plain`) are licensed under the [Zero-Clause BSD license (0BSD)](LICENSE). External dependencies (such as the pinned `rexglue-sdk` engine under `BSD-3-Clause`) are fetched at exact commits from their own repositories under their own licenses; see [NOTICE](NOTICE) and [deps/pins.toml](deps/pins.toml).

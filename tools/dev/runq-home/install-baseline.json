@@ -1,0 +1,9 @@
+{
+  "description": "Installed queue hashes recorded before the metal360 source cutover, 2026-12-07. Includes the pre-change boot_test baseline so an interrupted manager install can safely be completed from the repo source.",
+  "files": {
+    "runq": "c7594fabda90a09d9e75d29b28c92774f3c4ad4792fe4159f05e59784d3638af",
+    "runq_live.py": "1551c0dd822222d8ed37664a26d72bbf695152efdc168848d4a19b4516317f2d",
+    "live_session.py": "edb1e92836fea9f7e2726b16ee2f5c96fb2b7f9f9cee723674279fe179ede739",
+    "boot_test.sh": "1b460c7fa7ebf085e1b2b5bee9f420aca578fa17ccff37005bfb28e4171e3b85"
+  }
+}

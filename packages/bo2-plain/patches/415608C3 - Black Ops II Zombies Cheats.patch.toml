@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: 0BSD
+# Black Ops II Zombies (default_mp.xex, module hash 5699D5C3866AD7DF) cheats for metal360, Xenia Canary patch format.
+# Written from our own reading of the game image (2026-12-06); every address below was found by us.
+# Code patches are built in by `metal360 build` (the package's patches/ folder); data patches are held live.
+title_name = "Call of Duty: Black Ops II (Zombies)"
+title_id = "415608C3"
+hash = "5699D5C3866AD7DF"
+
+[[patch]]
+    name = "Unlimited Ammo"
+    desc = "Firing never empties the clip. The game's use-ammo routine subtracts nothing."
+    author = "metal360"
+    is_enabled = false
+
+    # 826BE6C8 takes ammo out of the clip; 826BE6FC `neg r31,r11` (the amount) -> `li r31,0`.
+    [[patch.be32]]
+        address = 0x826BE6FC
+        value = 0x3BE00000
+
+[[patch]]
+    name = "No Zombie Spawns"
+    desc = "No new zombies appear, as if the game's own ai_disableSpawn setting were on."
+    author = "metal360"
+    is_enabled = false
+
+    # 8256E0E8 spawns an actor unless ai_disableSpawn is set; its `beq` past the refusal (8256E128) -> nop.
+    [[patch.be32]]
+        address = 0x8256E128
+        value = 0x60000000
+
+[[patch]]
+    name = "High Jump"
+    desc = "Jumps go much higher. The jump code reads 100 instead of its fixed height of 39."
+    author = "metal360"
+    is_enabled = false
+
+    # Six `lfs fN,0x5654(rX)` loads of the 39.0 constant at 0x82085654 -> the 100.0 constant at 0x8207B7B8.
+    [[patch.be32]]
+        address = 0x82687ACC
+        value = 0xC02BB7B8
+    [[patch.be32]]
+        address = 0x82687B20
+        value = 0xC3EBB7B8
+    [[patch.be32]]
+        address = 0x82687B8C
+        value = 0xC00BB7B8
+    [[patch.be32]]
+        address = 0x82687DC0
+        value = 0xC00BB7B8
+    [[patch.be32]]
+        address = 0x826881E4
+        value = 0xC02BB7B8
+    [[patch.be32]]
+        address = 0x82688424
+        value = 0xC02AB7B8
+
+# Data cheats: held every frame while on. The dvar values sit in structures the game makes at start-up; the same
+# addresses were read in every test run (allocation order is fixed), shortcut: re-check them if a title update moves them.
+[[patch]]
+    name = "Lots of Points"
+    desc = "Every player has 500,000 points."
+    author = "metal360"
+    is_enabled = false
+
+    # Player state array at 0x83551A10, 0x57F8 per player; points at +0x55C8.
+    [[patch.be32]]
+        address = 0x83556FD8
+        value = 500000
+    [[patch.be32]]
+        address = 0x8355C7D0
+        value = 500000
+    [[patch.be32]]
+        address = 0x83561FC8
+        value = 500000
+    [[patch.be32]]
+        address = 0x835677C0
+        value = 500000
+
+[[patch]]
+    name = "Faster Movement"
+    desc = "Players run faster (the game's g_speed setting 190 -> 300)."
+    author = "metal360"
+    is_enabled = false
+
+    [[patch.be32]]
+        address = 0x83C39838
+        value = 300
+
+[[patch]]
+    name = "Low Gravity"
+    desc = "Jumps hang in the air longer (the game's bg_gravity setting 800 -> 300)."
+    author = "metal360"
+    is_enabled = false
+
+    [[patch.f32]]
+        address = 0x83C44398
+        value = 300.0
+
+[[patch]]
+    name = "Wide Field of View"
+    desc = "Field of view 90 instead of 65 (the game's cg_fov setting)."
+    author = "metal360"
+    is_enabled = false
+
+    [[patch.f32]]
+        address = 0x83C59F98
+        value = 90.0
+
+[[patch]]
+    name = "God Mode"
+    desc = "Players can't be hurt: sets the invulnerable flag the game's own enableinvulnerability sets, for all four players."
+    author = "metal360"
+    is_enabled = false
+    # Each player's flags word (player n at 0x83551A28 + n * 0x57F8) held at 5 = the usual 4 plus invulnerable (1).
+    # shortcut: holds the whole word, so any other flag the game sets there is held off; upgrade to a code patch on
+    # the flag test if a mode turns up that needs those bits.
+    [[patch.be32]]
+        address = 0x83551A28
+        value = 5
+    [[patch.be32]]
+        address = 0x83557220
+        value = 5
+    [[patch.be32]]
+        address = 0x8355CA18
+        value = 5
+    [[patch.be32]]
+        address = 0x83562210
+        value = 5

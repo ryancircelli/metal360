@@ -1,0 +1,39 @@
+# BO2 plain package: boot -> Main Menu -> Zombies (self relaunch) -> Local -> Green Run -> Town -> Survival -> Original -> Local lobby, start of match ~50-63 s.
+# Every press waits on the picture (tap until it changes), so dropped presses are retried. Run: gate.py play bo2 --app PLAIN.app --steps this
+players = 1
+# boot -> MP menu -> Main Menu box -> Zombies (self relaunch) -> Zombies front end
+wait stable for=4 timeout=90
+tap b every=4 until wait change timeout=30
+wait stable for=3 timeout=30
+press up
+sleep 1
+tap a every=6 until wait change timeout=60
+wait stable for=6 timeout=180
+shot z1-front
+# LOCAL -> globe -> Green Run map
+press down
+sleep 0.5
+press down
+sleep 0.5
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z2-globe
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z3-map
+# cursor starts on TranZit; right = Town
+press right
+sleep 1.5
+shot z4-town
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z5-mode
+press down
+sleep 1
+shot z6-survival
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z7
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z8-lobby

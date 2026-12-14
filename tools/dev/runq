@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""metal360 queue client. Scheduling stays in the machine's installed runq."""
+import os
+from pathlib import Path
+import plistlib
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from queue_client import backend, SPOOL
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'harness'))
+from app_context import check_app
+
+
+def submit_args(args):
+    """Use the neutral frame-CSV runner for metal360 routes, retaining scheduler flags."""
+    if not args or args[0] != 'submit':
+        return args
+    outer = args[:args.index('--')] if '--' in args else args
+    if '--app' not in outer:
+        return args
+    app = outer[outer.index('--app') + 1]
+    info = check_app(app, require_headless=True)
+    if not any(x.startswith('REX_HEADLESS=') for x in outer):
+        at = args.index('--') if '--' in args else len(args)
+        mode = 'false' if '--window' in outer else 'true'
+        args = [*args[:at], '--env', 'REX_HEADLESS=' + mode, *args[at:]]
+    if '--route' not in outer:
+        return args
+    game = info.get('Metal360Game')
+    if not game:
+        return args
+    if '--' in args:
+        raise SystemExit('runq: choose --route or -- CMD')
+    i = args.index('--route')
+    route = Path(args[i + 1]).expanduser()
+    if not route.is_file():
+        dirs = (Path(__file__).resolve().parents[2] / 'harness/gates/routes', Path(SPOOL) / 'bin/routes')
+        route = next((d / n for d in dirs for n in (str(route), str(route) + '.route') if (d / n).is_file()), route)
+    if not route.is_file():
+        raise SystemExit(f'runq: route does not exist: {route}')
+    route = str(route.resolve())  # backend guardrails inspect .route arguments before queueing
+    gate = Path(__file__).resolve().parents[2] / 'harness/gates/gate.py'
+    # Raw route runs emit the same run/perf.tsv the scheduler/abverdict consumes.
+    # The scheduler recognizes --measured even though boot_test.sh is not involved.
+    return [*args[:i], *args[i + 2:], '--measured', '--timing', '--', sys.executable, '-I', str(gate),
+            '--inner', 'speedrun', game, '--app', '{APP}', '--out', '{OUT}', '--route', route]
+
+
+def main():
+    if sys.argv[1:2] == ['live']:
+        os.execv(sys.executable, [sys.executable, '-I', str(Path(__file__).with_name('runq_live.py')), *sys.argv[2:]])
+    target = backend('runq')
+    try:
+        args = submit_args(sys.argv[1:])
+    except (OSError, ValueError) as e:
+        raise SystemExit(f'runq: app preflight: {e}')
+    os.execv(target, [target, *args])
+
+
+if __name__ == '__main__':
+    main()

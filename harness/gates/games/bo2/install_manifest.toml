@@ -1,0 +1,32 @@
+# Read by tools/gates/install_guard.py: gate.py install refuses an app that lacks these or lacks a PASS record for each gate on the same build.
+binaries = ["bo2", "libusb-1.0.dylib"]   # Contents/MacOS
+required_paths = ["Resources/runtime", "Resources/AppIcon.icns"]
+gates = ["boot", "guide", "open", "cache", "drive"]
+required_support_files = ["**/profile/**", "bo2zm_settings.txt"]
+# Reviewed 11-27 against the installed fork apps (theory-metal360-cutover section 3). Each pattern is a loss the
+# switch to metal360 means to make; gate.py install allows only these (plus --allow-loss) and refuses anything else.
+[allow_loss]
+"file:MacOS/librexgpu-metal.dylib" = "v0.11 engine: GPU backends are librexgpu.dylib + librexgpu-xenos-metal.dylib"
+"file:MacOS/librexgpu-xenos.dylib" = "v0.11 engine: renamed librexgpu-xenos-{metal,vulkan,null}.dylib"
+"file:MacOS/librexruntime.dylib" = "v0.11 engine: runtime split into librexkernel/librexapp/librexbase"
+"file:Resources/runtime/*.toml" = "fork settings file; metal360 builds the package [runtime.cvars] into the app"
+"plist-key:BO2PackedBy" = "fork packer stamp; metal360 writes Metal360Build"
+"plist-key:Rex*" = "fork launcher keys; the metal360 launcher reads Metal360Game/Metal360SupportName/Metal360DataEnv"
+"file:MacOS/bo2zm*" = "fork binary bo2zm and its shader files; metal360 names the game bo2"
+"file:Resources/runtime/bo2zm*" = "fork shader packs (Vulkan SPIR-V + PSO list); the metal360 app renders with Metal only"
+"dir:MacOS/shader_prebuild" = "fork prebuilt Metal shader cache; v0.11 compiles and caches shaders at run time (first-play hitches possible)"
+"dir:MacOS/shader_seed" = "fork shader seed list, same as above"
+"file:Resources/runtime/shader_prebuild/*" = "same as dir:MacOS/shader_prebuild"
+"file:Resources/runtime/shader_seed/*" = "same as dir:MacOS/shader_seed"
+"file:MacOS/libMoltenVK*" = "Vulkan runtime now lives in Resources/runtime/vulkan"
+"file:MacOS/libvulkan*" = "Vulkan runtime now lives in Resources/runtime/vulkan"
+"file:MacOS/Black Ops II" = "owner identity: replaced by the metal360 app executable named by CFBundleExecutable"
+"plist-key:BO2DataPath" = "fork launcher key; metal360 uses Metal360DataEnv"
+# bundle-id: NOT allowed yet. Pending the test of whether the v0.11 package reads the owner's bo2-360-nx folder.
+"dir:PlugIns" = "fork shader plug-in bundle (prebuilt Metal shaders + seed); v0.11 compiles and caches shaders at run time, install carries the owner's shader cache"
+"dir:PlugIns/ShaderLibrary.bundle" = "same as dir:PlugIns (review 12-08: the known plug-in only, not any PlugIns folder)"
+"file:PlugIns/ShaderLibrary.bundle/*" = "same as dir:PlugIns"
+"dir:Resources/patches" = "bundled cheat patch files; install step 4d copies them into <support>/patches where the Patches / Cheats page reads them"
+"file:Resources/patches/*" = "same as dir:Resources/patches"
+"dir:MacOS/scripts*" = "bundle-local GSC mods; install step 4d2 copies them into <support>/mods (the Guide's Mods page)"
+"file:MacOS/scripts/*" = "same as dir:MacOS/scripts"

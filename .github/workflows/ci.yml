@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: 0BSD
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  safety-and-python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Scan tree
+        run: python3 tools/safety/scan.py --all
+      - name: Scan pushed history
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        run: python3 tools/safety/scan.py --history "${{ github.event.before }}..${{ github.sha }}"
+      - name: Scan pull request history
+        if: github.event_name == 'pull_request'
+        run: python3 tools/safety/scan.py --history "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: Unit tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
+      - name: Compat table is current
+        run: |
+          PYTHONPATH=src python3 -m metal360 compat --markdown > /tmp/compat.md
+          diff -u docs/compat.md /tmp/compat.md
+
+  launcher-swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Launcher package tests
+        run: swift test --package-path apps/launcher
+
+  macos:
+    # Real-toolchain checks only when tool code changes or on release tags (macOS minutes cost 10x).
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the package and run doctor
+        env:
+          METAL360_ROOT: ${{ github.workspace }}
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install .
+          /tmp/venv/bin/metal360 version
+          /tmp/venv/bin/metal360 doctor || test $? -eq 3
+
+  harness-fixture:
+    # No-game harness fixture: fake game binaries drive every boot gate pass/fail path on a macOS runner (no GPU, no game files).
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'pull_request')
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Harness tests with fake games
+        run: PYTHONPATH=src python3 -m unittest discover -s tests/harness -t . -v

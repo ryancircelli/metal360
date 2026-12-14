@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: 0BSD
+# Install once per clone: pipx install pre-commit && pre-commit install
+# (or without pre-commit: git config core.hooksPath .githooks)
+repos:
+  - repo: local
+    hooks:
+      - id: metal360-content-safety
+        name: metal360 content-safety scanner
+        entry: python3 tools/safety/scan.py
+        language: system
+        pass_filenames: true
+        types: [file]

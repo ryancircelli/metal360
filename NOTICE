@@ -1,0 +1,83 @@
+metal360
+Copyright (C) 2026 Ryan Circelli and metal360 contributors
+Licensed under the Zero-Clause BSD licence (0BSD); see LICENSE.
+
+metal360 contains no game files, no Microsoft code, no keys and no firmware.
+It fetches the projects below at pinned commits (deps/pins.toml) and builds
+them on the user's own Mac. Their licences apply to the apps the user builds.
+Source: provenance audit of bo2-360-nx e7e20f8a, 2026-11-15, section B.
+
+== rexglue-sdk ==
+Source: the rexglue-sdk repository at the exact revision recorded in
+deps/pins.toml (branch metal360; PROVENANCE.md lists the origin of every file)
+Upstream: https://github.com/rexglue/rexglue-sdk
+BSD-3-Clause. Copyright (c) 2026 Tom Clay; Xenia portions (c) 2022 Ben Vanik
+and Xenia contributors. Recompiler, runtime, kernel, file systems.
+Our changes on the branch are BSD-3-Clause (edits to upstream files) or 0BSD
+(new files, including clean-room re-implementations written from behaviour
+specs). The branch carries no GPL code: files first written in the GPL-3.0
+bo2-360-nx tree, and its Switch layer, are left out.
+
+Carried inside the pinned rexglue-sdk fork, each with its own licence file:
+- Xenia (github.com/xenia-project/xenia), BSD-3-Clause, (c) 2015/2022 Ben
+  Vanik and Xenia contributors.
+- XeniOS Metal backend (github.com/xenios-jp/XeniOS 87b176a), BSD-3-Clause.
+- Fable II Recomp for macOS (github.com/andrew17182/Fable-2-Recomp-macOS
+  6f5459e), MIT, (c) 2026 Himdo / Fable II Recomp for macOS contributors.
+- XenonRecomp (github.com/hedge-dev/XenonRecomp), MIT, (c) 2025 hedge-dev
+  and contributors (design of the ppc headers and codegen config).
+- XenosRecomp (github.com/hedge-dev/XenosRecomp), MIT, (c) 2025 hedge-dev
+  and contributors (shader translator).
+- Pinyon Shift / ShiftGlue (github.com/arcanite24/pinyon-shift 620e7c4),
+  BSD-3-Clause, (c) 2026 Pinyon Shift contributors; Tom Clay (ppc headers).
+- Skullburglar (github.com/nlwstein/skullburglar 67aacb2), BSD-3-Clause,
+  (c) 2026 the Skullburglar contributors (six SDK patch ports).
+- D3D11 tessellator, MIT, (c) Microsoft Corporation.
+- DirectXShaderCompiler licence and third-party notices (LLVM Release
+  Licence / NCSA), carried with the Metal backend's shader conversion.
+- mtld3d (github.com/athei/mtld3d), Zlib, (c) 2026 Alexander Theissen
+  (deferred render encoder design; licence carried with the Metal backend).
+- metal-cpp (github.com/bkaradzic/metal-cpp 9a8bc57), Apache-2.0.
+- Metal Shader Converter headers (github.com/xenios-jp/metal-shader-converter
+  2bbd366), Apache-2.0, (c) 2023-2025 Apple Inc. (headers only;
+  libmetalirconverter.dylib is not linked or distributed).
+- FFmpeg (github.com/wmarti/FFmpeg 0604b464c7cb), LGPL-2.1+, with source offer.
+- libmspack (cabextract.org.uk/libmspack), LGPL-2.1.
+- SDL3 (zlib), Tracy (BSD-3-Clause), glslang and SPIRV-Tools/Headers
+  (BSD/Apache-2.0/MIT) and the other SDK thirdparty/ libraries, each under
+  its own licence in thirdparty/.
+
+== nxnative / switch2mac (app packing step) ==
+https://github.com/seedds/nxnative (23790f8), dm/mac/pack_app.py and
+launcher.c, MIT, (c) 2026 seedds; via https://github.com/azmasm/switch2mac
+(now Hermit), MIT, (c) 2026 azmasm. Adapted: APFS clone copy, .icns via sips
+and iconutil, atomic app swap, codesign retry. Adapted files keep the MIT
+header. cmake/launcher.c is written for metal360 (0BSD); from
+nxnative's launcher.c it takes the idea of running the game as a child and
+the one-line signal forwarder. (Not Pinyon: the audit found no Pinyon source behind it.)
+
+== packages/bo2-plain (in-repo BO2 game package) ==
+Original clean-room in-repo package under 0BSD. Zero GPL-3.0 package dependency
+is fetched or combined when building BO2 on this branch.
+
+== Ideas only, no code (courtesy credit) ==
+- mtld3d (github.com/athei/mtld3d), Zlib, (c) 2026 Alexander Theissen:
+  deferred render encoder design.
+- SpeedBreaker (GPL-3.0): Need for Speed Most Wanted setjmp/longjmp hints.
+- OpenAssetTools (GPL-3.0): shader asset format reference.
+
+== packages/fh1 (overrides.toml) ==
+Function-bound data derived from the Pinyon Shift analysis config, BSD-3-Clause,
+(c) 2026 Pinyon Shift contributors. Full text in packages/fh1/NOTICE.
+
+== Development clients (tools/dev, harness/app_context.py) ==
+Original Ryan Circelli tooling, 0BSD. Live iteration tools first authored in
+bo2-360-nx commit 6966b8aa; no Alvaro Pena game code or GPL scripts copied.
+Statistical comparison tool from the owner's installed test spool. Provenance
+and migration details: tools/dev/PROVENANCE.md. Machine daemons stay external.
+
+== Libraries copied into built apps ==
+libusb-1.0 (LGPL-2.1-or-later), copied unmodified from the builder's Homebrew as a separate
+dynamic library (Contents/MacOS/libusb-1.0.dylib) so SDL can drive Xbox 360 wireless receivers.
+Source: https://github.com/libusb/libusb. The Vulkan loader and MoltenVK (Apache-2.0) are copied
+the same way when the build has no vulkan/ folder.

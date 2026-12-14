@@ -1,0 +1,95 @@
+# BO2 plain, 4 local players: the solo lobby route, A on pads 2-4 (Add Controller For Split Screen), Start Match, spawn,
+# one A per pad, 6 s apart, never retried (a joined pad's A is Start Match; a late join made a retry start the match with 3 players); a save point in the match, then 5 min kept alive by loading that save point every 25 s (the lava downs idle players ~50 s in).
+players = 4
+# boot -> MP menu -> Main Menu box -> Zombies (self relaunch) -> Zombies front end
+wait stable for=4 timeout=90
+tap b every=4 until wait change timeout=30
+wait stable for=3 timeout=30
+press up
+sleep 1
+tap a every=6 until wait change timeout=60
+wait stable for=6 timeout=180
+shot z1-front
+# LOCAL -> globe -> Green Run map
+press down
+sleep 0.5
+press down
+sleep 0.5
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z2-globe
+tap a every=4 until wait change timeout=30
+wait stable for=4 timeout=60
+shot z3-map
+# cursor starts on TranZit; right = Town
+press right
+sleep 1.5
+shot z4-town
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z5-mode
+press down
+sleep 1
+shot z6-survival
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z7
+tap a every=4 until wait change timeout=30
+wait stable for=3 timeout=60
+shot z8-lobby
+press a p2
+sleep 6
+shot join2
+press a p3
+sleep 6
+shot join3
+press a p4
+sleep 6
+shot join4
+wait stable for=2 timeout=30
+shot lobby4
+tap a every=5 until wait change timeout=40
+wait log "so_zsurvival_zm_transit.ff" timeout=60
+wait stable for=2 threshold=3 timeout=90
+wait change threshold=25 timeout=120
+sleep 8
+shot spawned4
+exec savepoint save {OUT}/town4.rexsp
+exec savepoint save
+sleep 25
+shot alive01
+exec savepoint load
+sleep 25
+shot alive02
+exec savepoint load
+sleep 25
+shot alive03
+exec savepoint load
+sleep 25
+shot alive04
+exec savepoint load
+sleep 25
+shot alive05
+exec savepoint load
+sleep 25
+shot alive06
+exec savepoint load
+sleep 25
+shot alive07
+exec savepoint load
+sleep 25
+shot alive08
+exec savepoint load
+sleep 25
+shot alive09
+exec savepoint load
+sleep 25
+shot alive10
+exec savepoint load
+sleep 25
+shot alive11
+exec savepoint load
+sleep 25
+shot alive12
+exec savepoint load
+shot end

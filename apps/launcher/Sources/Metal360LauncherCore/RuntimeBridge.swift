@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: 0BSD
+
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
+
+/// Exported C symbol names this host binds at runtime.
+///
+/// The touch ABI matches `rex/hid/touch_input_c.h` exported from `librexbase.dylib`;
+/// the title entry matches `REX_TITLE_DYLIB` in `rex/app/title_app.h`.
+public enum Metal360RuntimeSymbol {
+    public static let touchInputSet = "rex_touch_input_set"
+    public static let touchInputClear = "rex_touch_input_clear"
+    public static let touchInputSetConnected = "rex_touch_input_set_connected"
+    public static let iosSetHostMetalLayer = "rex_ios_set_host_metal_layer"
+    public static let iosSetHostMetalLayerScale = "rex_ios_set_host_metal_layer_scale"
+    public static let iosResizeHostMetalLayer = "rex_ios_resize_host_metal_layer"
+    public static let iosClearHostMetalLayer = "rex_ios_clear_host_metal_layer"
+    public static let iosShaderCompileActive = "rex_ios_shader_compile_active"
+    public static let shaderProgressGet = "rex_shader_progress_get"
+    public static let iosRequestShutdown = "rex_ios_request_shutdown"
+    public static let iosTakePendingRelaunch = "rex_ios_take_pending_relaunch"
+    public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
+    public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
+    public static let iosRunTitle = "rex_ios_run_title"
+}
+
+/// Resolves C symbols and opens dynamic libraries. Abstracted so tests can inject fakes.
+public protocol RuntimeSymbolResolving: Sendable {
+    /// Opens a library globally; returns `true` when it was loaded (or already resident).
+    func openLibrary(atPath path: String) -> Bool
+    /// Looks up an exported C symbol in every loaded image (`RTLD_DEFAULT`).
+    func resolve(_ symbol: String) -> UnsafeMutableRawPointer?
+}
+
+/// Default `dlopen` / `dlsym(RTLD_DEFAULT, ...)` resolver.
+public struct DlsymRuntimeResolver: RuntimeSymbolResolving {
+    public init() {}
+
+    public func openLibrary(atPath path: String) -> Bool {
+        dlopen(path, RTLD_NOW | RTLD_GLOBAL) != nil
+    }
+
+    public func resolve(_ symbol: String) -> UnsafeMutableRawPointer? {
+        // RTLD_DEFAULT is ((void*)-2) on Apple platforms.
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+        return dlsym(rtldDefault, symbol)
+    }
+}
+
+/// Normalized, clamped payload passed across the `rex_touch_input_set` C ABI.
+public struct EncodedTouchState: Equatable, Sendable {
+    public var leftX: Float
+    public var leftY: Float
+    public var rightX: Float
+    public var rightY: Float
+    public var leftTrigger: Float
+    public var rightTrigger: Float
+    public var buttons: UInt16
+    public var active: UInt8
+
+    public init(
+        leftX: Float, leftY: Float, rightX: Float, rightY: Float,
+        leftTrigger: Float, rightTrigger: Float, buttons: UInt16, active: UInt8
+    ) {
+        self.leftX = leftX
+        self.leftY = leftY
+        self.rightX = rightX
+        self.rightY = rightY
+        self.leftTrigger = leftTrigger
+        self.rightTrigger = rightTrigger
+        self.buttons = buttons
+        self.active = active
+    }
+
+    public static let inactive = EncodedTouchState(
+        leftX: 0, leftY: 0, rightX: 0, rightY: 0,
+        leftTrigger: 0, rightTrigger: 0, buttons: 0, active: 0
+    )
+}
+
+/// Live Metal shader/pipeline compilation progress snapshot from `rex_shader_progress_get`.
+public struct ShaderCompileProgress: Equatable, Sendable {
+    public var pipelinesPending: Int
+    public var seedQueued: Int
+    public var seedPending: Int
+    public var isActive: Bool
+
+    public init(
+        pipelinesPending: Int = 0,
+        seedQueued: Int = 0,
+        seedPending: Int = 0,
+        isActive: Bool = false
+    ) {
+        self.pipelinesPending = max(0, pipelinesPending)
+        self.seedQueued = max(0, seedQueued)
+        self.seedPending = max(0, seedPending)
+        self.isActive = isActive
+    }
+
+    public var seedCompleted: Int {
+        max(0, seedQueued - seedPending)
+    }
+
+    public var seedFraction: Double? {
+        guard seedQueued > 0, seedPending > 0 else { return nil }
+        return min(max(Double(seedCompleted) / Double(seedQueued), 0.0), 1.0)
+    }
+
+    public var isWorkPending: Bool {
+        isActive || pipelinesPending > 0 || (seedQueued > 0 && seedPending > 0)
+    }
+}
+
+/// Weak/dynamic bridge from the SwiftUI touch gamepad to the `rexhid` virtual pad (Player 1).
+///
+/// When the engine dylibs are not bundled (UI-only preview builds, macOS, tests) every call
+/// is a silent no-op. Once `librexbase.dylib` is resident, calls drive pad slot 0 live.
+public final class Metal360RuntimeBridge: @unchecked Sendable {
+    public typealias TouchSetFunction = @convention(c) (Float, Float, Float, Float, Float, Float, UInt16, UInt8) -> Void
+    public typealias TouchClearFunction = @convention(c) () -> Void
+    public typealias TouchSetConnectedFunction = @convention(c) (UInt8) -> Void
+    public typealias IOSSetHostMetalLayerFunction = @convention(c) (UnsafeMutableRawPointer?, Int32, Int32) -> Void
+    public typealias IOSSetHostMetalLayerScaleFunction = @convention(c) (Float) -> Void
+    public typealias IOSResizeHostMetalLayerFunction = @convention(c) (Int32, Int32) -> Void
+    public typealias IOSClearHostMetalLayerFunction = @convention(c) () -> Void
+    public typealias IOSShaderCompileActiveFunction = @convention(c) () -> UInt8
+    public typealias ShaderProgressGetFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    public typealias IOSRequestShutdownFunction = @convention(c) () -> Void
+    public typealias IOSTakePendingRelaunchFunction = @convention(c) (UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, Int) -> UInt8
+    public typealias IOSSetGameRegistrarFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
+
+    /// Process-wide bridge used by the app UI.
+    public static let shared = Metal360RuntimeBridge()
+
+    /// Library basename that exports the touch ABI.
+    public static let engineBaseLibraryName = "librexbase.dylib"
+
+    private struct CachedHostSurface {
+        var layer: UnsafeMutableRawPointer
+        var pixelWidth: Int32
+        var pixelHeight: Int32
+        var backingScale: Float
+    }
+
+    private let resolver: any RuntimeSymbolResolving
+    private let lock = NSLock()
+    private var touchSet: TouchSetFunction?
+    private var touchClear: TouchClearFunction?
+    private var touchSetConnected: TouchSetConnectedFunction?
+    private var hostLayerSet: IOSSetHostMetalLayerFunction?
+    private var hostLayerSetScale: IOSSetHostMetalLayerScaleFunction?
+    private var hostLayerResize: IOSResizeHostMetalLayerFunction?
+    private var hostLayerClear: IOSClearHostMetalLayerFunction?
+    private var shaderCompileActiveFn: IOSShaderCompileActiveFunction?
+    private var shaderProgressGetFn: ShaderProgressGetFunction?
+    private var requestShutdownFn: IOSRequestShutdownFunction?
+    private var takePendingRelaunchFn: IOSTakePendingRelaunchFunction?
+    private var setGameRegistrarFn: IOSSetGameRegistrarFunction?
+    private var cachedHostSurface: CachedHostSurface?
+    private var desiredTouchConnected: Bool?
+    private var lastSent: EncodedTouchState?
+    private var sentCount: Int = 0
+
+    public init(resolver: any RuntimeSymbolResolving = DlsymRuntimeResolver()) {
+        self.resolver = resolver
+    }
+
+    /// `true` once `rex_touch_input_set` and `rex_touch_input_clear` are bound.
+    public var isEngineAvailable: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return touchSet != nil && touchClear != nil
+    }
+
+    /// `true` once `rex_ios_set_host_metal_layer` is bound from `librexbase.dylib`.
+    public var isHostMetalLayerAvailable: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return hostLayerSet != nil
+    }
+
+    /// `true` if optional `rex_ios_shader_compile_active` is exported by the engine.
+    public var hasShaderCompileActiveHook: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return shaderCompileActiveFn != nil
+    }
+
+    /// `true` if `rex_shader_progress_get` is exported by the engine (`librexbase.dylib`).
+    public var hasShaderProgressHook: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return shaderProgressGetFn != nil
+    }
+
+    /// `true` if `rex_ios_request_shutdown` is exported by the engine, enabling true in-app game switching.
+    public var supportsInAppShutdown: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return requestShutdownFn != nil
+    }
+
+    /// Queries optional `rex_ios_shader_compile_active()` (returns `false` when unbound).
+    public var isEngineShaderCompileActive: Bool {
+        lock.lock()
+        let fn = shaderCompileActiveFn
+        lock.unlock()
+        guard let fn else { return false }
+        return fn() != 0
+    }
+
+    /// Queries `rex_shader_progress_get(RexShaderCompileProgress*)` when bound; returns `nil` when unbound.
+    public func shaderCompileProgress() -> ShaderCompileProgress? {
+        lock.lock()
+        let fn = shaderProgressGetFn
+        lock.unlock()
+        guard let fn else { return nil }
+        var raw: (UInt32, UInt32, UInt32, UInt32) = (0, 0, 0, 0)
+        withUnsafeMutableBytes(of: &raw) { buf in
+            fn(buf.baseAddress)
+        }
+        return ShaderCompileProgress(
+            pipelinesPending: Int(raw.0),
+            seedQueued: Int(raw.1),
+            seedPending: Int(raw.2),
+            isActive: raw.3 != 0
+        )
+    }
+
+    /// Signals the running title to exit cleanly via `rex_ios_request_shutdown()`.
+    /// Returns `true` when the symbol was bound and invoked.
+    @discardableResult
+    public func requestShutdown() -> Bool {
+        lock.lock()
+        let fn = requestShutdownFn
+        lock.unlock()
+        guard let fn else { return false }
+        fn()
+        return true
+    }
+
+    /// Queries optional `rex_ios_take_pending_relaunch(buf, cap, outArgs, argsCap)` when a title exits via `XamLoaderLaunchTitle`.
+    /// Returns the requested target path/basename (e.g. `"default_mp.xex"`), or `nil` if none / unbound.
+    public func takePendingRelaunchTarget() -> String? {
+        lock.lock()
+        let fn = takePendingRelaunchFn
+        lock.unlock()
+        guard let fn else { return nil }
+        var buffer = [CChar](repeating: 0, count: 512)
+        let ok = buffer.withUnsafeMutableBufferPointer { ptr -> UInt8 in
+            fn(ptr.baseAddress, ptr.count, nil, 0)
+        }
+        guard ok != 0 else { return nil }
+        let raw = String(cString: buffer).trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? nil : raw
+    }
+
+    /// Registers the active game dylib's `rex::RegisterGame(rex::GameApi&)` symbol with `librexbase.dylib`
+    /// before entering `rex_ios_run_title`, or clears it with `nil` afterward.
+    /// Returns `true` when `rex_ios_set_game_registrar` was bound and invoked (safe no-op if unbound).
+    @discardableResult
+    public func setGameRegistrar(_ fn: UnsafeMutableRawPointer?) -> Bool {
+        lock.lock()
+        let setter = setGameRegistrarFn
+        lock.unlock()
+        guard let setter else { return false }
+        setter(fn)
+        return true
+    }
+
+    /// Last payload forwarded to the engine (`nil` when nothing has been sent).
+    public var lastSentState: EncodedTouchState? {
+        lock.lock(); defer { lock.unlock() }
+        return lastSent
+    }
+
+    /// Number of `rex_touch_input_set` / `rex_touch_input_clear` invocations performed.
+    public var forwardedCallCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return sentCount
+    }
+
+    /// Binds the touch ABI. First tries symbols already resident (`RTLD_DEFAULT`), then opens
+    /// each candidate library that exists on disk and retries. Returns `isEngineAvailable`.
+    @discardableResult
+    public func bind(candidateLibraries: [URL] = Metal360RuntimeBridge.defaultCandidateLibraries()) -> Bool {
+        if bindResolvedSymbols() {
+            return true
+        }
+        for url in candidateLibraries where FileManager.default.fileExists(atPath: url.path) {
+            if resolver.openLibrary(atPath: url.path), bindResolvedSymbols() {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Re-resolves the touch and host-surface symbols from already-loaded images (e.g. after a game dylib
+    /// pulled in `librexbase.dylib`). Returns `isEngineAvailable`.
+    @discardableResult
+    public func bindResolvedSymbols() -> Bool {
+        let setPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputSet)
+        let clearPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputClear)
+        let connectedPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputSetConnected)
+        let hostSetPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetHostMetalLayer)
+        let hostScalePtr = resolver.resolve(Metal360RuntimeSymbol.iosSetHostMetalLayerScale)
+        let hostResizePtr = resolver.resolve(Metal360RuntimeSymbol.iosResizeHostMetalLayer)
+        let hostClearPtr = resolver.resolve(Metal360RuntimeSymbol.iosClearHostMetalLayer)
+        let shaderCompilePtr = resolver.resolve(Metal360RuntimeSymbol.iosShaderCompileActive)
+        let shaderProgressPtr = resolver.resolve(Metal360RuntimeSymbol.shaderProgressGet)
+        let requestShutdownPtr = resolver.resolve(Metal360RuntimeSymbol.iosRequestShutdown)
+        let relaunchPtr = resolver.resolve(Metal360RuntimeSymbol.iosTakePendingRelaunch)
+        let setGameRegistrarPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetGameRegistrar)
+
+        var replaySurface: CachedHostSurface?
+        var replaySetFn: IOSSetHostMetalLayerFunction?
+        var replayScaleFn: IOSSetHostMetalLayerScaleFunction?
+        var replayTouchConnected: Bool?
+        var replayTouchConnectedFn: TouchSetConnectedFunction?
+
+        lock.lock()
+        if let hostSetPtr {
+            hostLayerSet = unsafeBitCast(hostSetPtr, to: IOSSetHostMetalLayerFunction.self)
+        }
+        if let hostScalePtr {
+            hostLayerSetScale = unsafeBitCast(hostScalePtr, to: IOSSetHostMetalLayerScaleFunction.self)
+        }
+        if let hostResizePtr {
+            hostLayerResize = unsafeBitCast(hostResizePtr, to: IOSResizeHostMetalLayerFunction.self)
+        }
+        if let hostClearPtr {
+            hostLayerClear = unsafeBitCast(hostClearPtr, to: IOSClearHostMetalLayerFunction.self)
+        }
+        if let shaderCompilePtr {
+            shaderCompileActiveFn = unsafeBitCast(shaderCompilePtr, to: IOSShaderCompileActiveFunction.self)
+        }
+        if let shaderProgressPtr {
+            shaderProgressGetFn = unsafeBitCast(shaderProgressPtr, to: ShaderProgressGetFunction.self)
+        }
+        if let requestShutdownPtr {
+            requestShutdownFn = unsafeBitCast(requestShutdownPtr, to: IOSRequestShutdownFunction.self)
+        }
+        if let relaunchPtr {
+            takePendingRelaunchFn = unsafeBitCast(relaunchPtr, to: IOSTakePendingRelaunchFunction.self)
+        }
+        if let setGameRegistrarPtr {
+            setGameRegistrarFn = unsafeBitCast(setGameRegistrarPtr, to: IOSSetGameRegistrarFunction.self)
+        }
+        if let cached = cachedHostSurface, let setFn = hostLayerSet {
+            replaySurface = cached
+            replaySetFn = setFn
+            replayScaleFn = hostLayerSetScale
+        }
+        var touchOK = false
+        if let setPtr, let clearPtr {
+            touchSet = unsafeBitCast(setPtr, to: TouchSetFunction.self)
+            touchClear = unsafeBitCast(clearPtr, to: TouchClearFunction.self)
+            touchSetConnected = connectedPtr.map { unsafeBitCast($0, to: TouchSetConnectedFunction.self) }
+            touchOK = true
+        } else {
+            touchOK = touchSet != nil && touchClear != nil
+        }
+        if let desired = desiredTouchConnected, let connectedFn = touchSetConnected {
+            replayTouchConnected = desired
+            replayTouchConnectedFn = connectedFn
+        }
+        lock.unlock()
+
+        if let replaySurface, let replaySetFn {
+            if replaySurface.backingScale > 0 {
+                replayScaleFn?(replaySurface.backingScale)
+            }
+            replaySetFn(replaySurface.layer, replaySurface.pixelWidth, replaySurface.pixelHeight)
+        }
+        if let replayTouchConnected, let replayTouchConnectedFn {
+            replayTouchConnectedFn(replayTouchConnected ? 1 : 0)
+        }
+        return touchOK
+    }
+
+    /// Default candidate locations for `librexbase.dylib` (`<App>.app/Frameworks/`).
+    public static func defaultCandidateLibraries(bundle: Bundle = .main) -> [URL] {
+        var urls: [URL] = []
+        if let frameworks = bundle.privateFrameworksURL {
+            urls.append(frameworks.appendingPathComponent(engineBaseLibraryName, isDirectory: false))
+        }
+        return urls
+    }
+
+    /// Converts a SwiftUI snapshot into the clamped C ABI payload.
+    public static func encode(_ snapshot: VirtualGamepadSnapshot, active: Bool = true) -> EncodedTouchState {
+        func axis(_ v: Float) -> Float { v.isFinite ? min(max(v, -1), 1) : 0 }
+        func trigger(_ v: Float) -> Float { v.isFinite ? min(max(v, 0), 1) : 0 }
+        return EncodedTouchState(
+            leftX: axis(snapshot.leftX),
+            leftY: axis(snapshot.leftY),
+            rightX: axis(snapshot.rightX),
+            rightY: axis(snapshot.rightY),
+            leftTrigger: trigger(snapshot.leftTrigger),
+            rightTrigger: trigger(snapshot.rightTrigger),
+            buttons: UInt16(truncatingIfNeeded: snapshot.buttons.rawValue & 0xFFFF),
+            active: active ? 1 : 0
+        )
+    }
+
+    /// Pushes the full virtual pad state to `rexhid` (no-op without the engine).
+    /// Returns `true` when the state was forwarded.
+    @discardableResult
+    public func setTouchState(_ snapshot: VirtualGamepadSnapshot, active: Bool = true) -> Bool {
+        let encoded = Self.encode(snapshot, active: active)
+        lock.lock()
+        guard let fn = touchSet else {
+            lock.unlock()
+            return false
+        }
+        lastSent = encoded
+        sentCount += 1
+        lock.unlock()
+        fn(encoded.leftX, encoded.leftY, encoded.rightX, encoded.rightY,
+           encoded.leftTrigger, encoded.rightTrigger, encoded.buttons, encoded.active)
+        return true
+    }
+
+    /// Resets all virtual axes/buttons and marks the overlay inactive (no-op without the engine).
+    @discardableResult
+    public func clearTouchState() -> Bool {
+        lock.lock()
+        desiredTouchConnected = false
+        guard let fn = touchClear else {
+            lock.unlock()
+            return false
+        }
+        lastSent = .inactive
+        sentCount += 1
+        lock.unlock()
+        fn()
+        return true
+    }
+
+    /// Connects/disconnects the virtual pad without clobbering axes when connecting.
+    /// Caches the desired state and replays it inside `bindResolvedSymbols()` if `librexbase.dylib`
+    /// is not loaded yet. Falls back to `clearTouchState()` when disconnecting on engines without the symbol.
+    @discardableResult
+    public func setTouchConnected(_ connected: Bool) -> Bool {
+        lock.lock()
+        desiredTouchConnected = connected
+        let fn = touchSetConnected
+        lock.unlock()
+        if let fn {
+            fn(connected ? 1 : 0)
+            return true
+        }
+        return connected ? false : clearTouchState()
+    }
+
+    /// Registers the SwiftUI/UIKit host `CAMetalLayer*` with `librexbase.dylib`.
+    /// If `librexbase.dylib` is not loaded yet, the registration is cached and replayed upon bind.
+    @discardableResult
+    public func setHostMetalLayer(
+        _ layer: UnsafeMutableRawPointer,
+        pixelWidth: Int32,
+        pixelHeight: Int32,
+        backingScale: Float = 1.0
+    ) -> Bool {
+        let clampedScale = (backingScale.isFinite && backingScale > 0) ? backingScale : 1.0
+        lock.lock()
+        cachedHostSurface = CachedHostSurface(
+            layer: layer,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            backingScale: clampedScale
+        )
+        let setFn = hostLayerSet
+        let scaleFn = hostLayerSetScale
+        lock.unlock()
+        guard let setFn else { return false }
+        scaleFn?(clampedScale)
+        setFn(layer, pixelWidth, pixelHeight)
+        return true
+    }
+
+    /// Updates the pixel size (and optionally backing scale) of the registered host `CAMetalLayer`.
+    @discardableResult
+    public func resizeHostMetalLayer(
+        pixelWidth: Int32,
+        pixelHeight: Int32,
+        backingScale: Float? = nil
+    ) -> Bool {
+        lock.lock()
+        if var cached = cachedHostSurface {
+            if pixelWidth > 0 { cached.pixelWidth = pixelWidth }
+            if pixelHeight > 0 { cached.pixelHeight = pixelHeight }
+            if let backingScale, backingScale.isFinite, backingScale > 0 {
+                cached.backingScale = backingScale
+            }
+            cachedHostSurface = cached
+        }
+        let resizeFn = hostLayerResize
+        let scaleFn = hostLayerSetScale
+        lock.unlock()
+        if let backingScale, backingScale.isFinite, backingScale > 0 {
+            scaleFn?(backingScale)
+        }
+        guard let resizeFn else { return false }
+        resizeFn(pixelWidth, pixelHeight)
+        return true
+    }
+
+    /// Clears the registered host `CAMetalLayer` when the game host view tears down.
+    @discardableResult
+    public func clearHostMetalLayer() -> Bool {
+        lock.lock()
+        cachedHostSurface = nil
+        let clearFn = hostLayerClear
+        lock.unlock()
+        guard let clearFn else { return false }
+        clearFn()
+        return true
+    }
+}

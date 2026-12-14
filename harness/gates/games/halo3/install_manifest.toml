@@ -1,0 +1,29 @@
+# Read by tools/gates/install_guard.py: gate.py install refuses an app that lacks these or lacks a PASS record for each gate on the same build.
+binaries = ["halo3", "libusb-1.0.dylib"]   # Contents/MacOS
+required_paths = ["Resources/runtime", "Resources/AppIcon.icns"]
+gates = ["boot", "guide", "open", "cache"]   # no Halo 3 drive route yet; add "drive" with the route (review M6)
+
+# Reviewed 11-27 against the installed fork apps (theory-metal360-cutover section 3). Each pattern is a loss the
+# switch to metal360 means to make; gate.py install allows only these (plus --allow-loss) and refuses anything else.
+[allow_loss]
+"file:MacOS/librexgpu-metal.dylib" = "v0.11 engine: GPU backends are librexgpu.dylib + librexgpu-xenos-metal.dylib"
+"file:MacOS/librexgpu-xenos.dylib" = "v0.11 engine: renamed librexgpu-xenos-{metal,vulkan,null}.dylib"
+"file:MacOS/librexruntime.dylib" = "v0.11 engine: runtime split into librexkernel/librexapp/librexbase"
+"file:Resources/runtime/*.toml" = "fork settings file; metal360 builds the package [runtime.cvars] into the app"
+"plist-key:BO2PackedBy" = "fork packer stamp; metal360 writes Metal360Build"
+"plist-key:Rex*" = "fork launcher keys; the metal360 launcher reads Metal360Game/Metal360SupportName/Metal360DataEnv"
+
+# The fork stored Halo 3's seed set in a legacy MacOS folder and a signed
+# ShaderLibrary plugin. metal360 merges the owner and installed sets into
+# Contents/Resources/shader_seed and ships translated pipelines in
+# Contents/Resources/shader_prebuild; runtime logs confirm the new location.
+"dir:MacOS/shader_seed" = "legacy seed path replaced by merged Resources/shader_seed"
+"dir:PlugIns" = "legacy ShaderLibrary plugin removed; its Halo 3 seed set is merged into Resources/shader_seed and shader_prebuild"
+"dir:PlugIns/ShaderLibrary.bundle" = "legacy ShaderLibrary plugin removed; its Halo 3 seed set is merged into Resources/shader_seed and shader_prebuild"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Info.plist" = "legacy ShaderLibrary plugin metadata removed with the plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Resources/runtime/shader_seed/4D5307E6.metal.xpso" = "pipeline seed merged into Resources/shader_seed and translated into shader_prebuild"
+"file:PlugIns/ShaderLibrary.bundle/Contents/Resources/runtime/shader_seed/4D5307E6.xsh" = "shader seed merged into Resources/shader_seed and translated into shader_prebuild"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeDirectory" = "signature removed with the obsolete ShaderLibrary plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeRequirements" = "signature removed with the obsolete ShaderLibrary plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeResources" = "signature removed with the obsolete ShaderLibrary plugin"
+"file:PlugIns/ShaderLibrary.bundle/Contents/_CodeSignature/CodeSignature" = "signature removed with the obsolete ShaderLibrary plugin"

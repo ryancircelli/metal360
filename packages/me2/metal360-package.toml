@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "me2"
+name = "Mass Effect 2"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["454108CE"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "5868cca5cc285a89c8414247accc02df3874f34472178061360797e71fa23dad", label = "disc 1 executable" },
+  { sha256 = "8fb1237b493a9616413ef505039afcfb53f12312a072b914617e38c62b3d61e4", label = "disc 2 executable (same code, one byte differs)" },
+]
+
+[runtime.cvars]
+# The installed fork app ships these two in its bundled settings; set explicitly so the switch keeps them.
+fullscreen = false
+input_remember_slots = true
+
+[app]
+bundle_name = "Mass Effect 2"
+bundle_id = "io.github.ryancircelli.me2-360"
+support_name = "me2-360"
+
+[app.identities.unified]
+bundle_id = "io.metal360.me2"
+support_name = "me2"
+
+[migrate]
+legacy_support_names = ["me2-360"]

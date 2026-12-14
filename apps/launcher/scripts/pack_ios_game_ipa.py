@@ -1,0 +1,661 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: 0BSD
+"""Pack embedded arm64-iphoneos engine + game modules into an unsigned Metal360Launcher.ipa.
+
+The result is ready for on-device signing with Feather (no Apple account or key is used here):
+
+  Payload/Metal360Launcher.app/
+    Frameworks/lib*.dylib                 engine runtime (install names -> @rpath/<name>)
+    Frameworks/libgame_<id>.dylib         recompiled title (exports rex_ios_run_title)
+    GameModules/<id>/GameModule.json      manifest scanned by the launcher
+    ShaderPrebuild/<id>/                  optional prebuilt shader cache
+    SeedSupport/<support_name>/           optional first-launch support/save seed (copied into
+                                          Documents/Metal360/Support/<support_name>/ only if absent)
+    Data/<id>/                            optional read-only pre-packed assets (personal builds)
+    manifest.ios.json                     packing manifest (sha256 of every embedded dylib)
+
+Every embedded Mach-O is checked for arm64 + iOS platform, and every non-system dependency must
+resolve to a bundled @rpath library (no absolute build paths, no stray LC_RPATHs).
+
+  pack_ios_game_ipa.py --base-ipa Metal360Launcher.ipa \
+      --engine-dylib-dir out/ios-arm64/Release \
+      --game-module out/games/nfsmw \
+      --shader-prebuild-dir shaders/nfsmw --seed-support-dir saves/nfsmw \
+      --output Metal360Launcher-nfsmw.ipa
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+APP_NAME = "Metal360Launcher.app"
+SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
+RELATIVE_RPATHS = ("@loader_path", "@executable_path")
+PLATFORM_IOS = 2
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+GAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+MACHO_MAGICS = {
+    b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",  # thin 64/32 little-endian
+    b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf",  # fat / fat64
+}
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+class PackError(Exception):
+    """Raised for any invalid input or failed verification."""
+
+
+# --------------------------------------------------------------------------------------------
+# Mach-O tooling (wraps Xcode command line tools; tests may substitute a fake implementation)
+# --------------------------------------------------------------------------------------------
+
+class MachOTools:
+    """Thin wrapper over otool / lipo / install_name_tool / codesign / plutil."""
+
+    def _run(self, *args: str, check: bool = True) -> str:
+        proc = subprocess.run(list(args), capture_output=True, text=True)
+        if check and proc.returncode != 0:
+            raise PackError(f"{' '.join(args[:3])} failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        return proc.stdout
+
+    def is_macho(self, path: Path) -> bool:
+        try:
+            with path.open("rb") as fh:
+                return fh.read(4) in MACHO_MAGICS
+        except OSError:
+            return False
+
+    def archs(self, path: Path) -> list[str]:
+        return self._run("xcrun", "lipo", "-archs", str(path)).split()
+
+    def _load_commands(self, path: Path) -> list[dict[str, str]]:
+        cmds: list[dict[str, str]] = []
+        for raw in self._run("xcrun", "otool", "-l", str(path)).splitlines():
+            line = raw.strip()
+            if line.startswith("Load command"):
+                cmds.append({})
+                continue
+            if not cmds or " " not in line:
+                continue
+            key, value = line.split(None, 1)
+            cmds[-1].setdefault(key, value)
+        return cmds
+
+    def platform(self, path: Path) -> int | None:
+        for cmd in self._load_commands(path):
+            if cmd.get("cmd") == "LC_BUILD_VERSION" and "platform" in cmd:
+                try:
+                    return int(cmd["platform"].split()[0])
+                except ValueError:
+                    return None
+            if cmd.get("cmd") == "LC_VERSION_MIN_IPHONEOS":
+                return PLATFORM_IOS
+        return None
+
+    def rpaths(self, path: Path) -> list[str]:
+        out = []
+        for cmd in self._load_commands(path):
+            if cmd.get("cmd") == "LC_RPATH" and "path" in cmd:
+                out.append(re.sub(r"\s+\(offset \d+\)$", "", cmd["path"]))
+        return out
+
+    def install_name(self, path: Path) -> str | None:
+        lines = self._run("xcrun", "otool", "-D", str(path)).splitlines()
+        return lines[1].strip() if len(lines) > 1 else None
+
+    def deps(self, path: Path) -> list[str]:
+        lines = self._run("xcrun", "otool", "-L", str(path)).splitlines()[1:]
+        names = [re.sub(r"\s+\(compatibility version.*\)$", "", ln.strip()) for ln in lines if ln.strip()]
+        ident = self.install_name(path)
+        if names and ident and names[0] == ident:
+            names = names[1:]
+        return names
+
+    def rewrite(self, path: Path, *, new_id: str | None, changes: dict[str, str],
+                delete_rpaths: list[str], add_rpaths: list[str]) -> None:
+        args: list[str] = []
+        if new_id:
+            args += ["-id", new_id]
+        for old, new in sorted(changes.items()):
+            args += ["-change", old, new]
+        for rp in delete_rpaths:
+            args += ["-delete_rpath", rp]
+        for rp in add_rpaths:
+            args += ["-add_rpath", rp]
+        if args:
+            self._run("xcrun", "install_name_tool", *args, str(path))
+
+    def remove_signature(self, path: Path) -> None:
+        # Unsigned output: Feather signs every Mach-O on device. Ignore files without a signature.
+        self._run("codesign", "--remove-signature", str(path), check=False)
+
+    def plutil_lint(self, path: Path) -> None:
+        if shutil.which("plutil"):
+            self._run("plutil", "-lint", str(path))
+        else:  # non-macOS hosts: at least parse it
+            with path.open("rb") as fh:
+                plistlib.load(fh)
+
+
+# --------------------------------------------------------------------------------------------
+# Inputs
+# --------------------------------------------------------------------------------------------
+
+MODULE_ARTWORK_NAMES = ("cover.png", "cover.jpg", "banner.png", "banner.jpg", "icon.png")
+
+
+@dataclass
+class GameModule:
+    manifest_path: Path
+    manifest: dict
+    dylib_path: Path
+    companion_dylibs: dict[str, Path] = field(default_factory=dict)
+    artwork_files: list[Path] = field(default_factory=list)
+
+    @property
+    def game_id(self) -> str:
+        return self.manifest["id"]
+
+    @property
+    def support_name(self) -> str:
+        return self.manifest["supportName"]
+
+    @property
+    def dylib_name(self) -> str:
+        return self.manifest["dylibName"]
+
+    def all_dylibs(self) -> dict[str, Path]:
+        out = {self.dylib_name: self.dylib_path}
+        out.update(self.companion_dylibs)
+        return out
+
+
+def load_game_module(path: Path) -> GameModule:
+    """Loads `<dir>/GameModule.json` (or the JSON file itself), its game dylib(s), and optional artwork."""
+    manifest_path = path / "GameModule.json" if path.is_dir() else path
+    if not manifest_path.is_file():
+        raise PackError(f"GameModule.json not found: {manifest_path}")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PackError(f"invalid GameModule.json {manifest_path}: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise PackError(f"GameModule.json must be an object: {manifest_path}")
+    for key in ("id", "displayName", "supportName", "dylibName"):
+        if not isinstance(manifest.get(key), str) or not manifest[key].strip():
+            raise PackError(f"GameModule.json missing string '{key}': {manifest_path}")
+    game_id = manifest["id"]
+    if not GAME_ID_RE.match(game_id):
+        raise PackError(f"invalid game id '{game_id}' (lowercase letters, digits, '_', '-', '.')")
+    if manifest["dylibName"] != f"libgame_{game_id}.dylib":
+        raise PackError(f"dylibName must be 'libgame_{game_id}.dylib' (got '{manifest['dylibName']}')")
+    if "/" in manifest["supportName"] or manifest["supportName"].startswith("."):
+        raise PackError(f"invalid supportName '{manifest['supportName']}'")
+    dylib = manifest_path.parent / manifest["dylibName"]
+    if not dylib.is_file():
+        raise PackError(f"game dylib not found next to manifest: {dylib}")
+
+    companion_dylibs: dict[str, Path] = {}
+    launch_modules = manifest.get("launchModules")
+    if launch_modules is not None:
+        if not isinstance(launch_modules, dict):
+            raise PackError(f"GameModule.json launchModules must be an object: {manifest_path}")
+        for xex_name, companion_name in launch_modules.items():
+            if not isinstance(xex_name, str) or not isinstance(companion_name, str) or not companion_name.strip():
+                raise PackError(f"invalid launchModules entry in {manifest_path}: {xex_name!r}: {companion_name!r}")
+            if "/" in companion_name or not companion_name.endswith(".dylib"):
+                raise PackError(f"invalid companion dylib name '{companion_name}' in {manifest_path}")
+            if companion_name == manifest["dylibName"]:
+                continue
+            companion_path = manifest_path.parent / companion_name
+            if not companion_path.is_file():
+                raise PackError(f"companion dylib not found next to manifest: {companion_path}")
+            companion_dylibs[companion_name] = companion_path
+
+    # Also auto-discover any extra companion *.dylib files in the game module directory
+    # (e.g. Halo 3's libhalo3_*.dylib companion DLLs or Forza Horizon's facade dylibs).
+    for extra in sorted(manifest_path.parent.glob("*.dylib")):
+        if extra.is_symlink() or not extra.is_file():
+            continue
+        if extra.name == manifest["dylibName"] or extra.name in companion_dylibs:
+            continue
+        companion_dylibs[extra.name] = extra
+
+    artwork_files = [
+        candidate
+        for name in MODULE_ARTWORK_NAMES
+        if (candidate := manifest_path.parent / name).is_file()
+    ]
+    return GameModule(
+        manifest_path=manifest_path,
+        manifest=manifest,
+        dylib_path=dylib,
+        companion_dylibs=companion_dylibs,
+        artwork_files=artwork_files,
+    )
+
+
+def assign_dirs(specs: list[str], modules: list[GameModule], key: str, flag: str) -> dict[str, Path]:
+    """Maps `[KEY=]DIR` specs to module keys (`id` or `supportName`). Bare DIR needs one module."""
+    valid = {getattr(m, key) for m in modules}
+    out: dict[str, Path] = {}
+    for spec in specs:
+        name, sep, raw = spec.partition("=")
+        if not sep or Path(spec).exists():
+            if len(modules) != 1:
+                raise PackError(f"{flag} {spec}: use NAME=DIR when packing several game modules")
+            name, raw = getattr(modules[0], key), spec
+        if name not in valid:
+            raise PackError(f"{flag} {spec}: '{name}' does not match any game module")
+        directory = Path(raw).expanduser()
+        if not directory.is_dir():
+            raise PackError(f"{flag}: directory not found: {directory}")
+        out[name] = directory
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# Packing
+# --------------------------------------------------------------------------------------------
+
+@dataclass
+class PackResult:
+    output: Path
+    embedded: list[str] = field(default_factory=list)
+    games: list[str] = field(default_factory=list)
+    seeded_support: list[str] = field(default_factory=list)
+    shader_seeds: list[str] = field(default_factory=list)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def extract_ipa(ipa: Path, dest: Path) -> Path:
+    """Extracts an .ipa preserving POSIX modes; returns the Payload/*.app path."""
+    with zipfile.ZipFile(ipa) as zf:
+        for info in zf.infolist():
+            target = (dest / info.filename).resolve()
+            if not str(target).startswith(str(dest.resolve())):
+                raise PackError(f"unsafe path in ipa: {info.filename}")
+            mode = info.external_attr >> 16
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if stat.S_ISLNK(mode):
+                os.symlink(zf.read(info).decode("utf-8"), target)
+                continue
+            with zf.open(info) as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            if mode & 0o777:
+                target.chmod(mode & 0o777)
+    apps = sorted((dest / "Payload").glob("*.app"))
+    if len(apps) != 1:
+        raise PackError(f"expected exactly one Payload/*.app in {ipa}, found {len(apps)}")
+    return apps[0]
+
+
+def write_ipa(stage: Path, output: Path) -> None:
+    """Deterministic zip of `stage/Payload` (sorted entries, fixed timestamps, POSIX modes)."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_name(output.name + ".partial")
+    entries: list[Path] = []
+    for root, dirs, files in os.walk(stage / "Payload"):
+        dirs.sort()
+        root_path = Path(root)
+        entries.append(root_path)
+        entries.extend(root_path / f for f in sorted(files))
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for path in entries:
+            rel = path.relative_to(stage).as_posix()
+            st = path.lstat()
+            if path.is_dir() and not path.is_symlink():
+                info = zipfile.ZipInfo(rel + "/", ZIP_EPOCH)
+                info.external_attr = (stat.S_IFDIR | 0o755) << 16 | 0x10
+                zf.writestr(info, b"")
+            elif path.is_symlink():
+                info = zipfile.ZipInfo(rel, ZIP_EPOCH)
+                info.external_attr = (stat.S_IFLNK | 0o755) << 16
+                zf.writestr(info, os.readlink(path).encode("utf-8"))
+            else:
+                info = zipfile.ZipInfo(rel, ZIP_EPOCH)
+                mode = 0o755 if st.st_mode & 0o111 else 0o644
+                info.external_attr = (stat.S_IFREG | mode) << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with path.open("rb") as src, zf.open(info, "w") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+    tmp.replace(output)
+
+
+def copy_tree(src: Path, dst: Path) -> None:
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns(".DS_Store"))
+
+
+class Packer:
+    def __init__(self, tools: MachOTools | None = None, log=print):
+        self.tools = tools or MachOTools()
+        self.log = log
+
+    # ---- Mach-O checks ----
+
+    def check_ios_arm64(self, path: Path, label: str) -> None:
+        if not self.tools.is_macho(path):
+            raise PackError(f"{label} is not a Mach-O file: {path.name}")
+        archs = self.tools.archs(path)
+        if "arm64" not in archs:
+            raise PackError(f"{label} {path.name} is not arm64 (archs: {' '.join(archs) or 'none'})")
+        platform = self.tools.platform(path)
+        if platform != PLATFORM_IOS:
+            raise PackError(f"{label} {path.name} is not built for iphoneos (platform {platform})")
+
+    def collect_engine(self, engine_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
+        """Returns ({embedded_name: source}, {alias_basename: embedded_name})."""
+        if not engine_dir.is_dir():
+            raise PackError(f"--engine-dylib-dir not found: {engine_dir}")
+        libs: dict[str, Path] = {}
+        aliases: dict[str, str] = {}
+        symlinks: list[Path] = []
+        for path in sorted(engine_dir.glob("lib*.dylib")):
+            if path.name.startswith("libgame_"):
+                self.log(f"   skip {path.name} (game modules are packed with --game-module)")
+                continue
+            if path.is_symlink():
+                symlinks.append(path)
+                continue
+            if not path.is_file():
+                continue
+            self.check_ios_arm64(path, "engine dylib")
+            ident = self.tools.install_name(path) or path.name
+            name = Path(ident).name if ident.endswith(".dylib") else path.name
+            if name in libs:
+                raise PackError(f"duplicate engine library name {name}: {libs[name]} and {path}")
+            libs[name] = path
+            if path.name != name:
+                aliases[path.name] = name
+        for link in symlinks:
+            target = link.resolve()
+            match = next((n for n, p in libs.items() if p.resolve() == target), None)
+            if match and link.name != match:
+                aliases[link.name] = match
+        if not libs:
+            raise PackError(f"no arm64-iphoneos lib*.dylib found in {engine_dir}")
+        return libs, aliases
+
+    def fixup(self, path: Path, *, is_dylib: bool, embedded: set[str], aliases: dict[str, str]) -> None:
+        """Rewrites install name, dependencies and rpaths to @rpath-relative form."""
+        changes: dict[str, str] = {}
+        for dep in self.tools.deps(path):
+            if dep.startswith(SYSTEM_PREFIXES):
+                continue
+            base = Path(dep).name
+            target = base if base in embedded else aliases.get(base)
+            if target is None:
+                raise PackError(f"{path.name}: dependency '{dep}' is not bundled in Frameworks/")
+            wanted = f"@rpath/{target}"
+            if dep != wanted:
+                changes[dep] = wanted
+        rpaths = self.tools.rpaths(path)
+        delete = [rp for rp in rpaths if not rp.startswith(RELATIVE_RPATHS + SYSTEM_PREFIXES)]
+        add: list[str] = []
+        needed = "@loader_path" if is_dylib else "@executable_path/Frameworks"
+        if needed not in rpaths:
+            add.append(needed)
+        new_id = None
+        if is_dylib:
+            wanted_id = f"@rpath/{path.name}"
+            if self.tools.install_name(path) != wanted_id:
+                new_id = wanted_id
+        if is_dylib:
+            self.tools.remove_signature(path)
+        self.tools.rewrite(path, new_id=new_id, changes=changes, delete_rpaths=delete, add_rpaths=add)
+
+    def verify_links(self, path: Path, frameworks: Path) -> None:
+        for dep in self.tools.deps(path):
+            if dep.startswith(SYSTEM_PREFIXES):
+                continue
+            for prefix in ("@rpath/", "@executable_path/Frameworks/", "@loader_path/"):
+                if dep.startswith(prefix):
+                    if not (frameworks / dep[len(prefix):]).is_file():
+                        raise PackError(f"{path.name}: '{dep}' does not resolve inside Frameworks/")
+                    break
+            else:
+                raise PackError(f"{path.name}: non-relocatable dependency '{dep}'")
+        for rp in self.tools.rpaths(path):
+            if not rp.startswith(RELATIVE_RPATHS + SYSTEM_PREFIXES):
+                raise PackError(f"{path.name}: absolute LC_RPATH '{rp}' leaked into the bundle")
+
+    # ---- main entry ----
+
+    def pack(
+        self,
+        *,
+        base_ipa: Path,
+        output: Path,
+        engine_dir: Path | None,
+        game_modules: list[Path],
+        shader_specs: list[str] = (),
+        shader_seed_dirs: list[Path] = (),
+        seed_specs: list[str] = (),
+        data_specs: list[str] = (),
+    ) -> PackResult:
+        if not base_ipa.is_file():
+            raise PackError(f"--base-ipa not found: {base_ipa}")
+        modules = [load_game_module(p) for p in game_modules]
+        ids = [m.game_id for m in modules]
+        if len(set(ids)) != len(ids):
+            raise PackError(f"duplicate game module ids: {ids}")
+        if modules and engine_dir is None:
+            raise PackError("--engine-dylib-dir is required when packing game modules")
+        shaders = assign_dirs(list(shader_specs), modules, "game_id", "--shader-prebuild-dir")
+        seeds = assign_dirs(list(seed_specs), modules, "support_name", "--seed-support-dir")
+        datas = assign_dirs(list(data_specs), modules, "game_id", "--bundled-data-dir")
+        resolved_seed_dirs: list[Path] = []
+        for raw_seed_dir in shader_seed_dirs:
+            seed_dir = Path(raw_seed_dir).expanduser()
+            if not seed_dir.is_dir():
+                raise PackError(f"--shader-seed-dir: directory not found: {seed_dir}")
+            resolved_seed_dirs.append(seed_dir)
+
+        result = PackResult(output=output, games=ids)
+        with tempfile.TemporaryDirectory(prefix="metal360-pack-") as tmp:
+            stage = Path(tmp)
+            self.log(f"==> Extracting {base_ipa.name}")
+            app = extract_ipa(base_ipa, stage)
+            for sig in app.rglob("_CodeSignature"):
+                shutil.rmtree(sig, ignore_errors=True)
+            info_path = app / "Info.plist"
+            with info_path.open("rb") as fh:
+                info = plistlib.load(fh)
+            executable = app / info.get("CFBundleExecutable", app.stem)
+            self.check_ios_arm64(executable, "app executable")
+
+            frameworks = app / "Frameworks"
+            frameworks.mkdir(exist_ok=True)
+
+            engine_libs: dict[str, Path] = {}
+            aliases: dict[str, str] = {}
+            if engine_dir is not None:
+                self.log(f"==> Collecting engine dylibs from {engine_dir}")
+                engine_libs, aliases = self.collect_engine(engine_dir)
+
+            to_embed: dict[str, Path] = dict(engine_libs)
+            for module in modules:
+                for dylib_name, dylib_src in sorted(module.all_dylibs().items()):
+                    self.check_ios_arm64(dylib_src, "game dylib")
+                    if dylib_name in to_embed:
+                        if sha256(to_embed[dylib_name]) == sha256(dylib_src):
+                            self.log(f"   dedup {dylib_name} (identical to already staged copy)")
+                            continue
+                        raise PackError(f"{dylib_name} conflicts with an engine or other game library")
+                    if dylib_name != module.dylib_name:
+                        self.log(f"   embed companion dylib {dylib_name} (from {module.game_id})")
+                    to_embed[dylib_name] = dylib_src
+
+            for name, src in sorted(to_embed.items()):
+                dst = frameworks / name
+                shutil.copyfile(src, dst)
+                dst.chmod(0o755)
+            embedded = {p.name for p in frameworks.glob("*.dylib")}
+
+            self.log(f"==> Rewriting install names for {len(to_embed)} dylib(s) -> @rpath")
+            for name in sorted(to_embed):
+                self.fixup(frameworks / name, is_dylib=True, embedded=embedded, aliases=aliases)
+            if to_embed and "@executable_path/Frameworks" not in self.tools.rpaths(executable):
+                self.tools.rewrite(executable, new_id=None, changes={}, delete_rpaths=[],
+                                   add_rpaths=["@executable_path/Frameworks"])
+
+            for module in modules:
+                mod_dir = app / "GameModules" / module.game_id
+                mod_dir.mkdir(parents=True, exist_ok=True)
+                (mod_dir / "GameModule.json").write_text(
+                    json.dumps(module.manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                for art in module.artwork_files:
+                    shutil.copyfile(art, mod_dir / art.name)
+            for gid, src in sorted(shaders.items()):
+                self.log(f"==> Shader prebuild -> ShaderPrebuild/{gid}/")
+                copy_tree(src, app / "ShaderPrebuild" / gid)
+            for support, src in sorted(seeds.items()):
+                self.log(f"==> Seed support -> SeedSupport/{support}/ (first launch, non-destructive)")
+                copy_tree(src, app / "SeedSupport" / support)
+                result.seeded_support.append(support)
+            for gid, src in sorted(datas.items()):
+                self.log(f"==> Bundled read-only data -> Data/{gid}/")
+                copy_tree(src, app / "Data" / gid)
+            if resolved_seed_dirs:
+                seed_dest = app / "shader_seed"
+                seed_dest.mkdir(parents=True, exist_ok=True)
+                copied_seeds: set[str] = set()
+                for seed_dir in resolved_seed_dirs:
+                    for src_file in sorted(seed_dir.rglob("*")):
+                        if not src_file.is_file():
+                            continue
+                        name_lower = src_file.name.lower()
+                        if not (name_lower.endswith(".xsh") or name_lower.endswith(".metal.xpso")):
+                            continue
+                        rel = src_file.relative_to(seed_dir)
+                        dst_file = seed_dest / rel
+                        dst_file.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(src_file, dst_file)
+                        copied_seeds.add(rel.as_posix())
+                result.shader_seeds = sorted(copied_seeds)
+                self.log(f"==> Shader seed -> shader_seed/ ({len(result.shader_seeds)} file(s))")
+
+            self.log("==> Verifying arm64 iphoneos Mach-O + @rpath cleanliness")
+            for dylib in sorted(frameworks.glob("*.dylib")):
+                self.check_ios_arm64(dylib, "embedded dylib")
+                self.verify_links(dylib, frameworks)
+            self.verify_links(executable, frameworks)
+
+            pack_manifest = {
+                "schema": 1,
+                "app": app.name,
+                "games": [
+                    {
+                        "id": m.game_id,
+                        "titleId": m.manifest.get("titleId"),
+                        "displayName": m.manifest["displayName"],
+                        "supportName": m.support_name,
+                        "dylib": m.dylib_name,
+                        "companionDylibs": sorted(m.companion_dylibs.keys()),
+                        "artwork": [a.name for a in m.artwork_files],
+                        "sha256": sha256(frameworks / m.dylib_name),
+                        "shaderPrebuild": m.game_id in shaders,
+                        "seedSupport": m.support_name in seeds,
+                        "bundledData": m.game_id in datas,
+                    }
+                    for m in modules
+                ],
+                "frameworks": [
+                    {"name": p.name, "sha256": sha256(p)} for p in sorted(frameworks.glob("*.dylib"))
+                ],
+                "shaderSeedFiles": result.shader_seeds,
+                "entrySymbol": "rex_ios_run_title",
+                "touchABI": ["rex_touch_input_set", "rex_touch_input_clear"],
+            }
+            (app / "manifest.ios.json").write_text(json.dumps(pack_manifest, indent=2, sort_keys=True) + "\n",
+                                                  encoding="utf-8")
+
+            info["Metal360EmbeddedGames"] = ids
+            with info_path.open("wb") as fh:
+                plistlib.dump(info, fh, fmt=plistlib.FMT_XML, sort_keys=True)
+            self.tools.plutil_lint(info_path)
+
+            self.log(f"==> Writing unsigned IPA -> {output}")
+            write_ipa(stage, output)
+            result.embedded = sorted(embedded)
+        return result
+
+
+def build_base_ipa(dest: Path) -> Path:
+    script = SCRIPT_DIR / "build_ios_ipa.sh"
+    subprocess.run(["bash", str(script), str(dest)], check=True)
+    return dest
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--base-ipa", type=Path, help="unsigned Metal360Launcher.ipa (built via build_ios_ipa.sh if omitted)")
+    ap.add_argument("--engine-dylib-dir", type=Path, help="directory of arm64-iphoneos lib*.dylib engine libraries")
+    ap.add_argument("--game-module", "--game-dir", dest="game_module", type=Path, action="append", default=[],
+                    help="GameModule.json or its directory (with libgame_<id>.dylib); repeatable")
+    ap.add_argument("--shader-prebuild-dir", action="append", default=[], metavar="[ID=]DIR")
+    ap.add_argument("--shader-seed-dir", type=Path, action="append", default=[], metavar="DIR",
+                    help="directory containing *.xsh / *.metal.xpso shader seeds copied into shader_seed/; repeatable")
+    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[SUPPORT_NAME=]DIR")
+    ap.add_argument("--bundled-data-dir", action="append", default=[], metavar="[ID=]DIR",
+                    help="read-only retail data packed into Data/<id>/ (personal sideload builds only)")
+    ap.add_argument("--output", type=Path, help="output .ipa (default: next to base ipa, suffixed with game ids)")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        base = args.base_ipa
+        with tempfile.TemporaryDirectory(prefix="metal360-base-") as tmp:
+            if base is None:
+                base = build_base_ipa(Path(tmp) / "Metal360Launcher.ipa")
+            ids = [load_game_module(p).game_id for p in args.game_module]
+            output = args.output or (
+                (args.base_ipa.parent if args.base_ipa else Path(tempfile.gettempdir()) / "metal360" / "launcher")
+                / f"Metal360Launcher{''.join('-' + i for i in ids)}.ipa"
+            )
+            result = Packer().pack(
+                base_ipa=base,
+                output=output,
+                engine_dir=args.engine_dylib_dir,
+                game_modules=args.game_module,
+                shader_specs=args.shader_prebuild_dir,
+                shader_seed_dirs=args.shader_seed_dir,
+                seed_specs=args.seed_support_dir,
+                data_specs=args.bundled_data_dir,
+            )
+    except PackError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"==> Done: {result.output} ({len(result.embedded)} dylibs, games: {', '.join(result.games) or 'none'})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

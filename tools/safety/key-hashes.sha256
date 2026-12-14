@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: 0BSD
+# SHA-256 of 16-byte key values the scanner refuses (rule S006). Hashes only:
+# the keys themselves never appear in this repository.
+a0bd3f5f56adf2b0238a2702c0c0cd8548fb34b3dc19345943dc011010723fe4  Xbox 360 retail XEX AES key

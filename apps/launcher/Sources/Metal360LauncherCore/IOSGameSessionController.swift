@@ -1,0 +1,628 @@
+// SPDX-License-Identifier: 0BSD
+
+import Combine
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
+
+/// `extern "C" int rex_ios_run_title(int argc, char** argv)` from `REX_TITLE_DYLIB`.
+public typealias RexIOSRunTitleFunction = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
+
+/// Loaded game module entry + optional `rex::RegisterGame(rex::GameApi&)` pointer for `RTLD_LOCAL` bridge.
+public struct LoadedGameModule: @unchecked Sendable {
+    public let entry: RexIOSRunTitleFunction
+    public let registerGame: UnsafeMutableRawPointer?
+
+    public init(entry: RexIOSRunTitleFunction, registerGame: UnsafeMutableRawPointer? = nil) {
+        self.entry = entry
+        self.registerGame = registerGame
+    }
+}
+
+/// Loads an embedded `libgame_<id>.dylib` and resolves its entry. Abstracted for tests.
+public protocol GameModuleLoading: Sendable {
+    func loadEntry(dylibURL: URL, symbol: String) throws -> RexIOSRunTitleFunction
+    func loadModule(dylibURL: URL, symbol: String) throws -> LoadedGameModule
+}
+
+public extension GameModuleLoading {
+    func loadModule(dylibURL: URL, symbol: String) throws -> LoadedGameModule {
+        LoadedGameModule(entry: try loadEntry(dylibURL: dylibURL, symbol: symbol), registerGame: nil)
+    }
+}
+
+/// `dlopen(RTLD_NOW | RTLD_LOCAL)` + `dlsym` loader. Keeping each `libgame_*.dylib` local
+/// isolates per-game `rex::RegisterGame` / `rex_ios_run_title` symbols for in-app game switching,
+/// while `Metal360RuntimeBridge.bind` loads `librexbase.dylib` with `RTLD_GLOBAL`.
+public struct DlopenGameModuleLoader: GameModuleLoading {
+    public init() {}
+
+    public func loadModule(dylibURL: URL, symbol: String) throws -> LoadedGameModule {
+        guard let handle = dlopen(dylibURL.path, RTLD_NOW | RTLD_LOCAL) else {
+            let reason = dlerror().map { String(cString: $0) } ?? "unknown dlopen error"
+            throw IOSGameSessionError.dylibLoadFailed(path: dylibURL.path, reason: reason)
+        }
+        guard let sym = dlsym(handle, symbol) else {
+            throw IOSGameSessionError.entrySymbolMissing(symbol: symbol, path: dylibURL.path)
+        }
+        let registerSym = dlsym(handle, Metal360RuntimeSymbol.gameRegisterSymbol)
+        return LoadedGameModule(
+            entry: unsafeBitCast(sym, to: RexIOSRunTitleFunction.self),
+            registerGame: registerSym
+        )
+    }
+
+    public func loadEntry(dylibURL: URL, symbol: String) throws -> RexIOSRunTitleFunction {
+        try loadModule(dylibURL: dylibURL, symbol: symbol).entry
+    }
+}
+
+/// Owns the lifecycle of one embedded title running inside the iOS host process.
+///
+/// The recompiled runtime keeps process-wide state, so only one title may run per process;
+/// returning to the launcher after a title exits requires relaunching the app.
+@MainActor
+public final class IOSGameSessionController: ObservableObject {
+    public enum State: Equatable, Sendable {
+        case idle
+        case needsAssets(String)
+        case running(gameID: String)
+        case finished(gameID: String, exitCode: Int32)
+        case failed(String)
+    }
+
+    /// Stack size for the dedicated title thread (recompiled titles expect deep stacks).
+    public static let titleThreadStackSize = 16 << 20
+    /// Non-zero exits faster than this window are treated as startup failures (`App::Init`/`LaunchTitle`)
+    /// and clear the per-process session lock so the user can fix assets and retry immediately.
+    public nonisolated static let defaultStartupFailureWindow: TimeInterval = 2.0
+    /// Smooth auto-hide delay after the last shader/pipeline compilation log message.
+    public nonisolated static let defaultShaderIndicatorHideDelay: TimeInterval = 1.2
+    /// Polling cadence for live `rex_shader_progress_get` C-ABI (~4.5 Hz).
+    public nonisolated static let defaultShaderPollInterval: TimeInterval = 0.22
+    /// Watchdog timeout before falling back to `_exit(0)` if a title ignores `rex_ios_request_shutdown()`.
+    public nonisolated static let defaultShutdownWatchdogTimeout: TimeInterval = 5.0
+
+    @Published public private(set) var state: State = .idle
+    @Published public private(set) var activePlan: IOSGameLaunchPlan?
+    /// `true` while the Metal engine is actively compiling or warming shaders/pipelines (auto-hides smoothly after 1.2s).
+    @Published public private(set) var isCompilingShaders: Bool = false
+    /// Human-readable status text for the top-left HUD pill (e.g. `"Warming Shaders (120/412)"` or `"Compiling Shaders (3)…"`).
+    @Published public private(set) var shaderStatusText: String = "Compiling Shaders…"
+    /// Latest live progress snapshot from `rex_shader_progress_get`, if available.
+    @Published public private(set) var shaderProgress: ShaderCompileProgress?
+    /// Normalized `[0, 1]` progress bar fraction while shader seed warming is active (`seedQueued > 0 && seedPending > 0`).
+    @Published public private(set) var shaderWarmingProgress: Double?
+    /// `true` while waiting for `rex_ios_request_shutdown()` to unwind the running title cleanly.
+    @Published public private(set) var isShuttingDown: Bool = false
+    /// Count of shader/pipeline compilation events observed in the active session.
+    @Published public private(set) var compiledShaderEventCount: Int = 0
+
+    /// Invoked on `@MainActor` when a user-requested in-app quit finishes cleanly (`code == 0`).
+    public var onCleanInAppQuit: (() -> Void)?
+
+    public let bridge: Metal360RuntimeBridge
+    public let diagnostics: DiagnosticLogStore?
+    private let loader: any GameModuleLoading
+    private let startupFailureWindow: TimeInterval
+    private let shaderIndicatorHideDelay: TimeInterval
+    private let shaderPollInterval: TimeInterval
+    private let shutdownWatchdogTimeout: TimeInterval
+    private let watchdogTerminationHandler: @Sendable () -> Void
+    private var titleStarted = false
+    private var isShaderSeedWarming = false
+    private var shaderHideTask: Task<Void, Never>?
+    private var shaderPollTask: Task<Void, Never>?
+    private var shutdownWatchdogTask: Task<Void, Never>?
+
+    public nonisolated static func defaultTerminateProcess() {
+        #if canImport(Darwin)
+        fflush(stdout)
+        fflush(stderr)
+        Darwin._exit(0)
+        #else
+        exit(0)
+        #endif
+    }
+
+    public init(
+        bridge: Metal360RuntimeBridge = .shared,
+        loader: any GameModuleLoading = DlopenGameModuleLoader(),
+        diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
+        startupFailureWindow: TimeInterval = IOSGameSessionController.defaultStartupFailureWindow,
+        shaderIndicatorHideDelay: TimeInterval = IOSGameSessionController.defaultShaderIndicatorHideDelay,
+        shaderPollInterval: TimeInterval = IOSGameSessionController.defaultShaderPollInterval,
+        shutdownWatchdogTimeout: TimeInterval = IOSGameSessionController.defaultShutdownWatchdogTimeout,
+        watchdogTerminationHandler: @escaping @Sendable () -> Void = { IOSGameSessionController.defaultTerminateProcess() }
+    ) {
+        self.bridge = bridge
+        self.loader = loader
+        self.diagnostics = diagnostics
+        self.startupFailureWindow = startupFailureWindow
+        self.shaderIndicatorHideDelay = max(0.05, shaderIndicatorHideDelay)
+        self.shaderPollInterval = max(0.02, shaderPollInterval)
+        self.shutdownWatchdogTimeout = max(0.05, shutdownWatchdogTimeout)
+        self.watchdogTerminationHandler = watchdogTerminationHandler
+    }
+
+    /// Parsed `[shader-seed]` progress events from `MetalPipelineCache::LoadShaderSeed()`.
+    public enum ShaderSeedEvent: Equatable, Sendable {
+        case queued(Int)
+        case finished(Int)
+    }
+
+    /// Parses `[shader-seed] queued N pipelines` and `[shader-seed] all N seeded pipelines created`.
+    public nonisolated static func parseShaderSeedEvent(_ line: String) -> ShaderSeedEvent? {
+        let lower = line.lowercased()
+        guard lower.contains("[shader-seed]") else { return nil }
+        if let range = lower.range(of: "queued "),
+           lower.contains("pipeline") {
+            let tail = lower[range.upperBound...]
+            let digits = tail.prefix { $0.isNumber }
+            if let count = Int(digits), count > 0 {
+                return .queued(count)
+            }
+        }
+        if lower.contains("seeded pipelines created") || lower.contains("all ") && lower.contains("created") {
+            let words = lower.split(separator: " ")
+            if let numWord = words.first(where: { $0.allSatisfy(\.isNumber) }), let count = Int(numWord) {
+                return .finished(count)
+            }
+            return .finished(0)
+        }
+        return nil
+    }
+
+    /// Matches engine stdout/stderr lines emitted by `metal_pipeline_cache.cc` and Metal shader compilation.
+    public nonisolated static func isShaderCompilationLine(_ line: String) -> Bool {
+        if parseShaderSeedEvent(line) != nil {
+            return true
+        }
+        let lower = line.lowercased()
+        // Explicit completion summaries should not re-trigger compilation indicator on their own.
+        if lower.contains("warm-up complete") || lower.contains("window close:") {
+            return false
+        }
+        let exactPhrases = [
+            "metalpipelinecache",
+            "metal shader storage",
+            "metal shader converter",
+            "shader-prebuild",
+            "mtlrenderpipelinestate",
+            "mtlcomputepipelinestate",
+            "specialized pipeline",
+            "warm pipelines",
+            "pipeline creation",
+            "tile pipeline",
+            "ns2-archive",
+            "dxil to metal",
+            "cached shader translations",
+            "metal binary archive",
+            "prewarm: building",
+        ]
+        if exactPhrases.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        if lower.contains("compiling") && (lower.contains("shader") || lower.contains("pipeline") || lower.contains("metal") || lower.contains("msl")) {
+            return true
+        }
+        return false
+    }
+
+    /// Processes a live engine stdout/stderr line to drive the subtle "Compiling Shaders…" / "Warming N shaders…" HUD pill.
+    public func handleEngineOutputLine(_ line: String) {
+        if let seedEvent = Self.parseShaderSeedEvent(line) {
+            switch seedEvent {
+            case .queued(let count):
+                isShaderSeedWarming = true
+                shaderHideTask?.cancel()
+                shaderHideTask = nil
+                compiledShaderEventCount += 1
+                shaderStatusText = "Warming \(count) shaders…"
+                isCompilingShaders = true
+                return
+            case .finished:
+                isShaderSeedWarming = false
+                shaderHideTask?.cancel()
+                shaderHideTask = nil
+                isCompilingShaders = false
+                shaderStatusText = "Compiling Shaders…"
+                return
+            }
+        }
+        guard Self.isShaderCompilationLine(line) else { return }
+        compiledShaderEventCount += 1
+        if !isShaderSeedWarming {
+            shaderStatusText = "Compiling Shaders…"
+        }
+        if !isCompilingShaders {
+            isCompilingShaders = true
+        }
+        if !isShaderSeedWarming {
+            scheduleShaderIndicatorAutoHide()
+        }
+    }
+
+    /// Applies a live `rex_shader_progress_get` snapshot to the HUD pill state.
+    public func applyShaderProgress(_ progress: ShaderCompileProgress) {
+        shaderProgress = progress
+        if progress.seedQueued > 0 && progress.seedPending > 0 {
+            let completed = progress.seedCompleted
+            isShaderSeedWarming = true
+            shaderHideTask?.cancel()
+            shaderHideTask = nil
+            shaderStatusText = "Warming Shaders (\(completed)/\(progress.seedQueued))"
+            shaderWarmingProgress = progress.seedFraction
+            if !isCompilingShaders {
+                isCompilingShaders = true
+            }
+        } else if progress.pipelinesPending > 0 {
+            isShaderSeedWarming = false
+            shaderWarmingProgress = nil
+            shaderStatusText = "Compiling Shaders (\(progress.pipelinesPending))…"
+            if !isCompilingShaders {
+                isCompilingShaders = true
+            }
+            scheduleShaderIndicatorAutoHide()
+        } else if progress.isActive {
+            isShaderSeedWarming = false
+            shaderWarmingProgress = nil
+            shaderStatusText = "Compiling Shaders…"
+            if !isCompilingShaders {
+                isCompilingShaders = true
+            }
+            scheduleShaderIndicatorAutoHide()
+        } else {
+            shaderWarmingProgress = nil
+            if isShaderSeedWarming {
+                isShaderSeedWarming = false
+                shaderHideTask?.cancel()
+                shaderHideTask = nil
+                isCompilingShaders = false
+                shaderStatusText = "Compiling Shaders…"
+            } else if isCompilingShaders && shaderHideTask == nil {
+                scheduleShaderIndicatorAutoHide()
+            }
+        }
+    }
+
+    private func scheduleShaderIndicatorAutoHide() {
+        shaderHideTask?.cancel()
+        let delay = shaderIndicatorHideDelay
+        shaderHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            let progressActive = self.bridge.shaderCompileProgress()?.isWorkPending ?? false
+            if self.isShaderSeedWarming || progressActive || self.bridge.isEngineShaderCompileActive {
+                self.scheduleShaderIndicatorAutoHide()
+            } else {
+                self.isCompilingShaders = false
+                self.shaderWarmingProgress = nil
+            }
+        }
+    }
+
+    private func startShaderCompileMonitor() {
+        shaderPollTask?.cancel()
+        guard bridge.hasShaderProgressHook || bridge.hasShaderCompileActiveHook else { return }
+        let pollNs = UInt64(shaderPollInterval * 1_000_000_000)
+        shaderPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: pollNs)
+                guard !Task.isCancelled, let self, self.isRunning else { break }
+                if let progress = self.bridge.shaderCompileProgress() {
+                    self.applyShaderProgress(progress)
+                } else if self.bridge.isEngineShaderCompileActive {
+                    if !self.isCompilingShaders {
+                        self.isCompilingShaders = true
+                    }
+                    self.scheduleShaderIndicatorAutoHide()
+                }
+            }
+        }
+    }
+
+    private func stopShaderCompileMonitor() {
+        shaderHideTask?.cancel()
+        shaderHideTask = nil
+        shaderPollTask?.cancel()
+        shaderPollTask = nil
+        isShaderSeedWarming = false
+        isCompilingShaders = false
+        shaderProgress = nil
+        shaderWarmingProgress = nil
+        shaderStatusText = "Compiling Shaders…"
+    }
+
+    private func cancelShutdownWatchdog() {
+        shutdownWatchdogTask?.cancel()
+        shutdownWatchdogTask = nil
+    }
+
+    public var isRunning: Bool {
+        if case .running = state { return true }
+        return false
+    }
+
+    /// `true` when the engine exports `rex_ios_request_shutdown` for true in-app game switching.
+    public var supportsInAppShutdown: Bool {
+        bridge.supportsInAppShutdown
+    }
+
+    /// Whether a title has already run past startup in this process and requires app relaunch.
+    public var isSessionLocked: Bool {
+        titleStarted
+    }
+
+    /// Requests a clean in-app shutdown via `rex_ios_request_shutdown()` with a 5-second watchdog
+    /// fallback to `_exit(0)` if the title thread fails to unwind.
+    /// Returns `true` when in-app shutdown was initiated, or `false` when the symbol is absent
+    /// (caller should fall back to terminating the process).
+    @discardableResult
+    public func requestQuit() -> Bool {
+        bridge.clearTouchState()
+        guard isRunning else { return false }
+        guard bridge.supportsInAppShutdown else { return false }
+
+        if isShuttingDown {
+            return true
+        }
+        isShuttingDown = true
+        diagnostics?.log(
+            "in-app shutdown requested via rex_ios_request_shutdown (watchdog=\(String(format: "%.1f", shutdownWatchdogTimeout))s)",
+            category: "session"
+        )
+        _ = bridge.requestShutdown()
+
+        cancelShutdownWatchdog()
+        let timeout = shutdownWatchdogTimeout
+        let terminate = watchdogTerminationHandler
+        let diag = diagnostics
+        shutdownWatchdogTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.isRunning else { return }
+            diag?.log(
+                "in-app shutdown watchdog expired after \(String(format: "%.1f", timeout))s; falling back to _exit(0)",
+                category: "session"
+            )
+            terminate()
+        }
+        return true
+    }
+
+    /// Enters the host for `plan`. When assets are missing the host shows a banner instead.
+    /// Set `forcePrecompileShaders = true` to precompile 100% of seeded shaders for this launch only
+    /// without mutating global `LauncherSettings`.
+    public func start(
+        _ plan: IOSGameLaunchPlan,
+        connectVirtualTouchPad: Bool = true,
+        forcePrecompileShaders: Bool = false
+    ) throws {
+        if isRunning { throw IOSGameSessionError.sessionAlreadyActive }
+        activePlan = plan
+        let diag = diagnostics
+        diag?.log("launch requested: \(plan.gameID) (\(plan.displayName)) assets=\(plan.assetSource.rawValue) save=\(plan.saveState?.name ?? "-") forcePrecompile=\(forcePrecompileShaders)", category: "session")
+        guard plan.isReady else {
+            diag?.log("assets missing for \(plan.gameID); showing import banner", category: "session")
+            state = .needsAssets(plan.missingAssetsMessage ?? "Import retail assets to play.")
+            return
+        }
+        if titleStarted { throw IOSGameSessionError.titleAlreadyRanThisProcess }
+
+        let securityScopedRoot = plan.securityScopedRootURL
+        var scopedAccessActive = false
+        if let securityScopedRoot {
+            scopedAccessActive = securityScopedRoot.startAccessingSecurityScopedResource()
+            diag?.log(
+                "security-scoped access start=\(scopedAccessActive) root=\(securityScopedRoot.path)",
+                category: "assets"
+            )
+        }
+        if let assetsURL = plan.assetsURL {
+            if IOSAssetResolver.isM360File(assetsURL) {
+                let meta = try? M360HeaderReader.readMetadata(at: assetsURL)
+                let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: assetsURL.path)[.size] as? NSNumber)?.int64Value ?? -1
+                diag?.log(
+                    "assets resolved: source=\(plan.assetSource.rawValue) path=\(assetsURL.path) m360=true size=\(sizeBytes) badge='\(meta?.badgeSummary ?? "unreadable")' mounts=[\((meta?.mounts ?? []).joined(separator: ","))]",
+                    category: "assets"
+                )
+            } else {
+                let xexPresent = FileManager.default.fileExists(atPath: assetsURL.appendingPathComponent("default.xex").path)
+                diag?.log(
+                    "assets resolved: source=\(plan.assetSource.rawValue) path=\(assetsURL.path) default.xex=\(xexPresent)",
+                    category: "assets"
+                )
+            }
+        }
+
+        let loadedModule: LoadedGameModule
+        do {
+            loadedModule = try loader.loadModule(dylibURL: plan.dylibURL, symbol: plan.entrySymbol)
+            diag?.log(
+                "dlopen OK: \(plan.dylibURL.lastPathComponent); dlsym \(plan.entrySymbol) OK; registerGame=\(loadedModule.registerGame != nil)",
+                category: "dyld"
+            )
+        } catch {
+            if scopedAccessActive, let securityScopedRoot {
+                securityScopedRoot.stopAccessingSecurityScopedResource()
+            }
+            diag?.log("FAILED to load title: \(error.localizedDescription)", category: "dyld")
+            state = .failed(error.localizedDescription)
+            throw error
+        }
+        // Ensure librexbase.dylib is opened globally (RTLD_GLOBAL) so C-ABI hooks are visible via
+        // RTLD_DEFAULT even though each libgame_*.dylib is loaded with RTLD_LOCAL.
+        let siblingEngineBase = plan.dylibURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(Metal360RuntimeBridge.engineBaseLibraryName, isDirectory: false)
+        var engineCandidates = [siblingEngineBase]
+        for url in Metal360RuntimeBridge.defaultCandidateLibraries() where !engineCandidates.contains(url) {
+            engineCandidates.append(url)
+        }
+        let touchBound = bridge.bind(candidateLibraries: engineCandidates)
+        diag?.log(
+            "touch ABI: \(touchBound ? "bound" : "unavailable"); host CAMetalLayer ABI: \(bridge.isHostMetalLayerAvailable ? "bound" : "unavailable"); in-app shutdown: \(bridge.supportsInAppShutdown ? "bound" : "unavailable"); shader progress: \(bridge.hasShaderProgressHook ? "bound" : "unavailable")",
+            category: "dyld"
+        )
+        let touchConnectedApplied = bridge.setTouchConnected(connectVirtualTouchPad)
+        diag?.log(
+            "virtual pad connected=\(connectVirtualTouchPad && touchConnectedApplied) (requested=\(connectVirtualTouchPad), bound=\(touchBound), phase=pre-launch)",
+            category: "touch"
+        )
+
+        var launchEnv = plan.environment
+        var resolvedArguments = plan.arguments
+        if forcePrecompileShaders {
+            launchEnv["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"] = "true"
+            if !resolvedArguments.contains(where: { $0.hasPrefix("--gpu.metal.shader_seed_precompile_blocking") }) {
+                resolvedArguments.append("--gpu.metal.shader_seed_precompile_blocking=true")
+            }
+        }
+        let arguments = resolvedArguments
+        for (key, value) in launchEnv {
+            setenv(key, value, 1)
+        }
+        diag?.log("argv: \(arguments.joined(separator: " "))", category: "session")
+        diag?.log("env: \(launchEnv.keys.sorted().map { "\($0)=\(launchEnv[$0] ?? "")" }.joined(separator: " "))", category: "session")
+        try? FileManager.default.createDirectory(at: plan.supportURL, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: plan.supportURL.appendingPathComponent("cache", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try? FileManager.default.createDirectory(at: plan.savepointsURL, withIntermediateDirectories: true)
+
+        titleStarted = true
+        isShuttingDown = false
+        cancelShutdownWatchdog()
+        compiledShaderEventCount = 0
+        isCompilingShaders = false
+        shaderProgress = nil
+        shaderWarmingProgress = nil
+        state = .running(gameID: plan.gameID)
+        let gameID = plan.gameID
+        let bridge = self.bridge
+        let loader = self.loader
+        let entrySymbol = plan.entrySymbol
+        // Tap live stdout/stderr lines to drive the subtle "Compiling Shaders…" HUD indicator.
+        diag?.onOutputLine = { [weak self] line in
+            guard Self.isShaderCompilationLine(line) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.handleEngineOutputLine(line)
+                }
+            }
+        }
+        // Capture every rexglue / Metal / SDL3 stdout+stderr line while the title runs.
+        diag?.beginOutputCapture()
+        startShaderCompileMonitor()
+        diag?.log("entering \(plan.entrySymbol) (\(plan.runOnMainThread ? "main thread" : "title thread"))", category: "session")
+
+        let holdScopedRoot = scopedAccessActive ? securityScopedRoot : nil
+        let startUptime = ProcessInfo.processInfo.systemUptime
+        let failureWindow = startupFailureWindow
+        let body: @Sendable () -> Void = { [weak self] in
+            defer {
+                if let holdScopedRoot {
+                    holdScopedRoot.stopAccessingSecurityScopedResource()
+                    diag?.log("security-scoped access stopped root=\(holdScopedRoot.path)", category: "assets")
+                }
+            }
+            var currentModule = loadedModule
+            var code: Int32 = 0
+            defer {
+                _ = bridge.setGameRegistrar(nil)
+            }
+            while true {
+                _ = bridge.setGameRegistrar(currentModule.registerGame)
+                code = Self.invoke(currentModule.entry, arguments: arguments)
+                _ = bridge.setGameRegistrar(nil)
+                if code == 0,
+                   let nextTarget = bridge.takePendingRelaunchTarget(),
+                   let nextDylibURL = plan.relaunchDylibURL(for: nextTarget) {
+                    diag?.log(
+                        "XamLoaderLaunchTitle relaunch requested: target=\(nextTarget) -> dylib=\(nextDylibURL.lastPathComponent)",
+                        category: "session"
+                    )
+                    do {
+                        currentModule = try loader.loadModule(dylibURL: nextDylibURL, symbol: entrySymbol)
+                        _ = bridge.bindResolvedSymbols()
+                        _ = bridge.setTouchConnected(connectVirtualTouchPad)
+                        diag?.log(
+                            "relaunch dlopen OK: \(nextDylibURL.lastPathComponent); entering \(entrySymbol); registerGame=\(currentModule.registerGame != nil)",
+                            category: "dyld"
+                        )
+                        continue
+                    } catch {
+                        diag?.log("relaunch FAILED for \(nextDylibURL.lastPathComponent): \(error.localizedDescription)", category: "dyld")
+                        code = 1
+                        break
+                    }
+                }
+                break
+            }
+            let duration = ProcessInfo.processInfo.systemUptime - startUptime
+            let clearedForRetry = (code != 0 && duration < failureWindow)
+            let cleanInAppReturn = (code == 0 && bridge.supportsInAppShutdown)
+            let unlockSession = clearedForRetry || cleanInAppReturn
+            bridge.clearTouchState()
+            diag?.log("title exited with code \(code) after \(String(format: "%.2f", duration))s (unlock=\(unlockSession))", category: "session")
+            if clearedForRetry {
+                diag?.log("startup failure cleared session lock for immediate retry", category: "session")
+            } else if cleanInAppReturn {
+                diag?.log("clean in-app return unlocked session for game switching", category: "session")
+            }
+            diag?.onOutputLine = nil
+            diag?.endOutputCapture()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let wasUserQuit = self.isShuttingDown
+                    self.isShuttingDown = false
+                    self.cancelShutdownWatchdog()
+                    self.stopShaderCompileMonitor()
+                    if unlockSession {
+                        self.titleStarted = false
+                    }
+                    self.state = .finished(gameID: gameID, exitCode: code)
+                    if wasUserQuit && code == 0 {
+                        self.onCleanInAppQuit?()
+                    }
+                }
+            }
+        }
+
+        if plan.runOnMainThread {
+            DispatchQueue.main.async(execute: body)
+        } else {
+            let thread = Thread(block: body)
+            thread.name = "metal360.title.\(gameID)"
+            thread.stackSize = Self.titleThreadStackSize
+            thread.qualityOfService = .userInteractive
+            thread.start()
+        }
+    }
+
+    /// Leaves the host UI after the title has finished (or never started).
+    public func dismiss() {
+        guard !isRunning else { return }
+        cancelShutdownWatchdog()
+        isShuttingDown = false
+        stopShaderCompileMonitor()
+        diagnostics?.onOutputLine = nil
+        bridge.clearTouchState()
+        state = .idle
+        activePlan = nil
+    }
+
+    /// Calls the C entry with a heap-allocated, NULL-terminated `argv` that outlives the call.
+    nonisolated static func invoke(_ entry: RexIOSRunTitleFunction, arguments: [String]) -> Int32 {
+        let argv = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: arguments.count + 1)
+        for (index, arg) in arguments.enumerated() {
+            argv[index] = strdup(arg)
+        }
+        argv[arguments.count] = nil
+        // argv is intentionally leaked: the runtime may retain pointers into it for its lifetime.
+        return entry(Int32(arguments.count), argv)
+    }
+}

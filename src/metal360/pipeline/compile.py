@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: 0BSD
+"""Stage 7: render the CMake project from cmake/ templates, configure and build with the derived settings."""
+
+from __future__ import annotations
+
+import sys
+import json
+import subprocess
+from pathlib import Path
+
+from ..errors import Exit, Metal360Error
+
+CORE_INCLUDE = Path(__file__).resolve().parents[3] / "include"
+TEMPLATES = Path(__file__).resolve().parents[3] / "cmake"
+ACTIVE_BARRIER = '#define REX_GUEST_BARRIER_ACTIVE() __asm__ volatile("" ::: "memory")'
+
+
+def render(template: str, values: dict[str, str]) -> str:
+    for k, v in values.items():
+        template = template.replace(f"@{k}@", v)
+    return template
+
+
+def derived_flags(analysis_dir: Path | None, unoptimised: bool) -> str:
+    """Compiler flags earned by derivations (none when unoptimised or the LTO partition is missing)."""
+    if unoptimised or analysis_dir is None:
+        return ""
+    p = analysis_dir / "lto.json"
+    if p.is_file() and json.loads(p.read_text(encoding="utf-8"))["status"] == "derived":
+        return ";-flto=thin"
+    return ""
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return json.dumps(str(v))
+
+
+def game_manifest(game_id: str, executable: str, title_ids, runtime: dict | None,
+                  launch_modules: list[tuple[str, str]] | None = None,
+                  guide: dict | None = None, guest: dict | None = None) -> str:
+    """The SDK title manifest (rex/game_info.h) from a package's [runtime]: gpu_plugin and [runtime.cvars]
+    become [defaults], [runtime.renderer] becomes [renderer.settings]."""
+    runtime = runtime or {}
+    lines = ["[game]", f"name = {json.dumps(game_id)}"]
+    if title_ids:
+        lines.append("title_ids = [" + ", ".join(json.dumps(t) for t in title_ids) + "]")
+    executable_path = json.dumps('game:\\' + executable)
+    lines.append(f"executable = {executable_path}")
+    for file, binary in launch_modules or []:
+        lines += ["", "[[launch_modules]]", f"file = {json.dumps(file)}", f"binary = {json.dumps(binary)}"]
+    defaults = {"gpu.driver": runtime.get("gpu_plugin") or "metal"}  # v0.11 cvar name
+    defaults.update(runtime.get("cvars", {}))
+    if defaults:
+        lines += ["", "[defaults]"] + [f"{json.dumps(k) if '.' in k else k} = {_toml_value(v)}" for k, v in sorted(defaults.items())]
+    renderer = runtime.get("renderer", {})
+    if renderer:
+        lines += ["", "[renderer.settings]"] + [f"{k} = {_toml_value(v)}" for k, v in sorted(renderer.items())]
+    for page in (guide or {}).get("pages", []):
+        lines += ["", "[[guide.pages]]", f"title = {json.dumps(page['title'])}"]
+        if page.get("description"):
+            lines.append(f"description = {json.dumps(page['description'])}")
+        if page.get("type"):
+            lines.append(f"type = {json.dumps(page['type'])}")
+        if page.get("source"):
+            lines.append(f"source = {json.dumps(page['source'])}")
+        for row in page.get("settings", []):
+            lines += ["", "[[guide.pages.settings]]", f"label = {json.dumps(row['label'])}",
+                      f"type = {json.dumps(row['type'])}"]
+            if row.get("cvar"):
+                lines.append(f"cvar = {json.dumps(row['cvar'])}")
+            if row.get("command"):
+                lines.append(f"command = {json.dumps(row['command'])}")
+            if row.get("presets"):
+                lines.append("presets = [" + ", ".join(
+                    "{ " + ", ".join(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in p.items()) + " }"
+                    for p in row["presets"]) + "]")
+            if row.get("choices"):
+                lines.append("choices = [" + ", ".join(json.dumps(v) for v in row["choices"]) + "]")
+            if row.get("labels"):
+                lines.append("labels = [" + ", ".join(json.dumps(v) for v in row["labels"]) + "]")
+            if row.get("description"):
+                lines.append(f"description = {json.dumps(row['description'])}")
+    for var in (guest or {}).get("variables", []):
+        lines += ["", "[[guest.variables]]", f"name = {json.dumps(var['name'])}", f"type = {json.dumps(var['type'])}",
+                  f"address = {var['address']}"]
+        if "pointer" in var:
+            lines.append(f"pointer = {var['pointer']}")
+        if var.get("module_hash"):
+            lines.append(f"module_hash = {json.dumps(var['module_hash'])}")
+        if var.get("description"):
+            lines.append(f"description = {json.dumps(var['description'])}")
+    return "\n".join(lines) + "\n"
+
+
+def barrier_step(codegen_dir: Path, analysis_dir: Path | None, unoptimised: bool) -> str:
+    """CMake lines re-applying the derived barriers every time the build's own codegen step rewrites the sources
+    (it runs again inside the build, after stage 6b applied them, and every metal360 app shipped with none)."""
+    if unoptimised or analysis_dir is None:
+        return ""
+    from .apply import module_dirs
+    src = Path(__file__).resolve().parents[2]
+    pairs = [(codegen_dir, analysis_dir)] + [(m, analysis_dir / "modules" / m.name) for m in module_dirs(codegen_dir)]
+    return (f'add_custom_command(OUTPUT "${{CMAKE_CURRENT_SOURCE_DIR}}/out/default/codegen.build.stamp" APPEND\n'
+            + "".join(f'    COMMAND "${{CMAKE_COMMAND}}" -E env "PYTHONPATH={src}" "{sys.executable}" -m metal360.pipeline.apply '
+                      f'"{gen}" "{an}"\n' for gen, an in pairs)
+            + ')\n')
+
+
+def write_project(project: Path, game_id: str, executable: str, codegen_dir: Path, sdk_dir: Path,
+                  analysis_dir: Path | None, unoptimised: bool, native_dir: Path | None,
+                  templates: Path = TEMPLATES, manifest_text: str | None = None, game_api: int = 2) -> None:
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    native = ""
+    if native_dir is not None and (native_dir / "CMakeLists.txt").is_file():
+        native = (f'set(METAL360_GAME_TARGET {game_id})\n'
+                  f'target_compile_definitions({game_id} PRIVATE METAL360_SDK_GAME_API={game_api})\n'
+                  f'target_include_directories({game_id} PRIVATE "{CORE_INCLUDE}")\n'
+                  f'add_subdirectory("{native_dir.resolve()}" native)\n')
+    values = {
+        "GAME_ID": game_id, "SDK_DIR": str(sdk_dir), "CODEGEN_DIR": str(codegen_dir),
+        "BARRIER_STEP": barrier_step(codegen_dir, analysis_dir, unoptimised),
+        "NATIVE_BLOCK": native, "DERIVED_FLAGS": derived_flags(analysis_dir, unoptimised),
+        "ACTIVE_BARRIER": ACTIVE_BARRIER, "EXECUTABLE": executable, "INIT_HEADER": f"{game_id}_init.h",
+        "GAME_MANIFEST": manifest_text or game_manifest(game_id, executable, None, None),
+        "PACKAGE_DECL": "\nnamespace metal360 {\nvoid RegisterPackage(rex::GameApi& api);\n}  // namespace metal360\n" if native else "",
+        "REGISTER_CALL": "  metal360::RegisterPackage(api);\n" if native else "",
+    }
+    for src, dst in (("CMakeLists.txt.in", "CMakeLists.txt"), ("guest_memory.h.in", f"{game_id}_guest_memory.h"),
+                     ("main.cpp.in", "src/main.cpp")):
+        text = render((templates / src).read_text(encoding="utf-8"), values)
+        (project / dst).write_text(text, encoding="utf-8")
+    # The init header is found relative to the generated tree.
+    main = project / "src/main.cpp"
+    main.write_text(main.read_text().replace(f'"{game_id}_init.h"', f'"{codegen_dir}/{game_id}_init.h"'))
+
+
+def build(project: Path, build_dir: Path, game_id: str, jobs: int | None, log_path: Path) -> Path:
+    """Configures and builds; exit 7 on failure. The build is the long step: callers background it."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = ["cmake", "-S", str(project), "-B", str(build_dir), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+           "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+           "-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0", "-DREXGLUE_BUILD_HOST_TOOLS=OFF", "-DREXGLUE_USE_VULKAN=ON",
+           "-DREXGLUE_USE_METAL=ON"]
+    # Queue the actual CMake commands so buildq can inject the shared cache
+    # on configure and let Ninja use its jobserver on build.
+    from .hostbuild import buildq_path, ccache_cmake_args, quiet_build_exec, quiet_build_jobs
+    cfg += ccache_cmake_args(cfg)
+    eff_jobs = quiet_build_jobs(jobs)
+    bld = ["cmake", "--build", str(build_dir)] + (["-j", str(eff_jobs)] if eff_jobs else [])
+    queue = buildq_path()
+    wrap = [queue, "--"] if queue else []
+    with open(log_path, "ab") as log:
+        for cmd in (cfg, bld):
+            exec_cmd, run_env = quiet_build_exec(wrap + cmd)
+            kw = {"stdout": log, "stderr": subprocess.STDOUT}
+            if run_env is not None:
+                kw["env"] = run_env
+            r = subprocess.run(exec_cmd, **kw)
+            if r.returncode != 0:
+                raise Metal360Error(f"Compiling {game_id} failed ({exec_cmd[0]} {exec_cmd[1]} exit {r.returncode}); "
+                                    f"see {log_path}.", Exit.BUILD)
+    exe = build_dir / game_id
+    if not exe.is_file():
+        raise Metal360Error(f"Compiling {game_id} produced no executable at {exe}; see {log_path}.", Exit.BUILD)
+    return exe

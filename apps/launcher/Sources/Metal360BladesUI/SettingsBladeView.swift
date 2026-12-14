@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: 0BSD
+
+import Metal360LauncherCore
+import SwiftUI
+
+/// Blade 4: Video defaults, Quiet/Performance profiles, Virtual Touch Gamepad layout, and library paths / Files import.
+public struct SettingsBladeView: View {
+    @ObservedObject public var viewModel: BladesLauncherViewModel
+    private let accent = BladesTheme.accent(for: .settings)
+
+    public init(viewModel: BladesLauncherViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                videoCard
+                performanceCard
+                touchGamepadCard
+                libraryStorageCard
+                diagnosticsCard
+            }
+        }
+    }
+
+    private var diagnosticsCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Diagnostics & Logs", systemImage: "stethoscope")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                Text("Every launch writes Metal360/Logs/metal360-<date>.log (device, memory, dlopen results, argv, engine stdout/stderr, exit code, crash breadcrumbs). Save it to iCloud Drive › Metal360 › Logs to read it on your Mac.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    DiagnosticExportControls(viewModel: viewModel, title: "Export / Save Latest Log to iCloud")
+                    BladeActionButton("View Log", systemImage: "doc.text.magnifyingglass", accent: accent, isPrimary: false) {
+                        viewModel.showDiagnosticsSheet = true
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var videoCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Video Defaults", systemImage: "display")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                Toggle("Start in Fullscreen (Solo)", isOn: $viewModel.settings.video.fullscreen)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                Toggle("Enable VSync", isOn: $viewModel.settings.video.vsync)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                Toggle("Show FPS Counter", isOn: $viewModel.settings.video.showFPS)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                Toggle("Precompile Shaders Before Play", isOn: $viewModel.settings.video.precompileShadersBeforePlay)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                HStack {
+                    Text("Render Scale")
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    Picker("Render Scale", selection: $viewModel.settings.video.renderScale) {
+                        Text("0.75x").tag(0.75)
+                        Text("1.0x").tag(1.0)
+                        Text("1.5x").tag(1.5)
+                        Text("2.0x").tag(2.0)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 260)
+                }
+            }
+        }
+    }
+
+    private var performanceCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Thermal & Performance Mode", systemImage: "cpu")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                HStack(spacing: 10) {
+                    ForEach(PerformanceProfile.allCases) { profile in
+                        let active = viewModel.settings.performanceProfile == profile
+                        Button {
+                            viewModel.settings.performanceProfile = profile
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(profile.displayName)
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                Text(profile.detail)
+                                    .font(.system(size: 11))
+                                    .opacity(0.8)
+                            }
+                            .foregroundStyle(active ? Color.black : BladesTheme.textPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(active ? accent : Color.white.opacity(0.08))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var touchGamepadCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Label("Virtual Touch Gamepad (iOS)", systemImage: "hand.tap.fill")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        BladeActionButton("Preview & Edit Layout", systemImage: "slider.horizontal.below.rectangle", accent: accent) {
+                            viewModel.showTouchGamepadEditor = true
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Virtual Touch Gamepad (iOS)", systemImage: "hand.tap.fill")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        BladeActionButton("Preview & Edit Layout", systemImage: "slider.horizontal.below.rectangle", accent: accent) {
+                            viewModel.showTouchGamepadEditor = true
+                        }
+                    }
+                }
+
+                Toggle("Auto-hide when Bluetooth/MFi controller is connected", isOn: $viewModel.settings.touchPad.autoHideWithHardwareController)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                Toggle("Haptic Feedback on Virtual Buttons", isOn: $viewModel.settings.touchPad.hapticFeedbackEnabled)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                HStack {
+                    Text("Thumbstick Anchor")
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    Picker("Thumbstick Anchor", selection: $viewModel.settings.touchPad.thumbstickMode) {
+                        ForEach(TouchStickMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 200)
+                }
+            }
+        }
+    }
+
+    private var libraryStorageCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                #if os(macOS)
+                Label("macOS Library & Savepoints", systemImage: "folder.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Launchers Folder")
+                        .font(.caption)
+                        .foregroundStyle(BladesTheme.textSecondary)
+                    TextField("~/Games/Launchers", text: $viewModel.settings.launchersDirectoryPath)
+                        .textFieldStyle(.roundedBorder)
+
+                    Text("Application Support Root")
+                        .font(.caption)
+                        .foregroundStyle(BladesTheme.textSecondary)
+                    TextField("~/Library/Application Support", text: $viewModel.settings.applicationSupportDirectoryPath)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                BladeActionButton("Rescan Folders", systemImage: "arrow.clockwise", accent: accent, isPrimary: false) {
+                    viewModel.refreshLibrary()
+                }
+                #else
+                Label("iOS Retail Archive Import (.m360)", systemImage: "opticaldisc.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                Text("Import .m360 archives (auto-routed by Xbox 360 Title ID) or place .m360 files in Metal360/Assets/ via the iOS Files app.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                BladeActionButton("Refresh Library", systemImage: "arrow.clockwise", accent: accent) {
+                    viewModel.refreshLibrary()
+                }
+                #endif
+            }
+        }
+    }
+}

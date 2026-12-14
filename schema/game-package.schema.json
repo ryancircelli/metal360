@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ryancircelli/metal360/schema/game-package.schema.json",
+  "$comment": "SPDX-License-Identifier: 0BSD. Schema for metal360-package.toml (parsed as TOML, validated as JSON). Enforced in code by src/metal360/packages.py; tests keep both in step. Contract: docs/package-interface.md.",
+  "title": "metal360 game package manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "package",
+    "title"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "version",
+        "core_api",
+        "licence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+        },
+        "core_api": {
+          "type": "string",
+          "description": "Package API range, e.g. \">=2,<3\"."
+        },
+        "licence": {
+          "type": "string",
+          "description": "SPDX licence id of the package."
+        }
+      }
+    },
+    "title": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title_ids",
+        "accepted_executables"
+      ],
+      "properties": {
+        "title_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-F]{8}$"
+          }
+        },
+        "executable": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.xex$",
+          "default": "default.xex"
+        },
+        "accepted_executables": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sha256"
+            ],
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required_title_update": {
+          "type": "string"
+        }
+      }
+    },
+    "codegen": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "No pass list, optimisation switches or safety lists: the core derives them for every game (owner ruling 2026-11-15).",
+      "properties": {
+        "overrides": {
+          "type": "string",
+          "description": "Relative path to overrides.toml: function bounds the recompiler cannot find yet (debt). Addresses and sizes only, no disassembly."
+        },
+        "launch_modules": {
+          "type": "array",
+          "description": "Other executables of the title that it hands over to with XamLoaderLaunchTitle (BO1: default_mp.xex). Each is recompiled into its own binary in the same app.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "sha256", "binary"],
+            "properties": {
+              "file": { "type": "string", "pattern": "^(?!.*(^|/)\\.{0,2}(/|$))[^\\\\/][^\\\\]*\\.([xX][eE][xX]|[dD][lL][lL])$" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "binary": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "overrides": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "modules": {
+          "type": "array",
+          "description": "Additional XEX modules loaded by the title and recompiled into the same app.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "sha256"],
+            "properties": {
+              "file": { "type": "string", "pattern": "^(?!.*(^|/)\\.{0,2}(/|$))[^\\\\/][^\\\\]*\\.([xX][eE][xX]|[dD][lL][lL])$" },
+              "guest_path": { "type": "string", "minLength": 1 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "overrides": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "description": "Becomes the compiled-in game manifest (rex::kGameManifest).",
+      "properties": {
+        "gpu_plugin": {
+          "enum": [
+            "metal"
+          ],
+          "default": "metal"
+        },
+        "renderer": {
+          "type": "object"
+        },
+        "cvars": {
+          "type": "object"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bundle_name": {
+          "type": "string"
+        },
+        "bundle_id_suffix": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Defaults to [package].id when omitted."
+        },
+        "bundle_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+        },
+        "support_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._ -]+$"
+        },
+        "microphone": {
+          "type": "string",
+          "description": "Defaults to '<bundle_name> uses the microphone if requested by the game.' when omitted."
+        },
+        "identities": {
+          "type": "object",
+          "description": "Named build-time app identities selected with --identity; the top-level app identity stays the default.",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bundle_name": { "type": "string" },
+              "bundle_id_suffix": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "bundle_id": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$" },
+              "support_name": { "type": "string", "pattern": "^[A-Za-z0-9._ -]+$" },
+              "microphone": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "dlc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "content_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-F]{8}$"
+          }
+        }
+      }
+    },
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game_api",
+        "debt"
+      ],
+      "properties": {
+        "entry": {
+          "const": "RegisterPackage"
+        },
+        "game_api": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "debt": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Why each per-game hook exists and which core fix would remove it."
+        }
+      }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Guest values exposed as settings guest.<name> (a Guide row names them as its cvar). While a setting holds a value the core keeps it in guest memory every frame; empty or \"default\" leaves the game's value.",
+      "properties": {
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "address"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "type": { "enum": ["f32", "i32", "u32", "u8"] },
+              "address": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The value's guest address; with pointer, the offset into the pointed-to block." },
+              "pointer": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Address of a 32-bit guest pointer to the block holding the value." },
+              "module_hash": { "type": "string", "pattern": "^[0-9A-Fa-f]{16}$", "description": "Only while this module (its patch-file hash) is loaded." },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional migration capabilities from earlier app installs (e.g. carrying update payloads or legacy support folder names).",
+      "properties": {
+        "allow_preserve_update": {
+          "type": "boolean",
+          "default": false
+        },
+        "preserve_update_identities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+          }
+        },
+        "legacy_support_names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._ -]+$"
+          }
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional harness gate metadata (drive route, scene/settle timings, seeds, legacy bundle names).",
+      "properties": {
+        "drive": { "type": "string", "minLength": 1 },
+        "scene_s": { "type": "number", "exclusiveMinimum": 0 },
+        "settle_s": { "type": "number", "exclusiveMinimum": 0 },
+        "seed": { "type": "string", "minLength": 1 },
+        "menu_seed": { "type": "string", "minLength": 1 },
+        "guide_after": { "type": "string", "minLength": 1 },
+        "legacy_apps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^/\\\\]+\\.app$"
+          }
+        }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "settings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "type"],
+                  "properties": {
+                    "label": { "type": "string", "minLength": 1 },
+                    "cvar": { "type": "string", "minLength": 1 },
+                    "command": { "type": "string", "minLength": 1 },
+                    "type": { "enum": ["toggle", "choice", "preset", "action"] },
+                    "choices": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "presets": {
+                      "type": "array", "minItems": 1,
+                      "items": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } }
+                    },
+                    "description": { "type": "string" }
+                  },
+                  "allOf": [
+                    {
+                      "if": { "properties": { "type": { "const": "preset" } } },
+                      "then": {
+                        "required": ["labels", "presets"],
+                        "not": { "anyOf": [{ "required": ["cvar"] }, { "required": ["command"] }, { "required": ["choices"] }] }
+                      }
+                    },
+                    {
+                      "if": { "properties": { "type": { "const": "action" } } },
+                      "then": {
+                        "required": ["command"],
+                        "not": { "anyOf": [{ "required": ["cvar"] }, { "required": ["choices"] }, { "required": ["labels"] }, { "required": ["presets"] }] }
+                      }
+                    },
+                    { "if": { "properties": { "type": { "const": "choice" } } }, "then": { "required": ["cvar", "choices"] } },
+                    { "if": { "properties": { "type": { "const": "toggle" } } }, "then": { "required": ["cvar"], "not": { "anyOf": [{ "required": ["choices"] }, { "required": ["labels"] }] } } }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
