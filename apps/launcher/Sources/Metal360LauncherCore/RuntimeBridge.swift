@@ -13,6 +13,7 @@ public enum Metal360RuntimeSymbol {
     public static let touchInputSet = "rex_touch_input_set"
     public static let touchInputClear = "rex_touch_input_clear"
     public static let touchInputSetConnected = "rex_touch_input_set_connected"
+    public static let touchInputSetRumbleCallback = "rex_touch_input_set_rumble_callback"
     public static let iosSetHostMetalLayer = "rex_ios_set_host_metal_layer"
     public static let iosSetHostMetalLayerScale = "rex_ios_set_host_metal_layer_scale"
     public static let iosResizeHostMetalLayer = "rex_ios_resize_host_metal_layer"
@@ -124,6 +125,10 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public typealias TouchSetFunction = @convention(c) (Float, Float, Float, Float, Float, Float, UInt16, UInt8) -> Void
     public typealias TouchClearFunction = @convention(c) () -> Void
     public typealias TouchSetConnectedFunction = @convention(c) (UInt8) -> Void
+    /// `void (*RexTouchRumbleCallback)(uint32_t user_index, uint16_t left_motor, uint16_t right_motor, void* userdata)`.
+    public typealias RumbleCallbackFunction = @convention(c) (UInt32, UInt16, UInt16, UnsafeMutableRawPointer?) -> Void
+    /// `void rex_touch_input_set_rumble_callback(RexTouchRumbleCallback cb, void* userdata)`.
+    public typealias TouchSetRumbleCallbackFunction = @convention(c) (RumbleCallbackFunction?, UnsafeMutableRawPointer?) -> Void
     public typealias IOSSetHostMetalLayerFunction = @convention(c) (UnsafeMutableRawPointer?, Int32, Int32) -> Void
     public typealias IOSSetHostMetalLayerScaleFunction = @convention(c) (Float) -> Void
     public typealias IOSResizeHostMetalLayerFunction = @convention(c) (Int32, Int32) -> Void
@@ -157,6 +162,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var touchSet: TouchSetFunction?
     private var touchClear: TouchClearFunction?
     private var touchSetConnected: TouchSetConnectedFunction?
+    private var touchSetRumbleCallback: TouchSetRumbleCallbackFunction?
+    private var rumbleContext: RumbleContext?
     private var hostLayerSet: IOSSetHostMetalLayerFunction?
     private var hostLayerSetScale: IOSSetHostMetalLayerScaleFunction?
     private var hostLayerResize: IOSResizeHostMetalLayerFunction?
@@ -397,6 +404,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         let setPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputSet)
         let clearPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputClear)
         let connectedPtr = resolver.resolve(Metal360RuntimeSymbol.touchInputSetConnected)
+        let rumblePtr = resolver.resolve(Metal360RuntimeSymbol.touchInputSetRumbleCallback)
         let hostSetPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetHostMetalLayer)
         let hostScalePtr = resolver.resolve(Metal360RuntimeSymbol.iosSetHostMetalLayerScale)
         let hostResizePtr = resolver.resolve(Metal360RuntimeSymbol.iosResizeHostMetalLayer)
@@ -446,6 +454,9 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
             replaySetFn = setFn
             replayScaleFn = hostLayerSetScale
         }
+        if let rumblePtr {
+            touchSetRumbleCallback = unsafeBitCast(rumblePtr, to: TouchSetRumbleCallbackFunction.self)
+        }
         var touchOK = false
         if let setPtr, let clearPtr {
             touchSet = unsafeBitCast(setPtr, to: TouchSetFunction.self)
@@ -470,6 +481,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         if let replayTouchConnected, let replayTouchConnectedFn {
             replayTouchConnectedFn(replayTouchConnected ? 1 : 0)
         }
+        armRumbleCallback()
         return touchOK
     }
 
@@ -537,7 +549,47 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         sentCount += 1
         lock.unlock()
         fn()
+        armRumbleCallback()  // rex_touch_input_clear drops the engine's rumble callback
         return true
+    }
+
+    /// Installs `handler` for engine rumble (`rex_touch_input_set_rumble_callback`), or removes it with `nil`.
+    /// The engine invokes the C callback under its own lock, so the handler is always dispatched
+    /// asynchronously on a serial queue and may freely call back into the engine. Safe no-op when the
+    /// symbol is absent; the handler is re-armed automatically after a late bind, `setTouchConnected`
+    /// and `clearTouchState`, because the engine drops its callback on reset.
+    public func setRumbleHandler(_ handler: (@Sendable (_ userIndex: UInt32, _ left: UInt16, _ right: UInt16) -> Void)?) {
+        lock.lock()
+        let old = rumbleContext
+        rumbleContext = handler.map(RumbleContext.init)
+        let fn = touchSetRumbleCallback
+        lock.unlock()
+        if rumbleContext == nil, let fn {
+            fn(nil, nil)  // engine guarantees the old callback never runs after this returns
+        }
+        armRumbleCallback()
+        withExtendedLifetime(old) {}  // released only after the engine can no longer reference it
+    }
+
+    /// `true` when the engine exports the rumble callback ABI.
+    public var supportsRumbleCallback: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return touchSetRumbleCallback != nil
+    }
+
+    /// (Re)registers the current rumble context with the engine; idempotent.
+    private func armRumbleCallback() {
+        lock.lock()
+        let fn = touchSetRumbleCallback
+        let context = rumbleContext
+        lock.unlock()
+        guard let fn, let context else { return }
+        fn(Metal360RuntimeBridge.rumbleTrampoline, Unmanaged.passUnretained(context).toOpaque())
+    }
+
+    private static let rumbleTrampoline: RumbleCallbackFunction = { user, left, right, userdata in
+        guard let userdata else { return }
+        Unmanaged<RumbleContext>.fromOpaque(userdata).takeUnretainedValue().deliver(user, left, right)
     }
 
     /// Connects/disconnects the virtual pad without clobbering axes when connecting.
@@ -619,5 +671,19 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         guard let clearFn else { return false }
         clearFn()
         return true
+    }
+}
+
+/// Heap context handed to the engine as callback userdata; owns the off-lock dispatch queue.
+private final class RumbleContext: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "metal360.rumble.dispatch")
+    private let handler: @Sendable (UInt32, UInt16, UInt16) -> Void
+
+    init(_ handler: @escaping @Sendable (UInt32, UInt16, UInt16) -> Void) {
+        self.handler = handler
+    }
+
+    func deliver(_ user: UInt32, _ left: UInt16, _ right: UInt16) {
+        queue.async { [handler] in handler(user, left, right) }
     }
 }

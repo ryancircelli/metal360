@@ -175,6 +175,9 @@ public struct SettingsBladeView: View {
                 Toggle("Haptic Feedback on Virtual Buttons", isOn: $viewModel.settings.touchPad.hapticFeedbackEnabled)
                     .foregroundStyle(BladesTheme.textPrimary)
 
+                Toggle("Game Rumble Haptics (Taptic Engine)", isOn: $viewModel.settings.hapticsEnabled)
+                    .foregroundStyle(BladesTheme.textPrimary)
+
                 HStack {
                     Text("Thumbstick Anchor")
                         .foregroundStyle(BladesTheme.textPrimary)

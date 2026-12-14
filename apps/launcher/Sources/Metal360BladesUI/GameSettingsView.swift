@@ -79,6 +79,29 @@ private enum TouchControlsChoice: String, CaseIterable, Identifiable {
     }
 }
 
+/// Rumble haptics per-game override choice (iOS): inherit global, force on, or force off.
+private enum HapticsChoice: CaseIterable, Identifiable {
+    case global, on, off
+
+    var id: Self { self }
+
+    init(override: Bool?) {
+        switch override {
+        case true?: self = .on
+        case false?: self = .off
+        case nil: self = .global
+        }
+    }
+
+    var override: Bool? {
+        switch self {
+        case .global: return nil
+        case .on: return true
+        case .off: return false
+        }
+    }
+}
+
 /// Touch-native and controller-friendly Per-Game Settings sheet (iOS Portrait & Landscape + macOS).
 public struct GameSettingsView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
@@ -603,6 +626,18 @@ public struct GameSettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Rumble Haptics")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("Rumble Haptics", selection: hapticsBinding) {
+                        ForEach(HapticsChoice.allCases) { choice in
+                            Text(hapticsLabel(choice)).tag(choice)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 BladeActionButton(
                     "Edit Touch Layout",
                     systemImage: "slider.horizontal.below.rectangle",
@@ -775,6 +810,23 @@ public struct GameSettingsView: View {
                 }
             }
         )
+    }
+
+    private var hapticsBinding: Binding<HapticsChoice> {
+        Binding(
+            get: { HapticsChoice(override: currentOverride.hapticsEnabled) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.hapticsEnabled = newValue.override }
+            }
+        )
+    }
+
+    private func hapticsLabel(_ choice: HapticsChoice) -> String {
+        switch choice {
+        case .global: return "Global (\(viewModel.settings.hapticsEnabled ? "On" : "Off"))"
+        case .on: return "On"
+        case .off: return "Off"
+        }
     }
 
     private var touchControlsBinding: Binding<TouchControlsChoice> {

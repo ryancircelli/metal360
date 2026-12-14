@@ -65,6 +65,8 @@ public final class BladesLauncherViewModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var lastStickNavigationDate: Date = .distantPast
     private var hasLoggedFirstTouchInput: Bool = false
+    private var rumbleRouter: RumbleHapticsRouter?
+    private var hapticsEnabledForSession = false
 
     public init(
         scanner: LauncherLibraryScanner = LauncherLibraryScanner(),
@@ -776,6 +778,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             )
             touchOverlayOverride = settings.effectiveTouchControlsOverride(for: game)
             hasLoggedFirstTouchInput = false
+            installRumbleHaptics(for: game)
             let shouldConnectTouch = shouldShowInGameTouchOverlay
             if plan.isReady && shouldConnectTouch {
                 let connected = runtimeBridge.setTouchConnected(true)
@@ -847,6 +850,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func syncVirtualTouchConnection(reason: String) {
         let desired = shouldShowInGameTouchOverlay
         let applied = runtimeBridge.setTouchConnected(desired)
+        rumbleRouter?.isEnabled = hapticsEnabledForSession && desired
         diagnostics?.log(
             "virtual pad connected=\(desired && applied) (requested=\(desired), applied=\(applied), reason=\(reason), physicalController=\(isControllerConnected))",
             category: "touch"
@@ -881,6 +885,29 @@ public final class BladesLauncherViewModel: ObservableObject {
         }
     }
 
+    /// Routes engine rumble to iPhone haptics for the launching game (iOS hardware with a Taptic Engine only).
+    /// Rumble plays only while the virtual pad is connected, so a physical controller never buzzes the phone.
+    private func installRumbleHaptics(for game: GameEntry) {
+        removeRumbleHaptics()
+        #if os(iOS)
+        guard runtimeBridge.supportsRumbleCallback, CoreHapticsRumbleOutput.isSupported else { return }
+        let router = RumbleHapticsRouter(output: CoreHapticsRumbleOutput())
+        rumbleRouter = router
+        hapticsEnabledForSession = settings.effectiveHapticsEnabled(for: game)
+        router.isEnabled = hapticsEnabledForSession && shouldShowInGameTouchOverlay
+        runtimeBridge.setRumbleHandler { user, left, right in
+            router.handle(userIndex: user, left: left, right: right)
+        }
+        #endif
+    }
+
+    private func removeRumbleHaptics() {
+        runtimeBridge.setRumbleHandler(nil)
+        rumbleRouter?.silence()
+        rumbleRouter = nil
+        hapticsEnabledForSession = false
+    }
+
     /// Taps the virtual Guide button (opens/toggles the title's / runtime's guide overlay).
     public func pulseGuideButton() {
         let keepTouchConnected = shouldShowInGameTouchOverlay
@@ -909,6 +936,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             break
         }
         gameSession.dismiss()
+        removeRumbleHaptics()
         isGameHostPresented = false
         touchOverlayOverride = nil
         hasLoggedFirstTouchInput = false
@@ -920,6 +948,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     /// `_exit(0)`). Otherwise terminates cleanly via `_exit(0)`.
     public func quitRunningTitle() {
         runtimeBridge.clearTouchState()
+        removeRumbleHaptics()
         if gameSession.isRunning {
             if gameSession.requestQuit() {
                 statusMessage = "Returning to Launcher…"

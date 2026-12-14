@@ -506,13 +506,17 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     public var renderScale: Double?
     /// iOS virtual gamepad override: `nil` = Auto/Global, `"always"` = Always On, `"hidden"` = Hidden.
     public var touchControlsOverride: String?
+    /// iPhone rumble haptics override: `nil` = inherit global `LauncherSettings.hapticsEnabled`.
+    public var hapticsEnabled: Bool?
 
     public init(
         showFPS: Bool? = nil,
         precompileShadersBeforePlay: Bool? = nil,
         renderScale: Double? = nil,
-        touchControlsOverride: String? = nil
+        touchControlsOverride: String? = nil,
+        hapticsEnabled: Bool? = nil
     ) {
+        self.hapticsEnabled = hapticsEnabled
         self.showFPS = showFPS
         self.precompileShadersBeforePlay = precompileShadersBeforePlay
         self.renderScale = renderScale.map { min(max($0, 0.5), 2.0) }
@@ -520,7 +524,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride
+        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -534,6 +538,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         }
         let rawTouch = try container.decodeIfPresent(String.self, forKey: .touchControlsOverride)
         self.touchControlsOverride = Self.normalizedTouchControlsOverride(rawTouch)
+        self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)
     }
 
     public var isEmpty: Bool {
@@ -541,6 +546,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
             && precompileShadersBeforePlay == nil
             && renderScale == nil
             && touchControlsOverride == nil
+            && hapticsEnabled == nil
     }
 
     /// Maps `touchControlsOverride` (`"always"` / `"hidden"` / `nil`) to an optional in-game visibility override.
@@ -577,6 +583,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var splitScreen: SplitScreenConfig
     public var touchPad: TouchPadLayout
     public var gameOverrides: [String: PerGameSettingsOverride]
+    /// Drive iPhone Taptic haptics from game controller rumble (virtual pad only).
+    public var hapticsEnabled: Bool
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -585,8 +593,10 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         performanceProfile: PerformanceProfile = .balanced,
         splitScreen: SplitScreenConfig = SplitScreenConfig(),
         touchPad: TouchPadLayout = TouchPadLayout(),
-        gameOverrides: [String: PerGameSettingsOverride] = [:]
+        gameOverrides: [String: PerGameSettingsOverride] = [:],
+        hapticsEnabled: Bool = true
     ) {
+        self.hapticsEnabled = hapticsEnabled
         self.launchersDirectoryPath = launchersDirectoryPath
         self.applicationSupportDirectoryPath = applicationSupportDirectoryPath
         self.video = video
@@ -604,6 +614,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case splitScreen
         case touchPad
         case gameOverrides
+        case hapticsEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -622,6 +633,12 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         self.touchPad = try container.decodeIfPresent(TouchPadLayout.self, forKey: .touchPad) ?? TouchPadLayout()
         self.gameOverrides =
             try container.decodeIfPresent([String: PerGameSettingsOverride].self, forKey: .gameOverrides) ?? [:]
+        self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+    }
+
+    /// Effective rumble-haptics setting for `game` (per-game override, else global).
+    public func effectiveHapticsEnabled(for game: GameEntry) -> Bool {
+        override(for: game).hapticsEnabled ?? hapticsEnabled
     }
 
     /// Returns the stored per-game override for `game` (falling back from `game.id` to `game.gameID`).
