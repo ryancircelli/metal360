@@ -436,5 +436,62 @@ class M360Tests(unittest.TestCase):
             self.assertEqual(raw2[e_xpso2.offset : e_xpso2.offset + e_xpso2.size], b"XPSO_V1_DATA")
 
 
+    def test_pack_and_merge_shader_prebuild_meta_mount(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "game"
+            game_dir.mkdir()
+            (game_dir / "default.xex").write_bytes(_make_minimal_xex2(0x454107D9))
+            prebuild = root / "prebuild"
+            prebuild.mkdir()
+            files = {
+                "454107D9.ios.metallib": b"MTLB_L1",
+                "454107D9.applegpu_g17p.binarchive": b"ARCHIVE_L2",
+                "454107D9.ios-prebuild.json": b'{"levels":2}',
+            }
+            for name, data in files.items():
+                (prebuild / name).write_bytes(data)
+            (prebuild / "454107D9.applegpu_g17p.mtlp-json").write_bytes(b"build input, not shipped")
+
+            packed = root / "nfsmw.m360"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["pack-m360", "--game-dir", str(game_dir), "--shader-prebuild-dir", str(prebuild),
+                               "-o", str(packed)])
+            self.assertEqual(rc, 0)
+            self.assertIn("shader_prebuild: 3 file(s)", buf.getvalue())
+            expected = sorted(f"shader_prebuild/{n}" for n in files)
+            v = m360.verify_m360(packed)
+            self.assertTrue(v.toc.has_shader_prebuild)
+            self.assertFalse(v.toc.has_shader_seed)
+            self.assertEqual(v.toc.shader_prebuild_files, expected)
+            raw = packed.read_bytes()
+            for e in v.toc.entries:
+                if e.mount == "meta":
+                    self.assertEqual(raw[e.offset : e.offset + e.size], files[e.path.split("/", 1)[1]])
+            toc = json.loads(raw[v.header.toc_offset : v.header.toc_offset + v.header.toc_size])
+            self.assertTrue(toc["has_shader_prebuild"])
+            self.assertEqual(toc["shader_prebuild_files"], expected)
+
+            # Tail-append into a bare base: base payload untouched, same entries recorded.
+            base = root / "base.m360"
+            before = m360.pack_m360(base, game_dir=game_dir, game_id="nfsmw")
+            orig_payload = base.read_bytes()[4096 : before.header.toc_offset]
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["merge-m360", "--json", str(base), "--shader-prebuild-dir", str(prebuild)])
+            self.assertEqual(rc, 0)
+            merged = json.loads(buf.getvalue())
+            self.assertTrue(merged["has_shader_prebuild"])
+            self.assertEqual(merged["shader_prebuild_files"], expected)
+            self.assertEqual(merged["meta"]["shader_prebuild"]["bytes"], sum(len(d) for d in files.values()))
+            self.assertEqual(base.read_bytes()[4096 : before.header.toc_offset], orig_payload)
+
+            empty = root / "empty"
+            empty.mkdir()
+            (empty / "x.mtlp-json").write_bytes(b"x")
+            with self.assertRaises(m360.M360Error):
+                m360.merge_m360(base, shader_prebuild_dirs=[empty])
+
 if __name__ == "__main__":
     unittest.main()

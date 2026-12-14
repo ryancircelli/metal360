@@ -98,6 +98,8 @@ class M360Toc:
     update_label: str = ""
     has_shader_seed: bool = False
     shader_seed_files: list[str] = field(default_factory=list)
+    has_shader_prebuild: bool = False
+    shader_prebuild_files: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -116,9 +118,10 @@ class M360Info:
         return {k: (v[0], v[1]) for k, v in stats.items()}
 
     def meta_summary(self) -> dict[str, object]:
-        """Returns summary of embedded meta mount assets (cover art and shader seeds)."""
+        """Returns summary of embedded meta mount assets (cover art, shader seeds, iOS shader prebuilds)."""
         cover_entry: M360Entry | None = None
         seed_entries: list[M360Entry] = []
+        prebuild_entries: list[M360Entry] = []
         for e in self.toc.entries:
             if e.mount.lower() != "meta":
                 continue
@@ -127,12 +130,19 @@ class M360Info:
                 cover_entry = e
             elif pl.startswith("shader_seed/"):
                 seed_entries.append(e)
+            elif pl.startswith("shader_prebuild/"):
+                prebuild_entries.append(e)
         return {
             "cover": {"path": cover_entry.path, "size": cover_entry.size} if cover_entry else None,
             "shader_seed": {
                 "count": len(seed_entries),
                 "bytes": sum(e.size for e in seed_entries),
                 "files": sorted(e.path for e in seed_entries),
+            },
+            "shader_prebuild": {
+                "count": len(prebuild_entries),
+                "bytes": sum(e.size for e in prebuild_entries),
+                "files": sorted(e.path for e in prebuild_entries),
             },
         }
 
@@ -360,47 +370,60 @@ def _cover_entry_name(cover_path: Path) -> str:
     return "cover.png"
 
 
-def _is_shader_seed_filename(name: str) -> bool:
-    lower = name.lower()
-    return lower.endswith(".xsh") or lower.endswith(".metal.xpso")
+SHADER_SEED_SUFFIXES = (".xsh", ".metal.xpso")
+# The files the engine's iOS shader prebuild loader reads from meta/shader_prebuild/;
+# the *.mtlp-json pipeline scripts beside them are build inputs and are not packed.
+SHADER_PREBUILD_SUFFIXES = (".ios.metallib", ".binarchive", ".ios-prebuild.json")
 
 
-def _collect_shader_seed_files(
-    shader_seed_dirs: list[Path] | tuple[Path, ...] | Path | None,
+def _collect_meta_dir_files(
+    dirs: list[Path] | tuple[Path, ...] | Path | None,
+    subdir: str,
+    suffixes: tuple[str, ...],
+    kind: str,
 ) -> list[tuple[str, Path]]:
-    """Collects `*.xsh` and `*.metal.xpso` files from one or more directories.
+    """Collects files ending in `suffixes` from one or more directories.
 
     Returns sorted `(meta_rel_path, host_path)` pairs where `meta_rel_path` is
-    `shader_seed/<filename>`. Later directories override earlier ones on
+    `<subdir>/<filename>`. Later directories override earlier ones on
     case-insensitive filename collision.
     """
-    if shader_seed_dirs is None:
+    if dirs is None:
         return []
-    dirs = [Path(shader_seed_dirs)] if isinstance(shader_seed_dirs, (str, Path)) else [Path(d) for d in shader_seed_dirs]
+    dir_list = [Path(dirs)] if isinstance(dirs, (str, Path)) else [Path(d) for d in dirs]
     by_lower: dict[str, tuple[str, Path]] = {}
-    for d in dirs:
+    for d in dir_list:
         if not d.is_dir():
-            raise M360Error(f"Shader seed directory does not exist: {d}")
+            raise M360Error(f"{kind} directory does not exist: {d}")
         found_in_dir = 0
         for child in sorted(d.iterdir(), key=lambda p: (p.name.lower(), p.name)):
             if not child.is_file() or _should_skip_host_name(child.name):
                 continue
-            if not _is_shader_seed_filename(child.name):
+            if not child.name.lower().endswith(suffixes):
                 continue
-            rel = normalize_entry_path(f"shader_seed/{child.name}")
+            rel = normalize_entry_path(f"{subdir}/{child.name}")
             by_lower[rel.lower()] = (rel, child)
             found_in_dir += 1
         if found_in_dir == 0:
-            raise M360Error(f"Shader seed directory contains no *.xsh or *.metal.xpso files: {d}")
+            patterns = " or ".join(f"*{x}" for x in suffixes)
+            raise M360Error(f"{kind} directory contains no {patterns} files: {d}")
     return sorted(by_lower.values(), key=lambda item: (item[0].lower(), item[0]))
 
 
-def _extract_shader_seed_files(entries: list[M360Entry]) -> list[str]:
-    return sorted(
-        e.path
-        for e in entries
-        if e.mount.lower() == "meta" and e.path.lower().startswith("shader_seed/")
+def _collect_shader_meta_files(
+    shader_seed_dirs: list[Path] | tuple[Path, ...] | Path | None,
+    shader_prebuild_dirs: list[Path] | tuple[Path, ...] | Path | None,
+) -> list[tuple[str, Path]]:
+    return _collect_meta_dir_files(
+        shader_seed_dirs, "shader_seed", SHADER_SEED_SUFFIXES, "Shader seed"
+    ) + _collect_meta_dir_files(
+        shader_prebuild_dirs, "shader_prebuild", SHADER_PREBUILD_SUFFIXES, "Shader prebuild"
     )
+
+
+def _extract_meta_dir_files(entries: list[M360Entry], subdir: str) -> list[str]:
+    prefix = subdir + "/"
+    return sorted(e.path for e in entries if e.mount.lower() == "meta" and e.path.lower().startswith(prefix))
 
 
 def pack_m360(
@@ -418,6 +441,7 @@ def pack_m360(
     disc3_dir: Path | None = None,
     cover: Path | None = None,
     shader_seed_dirs: list[Path] | tuple[Path, ...] | Path | None = None,
+    shader_prebuild_dirs: list[Path] | tuple[Path, ...] | Path | None = None,
     game_id: str = "",
     title_id: str = "",
     display_name: str = "",
@@ -501,7 +525,7 @@ def pack_m360(
         cover = Path(cover)
         if not cover.is_file():
             raise M360Error(f"Cover image does not exist: {cover}")
-    collected_seeds = _collect_shader_seed_files(shader_seed_dirs)
+    collected_seeds = _collect_shader_meta_files(shader_seed_dirs, shader_prebuild_dirs)
 
     resolved_game_id = game_id.strip() or output.stem
     resolved_display_name = display_name.strip()
@@ -738,7 +762,7 @@ def pack_m360(
                 record_mount("meta")
                 seen_meta = seen_case_paths.setdefault("meta", set())
                 if progress:
-                    progress(f"Packing mount 'meta' ({len(collected_seeds)} shader seed file(s))...")
+                    progress(f"Packing mount 'meta' ({len(collected_seeds)} shader seed/prebuild file(s))...")
                 for rel, seed_path in collected_seeds:
                     lower = rel.lower()
                     if lower in seen_meta:
@@ -765,8 +789,10 @@ def pack_m360(
             _pad_to(out, toc_offset)
 
             dlc_count = _count_dlc_packages([e.path for e in entries if e.mount == "content"])
-            shader_seed_files = _extract_shader_seed_files(entries)
+            shader_seed_files = _extract_meta_dir_files(entries, "shader_seed")
             has_shader_seed = bool(shader_seed_files)
+            shader_prebuild_files = _extract_meta_dir_files(entries, "shader_prebuild")
+            has_shader_prebuild = bool(shader_prebuild_files)
 
             toc_obj: dict[str, object] = {
                 "version": VERSION,
@@ -783,6 +809,9 @@ def pack_m360(
             if has_shader_seed:
                 toc_obj["has_shader_seed"] = True
                 toc_obj["shader_seed_files"] = shader_seed_files
+            if has_shader_prebuild:
+                toc_obj["has_shader_prebuild"] = True
+                toc_obj["shader_prebuild_files"] = shader_prebuild_files
 
             toc_bytes = json.dumps(toc_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             toc_size = len(toc_bytes)
@@ -837,6 +866,8 @@ def pack_m360(
         update_label=update_label.strip(),
         has_shader_seed=has_shader_seed,
         shader_seed_files=shader_seed_files,
+        has_shader_prebuild=has_shader_prebuild,
+        shader_prebuild_files=shader_prebuild_files,
     )
     return M360Info(header=header, toc=toc, file_size=total_size)
 
@@ -963,8 +994,9 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
     if isinstance(raw_seed_files, list):
         shader_seed_files = [str(s) for s in raw_seed_files]
     else:
-        shader_seed_files = _extract_shader_seed_files(entries)
+        shader_seed_files = _extract_meta_dir_files(entries, "shader_seed")
     has_shader_seed = bool(raw_toc.get("has_shader_seed", False)) or bool(shader_seed_files)
+    shader_prebuild_files = _extract_meta_dir_files(entries, "shader_prebuild")
 
     header = M360Header(
         version=version,
@@ -987,6 +1019,8 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         update_label=str(raw_toc.get("update_label", "")),
         has_shader_seed=has_shader_seed,
         shader_seed_files=shader_seed_files,
+        has_shader_prebuild=bool(shader_prebuild_files),
+        shader_prebuild_files=shader_prebuild_files,
     )
     return M360Info(header=header, toc=toc, file_size=file_size)
 
@@ -1006,10 +1040,11 @@ def merge_m360(
     addon_path: Path | None = None,
     *,
     shader_seed_dirs: list[Path] | tuple[Path, ...] | Path | None = None,
+    shader_prebuild_dirs: list[Path] | tuple[Path, ...] | Path | None = None,
     cover: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> M360Info:
-    """Crash-safe tail-append in-place merge of add-on `.m360`, shader seeds, and/or cover art into `base_path`.
+    """Crash-safe tail-append in-place merge of add-on `.m360`, shader seeds/prebuilds, and/or cover art into `base_path`.
 
     Protocol (zero base recopy):
     1. Validate base archive and all inputs.
@@ -1025,7 +1060,7 @@ def merge_m360(
         if base_path.resolve() == addon_path.resolve():
             raise M360Error("Refusing to merge an .m360 archive into itself.")
 
-    collected_seeds = _collect_shader_seed_files(shader_seed_dirs)
+    collected_seeds = _collect_shader_meta_files(shader_seed_dirs, shader_prebuild_dirs)
     if cover is not None:
         cover = Path(cover)
         if not cover.is_file():
@@ -1033,7 +1068,7 @@ def merge_m360(
 
     if addon_path is None and not collected_seeds and cover is None:
         raise M360Error(
-            "Nothing to merge: pass an add-on .m360 archive, --shader-seed-dir, and/or --cover.",
+            "Nothing to merge: pass an add-on .m360 archive, --shader-seed-dir, --shader-prebuild-dir, and/or --cover.",
             Exit.USAGE,
         )
 
@@ -1071,7 +1106,7 @@ def merge_m360(
         if addon_path is not None and addon_info is not None:
             parts.append(f"{addon_path.name} ({len(addon_info.toc.entries)} entries)")
         if collected_seeds:
-            parts.append(f"{len(collected_seeds)} shader seed file(s)")
+            parts.append(f"{len(collected_seeds)} shader seed/prebuild file(s)")
         if cover is not None:
             parts.append(f"cover {cover.name}")
         progress(
@@ -1174,8 +1209,10 @@ def merge_m360(
         merged_title_id = base_info.toc.title_id or (addon_info.toc.title_id if addon_info else "")
         merged_display_name = base_info.toc.display_name or (addon_info.toc.display_name if addon_info else "")
         merged_update_label = (addon_info.toc.update_label if addon_info else "") or base_info.toc.update_label
-        shader_seed_files = _extract_shader_seed_files(merged_entries)
+        shader_seed_files = _extract_meta_dir_files(merged_entries, "shader_seed")
         has_shader_seed = bool(shader_seed_files)
+        shader_prebuild_files = _extract_meta_dir_files(merged_entries, "shader_prebuild")
+        has_shader_prebuild = bool(shader_prebuild_files)
 
         toc_obj: dict[str, object] = {
             "version": VERSION,
@@ -1192,6 +1229,9 @@ def merge_m360(
         if has_shader_seed:
             toc_obj["has_shader_seed"] = True
             toc_obj["shader_seed_files"] = shader_seed_files
+        if has_shader_prebuild:
+            toc_obj["has_shader_prebuild"] = True
+            toc_obj["shader_prebuild_files"] = shader_prebuild_files
 
         toc_bytes = json.dumps(toc_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         new_toc_size = len(toc_bytes)
@@ -1241,6 +1281,8 @@ def merge_m360(
             update_label=merged_update_label,
             has_shader_seed=has_shader_seed,
             shader_seed_files=shader_seed_files,
+            has_shader_prebuild=has_shader_prebuild,
+            shader_prebuild_files=shader_prebuild_files,
         ),
         file_size=new_total_size,
     )
@@ -1278,13 +1320,19 @@ def format_info(info: M360Info, path: Path) -> str:
     meta = info.meta_summary()
     cover_meta = meta["cover"]
     seed_meta = meta["shader_seed"]
-    assert isinstance(seed_meta, dict)
-    if cover_meta is not None or seed_meta["count"] > 0:
+    prebuild_meta = meta["shader_prebuild"]
+    assert isinstance(seed_meta, dict) and isinstance(prebuild_meta, dict)
+    if cover_meta is not None or seed_meta["count"] > 0 or prebuild_meta["count"] > 0:
         lines.append("Meta:")
         if isinstance(cover_meta, dict):
             lines.append(f"  - cover:       {cover_meta['path']} ({format_size(int(cover_meta['size']))})")
         if int(seed_meta["count"]) > 0:
             lines.append(
                 f"  - shader_seed: {seed_meta['count']} file(s), {format_size(int(seed_meta['bytes']))}"
+            )
+        if int(prebuild_meta["count"]) > 0:
+            lines.append(
+                f"  - shader_prebuild: {prebuild_meta['count']} file(s), "
+                f"{format_size(int(prebuild_meta['bytes']))}"
             )
     return "\n".join(lines)

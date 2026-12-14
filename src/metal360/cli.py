@@ -156,6 +156,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="directory containing *.xsh / *.metal.xpso shader seeds stored under meta/shader_seed/ (repeatable)",
     )
+    pm.add_argument(
+        "--shader-prebuild-dir",
+        action="append",
+        default=[],
+        type=Path,
+        help="directory containing iOS shader prebuilds (*.ios.metallib, *.binarchive, *.ios-prebuild.json) "
+        "stored under meta/shader_prebuild/ (repeatable)",
+    )
     pm.add_argument("--game-id", default="", help="short game identifier (default: output file stem)")
     pm.add_argument("--title-id", default="", help="8-hex-digit Xbox 360 Title ID (auto-detected from XEX if omitted)")
     pm.add_argument("--display-name", default="", help="human-readable title name")
@@ -172,7 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     mm = sub.add_parser(
         "merge-m360",
-        help="crash-safe tail-append in-place merge of an add-on .m360, shader seeds, and/or cover art into a base .m360",
+        help="crash-safe tail-append in-place merge of an add-on .m360, shader seeds/prebuilds, and/or cover art into a base .m360",
     )
     mm.add_argument("base", type=Path, help="existing base .m360 archive (modified in-place)")
     mm.add_argument("addon", nargs="?", default=None, type=Path, help="optional add-on .m360 archive (DLC / title update) to append")
@@ -182,6 +190,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         type=Path,
         help="directory containing *.xsh / *.metal.xpso shader seeds to tail-append under meta/shader_seed/ (repeatable)",
+    )
+    mm.add_argument(
+        "--shader-prebuild-dir",
+        action="append",
+        default=[],
+        type=Path,
+        help="directory containing iOS shader prebuilds (*.ios.metallib, *.binarchive, *.ios-prebuild.json) "
+        "to tail-append under meta/shader_prebuild/ (repeatable)",
     )
     mm.add_argument("--cover", type=Path, default=None, help="cover art PNG/JPEG to tail-append under meta/cover.{png,jpg}")
     mm.add_argument("--json", action="store_true")
@@ -326,6 +342,7 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
         disc3_dir=args.disc3_dir,
         cover=args.cover,
         shader_seed_dirs=args.shader_seed_dir or None,
+        shader_prebuild_dirs=args.shader_prebuild_dir or None,
         game_id=args.game_id,
         title_id=args.title_id,
         display_name=args.display_name,
@@ -352,6 +369,8 @@ def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: b
             "entry_count": len(info.toc.entries),
             "has_shader_seed": info.toc.has_shader_seed,
             "shader_seed_files": info.toc.shader_seed_files,
+            "has_shader_prebuild": info.toc.has_shader_prebuild,
+            "shader_prebuild_files": info.toc.shader_prebuild_files,
             "meta": info.meta_summary(),
             "mount_stats": {k: {"files": v[0], "bytes": v[1]} for k, v in info.mount_stats().items()},
         }
@@ -379,6 +398,7 @@ def cmd_merge_m360(args: argparse.Namespace) -> int:
         args.base,
         args.addon,
         shader_seed_dirs=args.shader_seed_dir or None,
+        shader_prebuild_dirs=args.shader_prebuild_dir or None,
         cover=args.cover,
         progress=None if args.json else (lambda msg: print(msg, flush=True)),
     )

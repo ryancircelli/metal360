@@ -107,6 +107,8 @@ Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty U
 | `update_label` | string     | No       | Optional human-readable title update label (e.g. `"TU2"`) |
 | `has_shader_seed` | boolean | No       | `true` when one or more shader seed files are embedded under `meta/shader_seed/` |
 | `shader_seed_files` | string[] | No    | Sorted list of embedded `meta` mount paths under `shader_seed/` (e.g. `["shader_seed/415608C3.metal.xpso", "shader_seed/415608C3.xsh"]`) |
+| `has_shader_prebuild` | boolean | No   | `true` when one or more iOS shader prebuild files are embedded under `meta/shader_prebuild/` |
+| `shader_prebuild_files` | string[] | No | Sorted list of embedded `meta` mount paths under `shader_prebuild/` (e.g. `["shader_prebuild/454107D9.applegpu_g17p.binarchive", "shader_prebuild/454107D9.ios-prebuild.json", "shader_prebuild/454107D9.ios.metallib"]`) |
 | `entries`      | object[]   | Yes      | Flat list of all archived files |
 
 #### Entry Object Fields
@@ -129,13 +131,14 @@ Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty U
 | `update`   | `\Device\Harddisk0\PartitionUpdate`, linked as `update:` when non-empty and not overridden by an explicit host `--update_data_root` |
 | `content`  | `\Device\Harddisk0\PartitionContent`, linked as `content:` and queried by `XAM ContentManager` (`XamContentCreateEnumerator`, `XamContentAggregateCreateEnumerator`, `XamContentCreate*`) for zero-copy DLC loading |
 | `disc2`, `disc3`, ... | Secondary game disc slices for multi-disc remounting |
-| `meta`     | Launcher & engine metadata files (never exposed to guest game mounts): `cover.png` / `cover.jpg` box art and `shader_seed/<TITLE_ID>.xsh` + `shader_seed/<TITLE_ID>.metal.xpso` pre-discovered Metal shader seeds |
+| `meta`     | Launcher & engine metadata files (never exposed to guest game mounts): `cover.png` / `cover.jpg` box art and `shader_seed/<TITLE_ID>.xsh` + `shader_seed/<TITLE_ID>.metal.xpso` pre-discovered Metal shader seeds, plus optional `shader_prebuild/` iOS shader prebuilds |
 
 ### Embedded `meta` Mount Conventions
 
 - **`cover.png` / `cover.jpg`**: Box art image (`.jpeg` normalized to `cover.jpg`, default `cover.png`) displayed by the Metal360 launcher without external sidecar files.
 - **`shader_seed/<TITLE_ID>.xsh` and `shader_seed/<TITLE_ID>.metal.xpso`**: Pre-collected Xbox 360 shader microcode and Metal pipeline state descriptors. When `rexglue-sdk` mounts an `.m360` archive (and any lexicographically layered sibling sidecars `<stem>-*.m360` / `<stem>.*.m360`), `MetalPipelineCache` automatically loads `meta/shader_seed/<TITLE_ID>.{xsh,metal.xpso}` unless overridden by an explicit `metal_shader_seed` directory.
-- Both cover art and shader seeds can be packed initially via `pack-m360 --cover ... --shader-seed-dir ...` or tail-appended in milliseconds into an existing multi-GB `.m360` via `merge-m360 <base.m360> --cover ... --shader-seed-dir ...` without rewriting base game payloads.
+- **`shader_prebuild/<TITLE_ID>.ios.metallib`, `shader_prebuild/<TITLE_ID>.<GPU>.binarchive`, `shader_prebuild/<TITLE_ID>.ios-prebuild.json`**: Shaders compiled offline on a Mac for iOS. The `.ios.metallib` holds the title's translated shaders (each function named after a hash of its MSL source, so a translator change is a miss rather than a stale shader); the `.binarchive` holds GPU binaries of the seed's pipelines for one GPU family (e.g. `applegpu_g17p`); the JSON manifest records counts, sizes and SHA-256 digests. On iOS the engine reads them from the mounted `.m360`'s `meta/shader_prebuild/`, loads the library, and installs the archive only when the device accepts it. Only these three file kinds are packed; pipeline scripts (`*.mtlp-json`) used to build the archive are skipped.
+- Cover art, shader seeds, and shader prebuilds can be packed initially via `pack-m360 --cover ... --shader-seed-dir ... --shader-prebuild-dir ...` or tail-appended in milliseconds into an existing multi-GB `.m360` via `merge-m360 <base.m360> --cover ... --shader-seed-dir ... --shader-prebuild-dir ...` without rewriting base game payloads.
 
 ### Path Normalization & Lookup Rules
 
@@ -211,6 +214,9 @@ metal360 pack-m360 --content-tree ./Content/0000000000000000/415608C3 --cover ./
 
 # Tail-append shader seeds and/or cover art into an existing .m360 in milliseconds (zero base recopy)
 metal360 merge-m360 bo2.m360 --shader-seed-dir ./shader_seed --cover ./cover.png
+
+# Tail-append iOS shader prebuilds (metallib, binary archive, manifest)
+metal360 merge-m360 bo2.m360 --shader-prebuild-dir ./shader_prebuild
 
 # Inspect and verify
 metal360 inspect-m360 bo2.m360
