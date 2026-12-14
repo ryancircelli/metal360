@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "nfsmw"
+name = "Need for Speed: Most Wanted"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["454107D9"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "aebdf3c14d1e4e4ed2c130d94bc1a0e97bd6d5bf39bdfdef33c3909c9cc4ba4c", label = "USA disc, default.xex" },
+]
+
+[codegen]
+overrides = "overrides.toml"
+
+[guide]
+[[guide.pages]]
+title = "Need for Speed: Most Wanted"
+description = "Graphics settings for Need for Speed: Most Wanted."
+
+[[guide.pages.settings]]
+label = "Auto Exposure"
+cvar = "gpu.metal.resolve_read_watch"
+type = "toggle"
+description = "Copies color resolves back when the game reads them, keeping exposure changes correct."
+
+[app]
+bundle_name = "Need for Speed Most Wanted"
+# The owner's existing app identity: the career save lives in this folder and must be found after the switch.
+bundle_id = "io.github.ryancircelli.nfsmw-360"
+[app.identities.unified]
+bundle_id = "io.metal360.nfsmw"

@@ -8,7 +8,7 @@ Levels, best first: Playable, Gameplay with issues, Menu, Boots, Untested. What 
 |---|---|---|---|---|---|
 | Assassin's Creed | 555307D4 | Untested | ac1 | — | Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360). |
 | Call of Duty: Black Ops | 41560855 | Untested | bo1 | — | Pure TOML (zero C++). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
-| Call of Duty: Black Ops II | 415608C3 | Untested | bo2 | — | In-repo 0BSD package (packages/bo2-plain) with minimal native hooks (per-player FOV, GSC mod loader). Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360). |
+| Call of Duty: Black Ops II | 415608C3 | Untested | bo2 | — | Pure TOML (zero C++); Xenia-format Zombies cheats patch pack. Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360). |
 | Fallout 3 | 425307D5 | Untested | fallout3 | — | Pure TOML (zero C++). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360). |
 | Forza Horizon | 4D5309C9 | Untested | fh1 | — | Pure TOML (zero C++). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), Guide settings, DLC. Supported on macOS and iOS (.m360). Issues: 120 Hz refresh default (core debt: guest vblank clock); invalid fetch constants drawn anyway is a package setting (core debt: renderer default). |
 | Gears of War | 4D5307D5 | Untested | gears | — | Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360). |

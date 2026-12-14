@@ -56,7 +56,7 @@ header. cmake/launcher.c is written for metal360 (0BSD); from
 nxnative's launcher.c it takes the idea of running the game as a child and
 the one-line signal forwarder. (Not Pinyon: the audit found no Pinyon source behind it.)
 
-== packages/bo2-plain (in-repo BO2 game package) ==
+== packages/415608C3 (in-repo BO2 game package) ==
 Original clean-room in-repo package under 0BSD. Zero GPL-3.0 package dependency
 is fetched or combined when building BO2 on this branch.
 
@@ -66,9 +66,9 @@ is fetched or combined when building BO2 on this branch.
 - SpeedBreaker (GPL-3.0): Need for Speed Most Wanted setjmp/longjmp hints.
 - OpenAssetTools (GPL-3.0): shader asset format reference.
 
-== packages/fh1 (overrides.toml) ==
+== packages/4D5309C9 (overrides.toml) ==
 Function-bound data derived from the Pinyon Shift analysis config, BSD-3-Clause,
-(c) 2026 Pinyon Shift contributors. Full text in packages/fh1/NOTICE.
+(c) 2026 Pinyon Shift contributors. Full text in packages/4D5309C9/NOTICE.
 
 == Development clients (tools/dev, harness/app_context.py) ==
 Original Ryan Circelli tooling, 0BSD. Live iteration tools first authored in

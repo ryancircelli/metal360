@@ -50,6 +50,11 @@ public final class BladesLauncherViewModel: ObservableObject {
     /// Per-game settings sheet target (`nil` when dismissed).
     @Published public var gameSettingsTarget: GameEntry?
 
+    /// Title id this app is dedicated to (`Metal360StandaloneTitleID`), or `nil` for the multi-game launcher.
+    public let standaloneTitleID: String?
+    /// The standalone game was already auto-launched (or the player returned to the menu); never auto-launch twice.
+    @Published public private(set) var hasAutoLaunchedStandalone: Bool = false
+
     /// Per-launch diagnostic log store (`Documents/Metal360/Logs/`), when configured.
     public let diagnostics: DiagnosticLogStore?
 
@@ -77,8 +82,10 @@ public final class BladesLauncherViewModel: ObservableObject {
         runtimeBridge: Metal360RuntimeBridge = .shared,
         gameSession: IOSGameSessionController? = nil,
         iosLayout: Metal360IOSLayout? = nil,
+        standaloneTitleID: String? = StandaloneMode.titleID(),
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared
     ) {
+        self.standaloneTitleID = standaloneTitleID
         self.scanner = scanner
         self.specBuilder = specBuilder
         self.runtimeBridge = runtimeBridge
@@ -106,6 +113,29 @@ public final class BladesLauncherViewModel: ObservableObject {
             self?.closeGameHost()
         }
         setupControllerObservers()
+    }
+
+    public var isStandalone: Bool { standaloneTitleID != nil }
+
+    /// The one game of a standalone app (`nil` in the multi-game launcher or while its module is missing).
+    public var standaloneGame: GameEntry? {
+        guard let standaloneTitleID else { return nil }
+        return games.first { $0.titleId?.uppercased() == standaloneTitleID }
+    }
+
+    /// Starts the standalone game once when its `.m360` is ready; otherwise the single-game Home screen stays up.
+    public func autoLaunchStandaloneIfReady() {
+        guard isStandalone else { return }
+        refreshLibrary()
+        guard StandaloneMode.shouldAutoLaunch(
+            standaloneTitleID: standaloneTitleID,
+            game: standaloneGame,
+            alreadyAutoLaunched: hasAutoLaunchedStandalone,
+            hostPresented: isGameHostPresented
+        ), let game = standaloneGame else { return }
+        hasAutoLaunchedStandalone = true
+        diagnostics?.log("standalone auto-launch \(game.gameID)", category: "session")
+        launchGame(game, saveState: nil)
     }
 
     public var selectedGame: GameEntry? {
@@ -140,7 +170,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func hasSeededCareerSave(for game: GameEntry) -> Bool {
         #if os(iOS)
         guard let layout = iosLayout else { return false }
-        let supportDir = layout.supportURL(for: game.supportName)
+        let supportDir = layout.supportURL(for: game.titleKey)
         let marker = supportDir.appendingPathComponent(SeedSupportInstaller.markerFileName)
         if FileManager.default.fileExists(atPath: marker.path) {
             return true
@@ -150,7 +180,7 @@ public final class BladesLauncherViewModel: ObservableObject {
         }
         return false
         #else
-        let supportDir = settings.applicationSupportDirectoryURL.appendingPathComponent(game.supportName, isDirectory: true)
+        let supportDir = settings.applicationSupportDirectoryURL.appendingPathComponent(game.titleKey, isDirectory: true)
         if let items = try? FileManager.default.contentsOfDirectory(atPath: supportDir.path) {
             return items.contains { !$0.hasPrefix(".") }
         }
@@ -165,7 +195,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             return "\(count) Savepoint\(count == 1 ? "" : "s")"
         }
         if hasSeededCareerSave(for: game) {
-            if game.gameID.lowercased().contains("nfsmw") || game.supportName.lowercased().contains("nfsmw") {
+            if game.gameID.lowercased().contains("nfsmw") || game.titleId == "454107D9" {
                 return "41% Career Save Ready"
             }
             return "Saved Career Ready"
@@ -351,13 +381,17 @@ public final class BladesLauncherViewModel: ObservableObject {
                 modulesDirectory: layout.gameModulesURL,
                 frameworksDirectory: layout.frameworksURL,
                 documentsDirectory: layout.documentsURL,
-                bundledDataDirectory: layout.bundledDataRootURL
+                bundledDataDirectory: layout.bundledDataRootURL,
+                gameDataDirectory: standaloneTitleID == nil ? nil : layout.gameDataURL
             )
         } else {
             games = []
         }
         #endif
 
+        if let standaloneTitleID {
+            games = games.filter { $0.titleId?.uppercased() == standaloneTitleID }
+        }
         clampSelections()
         #if os(iOS)
         statusMessage = games.isEmpty
@@ -525,7 +559,7 @@ public final class BladesLauncherViewModel: ObservableObject {
                 launchGame(entry.game, saveState: entry.save)
             } else {
                 triggerFilesImport(
-                    context: .saveStates(gameID: selectedGame?.gameID, supportName: selectedGame?.supportName)
+                    context: .saveStates(gameID: selectedGame?.gameID, titleKey: selectedGame?.titleKey)
                 )
             }
         case .splitScreen:
@@ -616,20 +650,15 @@ public final class BladesLauncherViewModel: ObservableObject {
         var current = settings.override(for: game)
         mutate(&current)
         if current.isEmpty {
-            settings.gameOverrides.removeValue(forKey: game.id)
-            settings.gameOverrides.removeValue(forKey: game.gameID)
+            settings.gameOverrides.removeValue(forKey: game.titleKey)
         } else {
-            settings.gameOverrides[game.id] = current
-            if game.gameID != game.id {
-                settings.gameOverrides.removeValue(forKey: game.gameID)
-            }
+            settings.gameOverrides[game.titleKey] = current
         }
     }
 
     /// Clears all per-game settings overrides for `game` back to global defaults.
     public func resetGameOverrides(for game: GameEntry) {
-        settings.gameOverrides.removeValue(forKey: game.id)
-        settings.gameOverrides.removeValue(forKey: game.gameID)
+        settings.gameOverrides.removeValue(forKey: game.titleKey)
         statusMessage = "Reset \(game.displayName) to global defaults."
     }
 
@@ -637,9 +666,9 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func shaderCacheURL(for game: GameEntry) -> URL? {
         #if os(iOS)
         guard let layout = iosLayout else { return nil }
-        return ShaderCacheManager.cacheDirectoryURL(supportURL: layout.supportURL(for: game.supportName))
+        return ShaderCacheManager.cacheDirectoryURL(supportURL: layout.supportURL(for: game.titleKey))
         #else
-        let supportURL = settings.applicationSupportDirectoryURL.appendingPathComponent(game.supportName, isDirectory: true)
+        let supportURL = settings.applicationSupportDirectoryURL.appendingPathComponent(game.titleKey, isDirectory: true)
         return ShaderCacheManager.cacheDirectoryURL(supportURL: supportURL)
         #endif
     }
@@ -937,6 +966,7 @@ public final class BladesLauncherViewModel: ObservableObject {
         }
         gameSession.dismiss()
         removeRumbleHaptics()
+        hasAutoLaunchedStandalone = true
         isGameHostPresented = false
         touchOverlayOverride = nil
         hasLoggedFirstTouchInput = false

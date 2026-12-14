@@ -303,7 +303,7 @@ class PackSpec:
     version: str = "0.1.0"
     min_os: str = "15.0"
     microphone: str = ""
-    support_name: str = ""            # folder under ~/Library/Application Support and Logs; default: game_id
+    support_name: str = ""            # the title id: folder under ~/Library/Application Support and Logs
     icon: Path | None = None
     data: Path | None = None          # work/data (game/, update/, content/)
     data_mode: str = "clone"          # clone | external
@@ -316,7 +316,6 @@ class PackSpec:
     stamp: dict = field(default_factory=dict)   # build record keys written into the plist (Metal360Build)
     patches: list[Path] = field(default_factory=list)   # folders of game patch files, copied to Resources/patches
     mods: Path | None = None  # a package's mods/ folder: optional mods shipped in Resources/mods
-    legacy_support_names: list[str] = field(default_factory=list)   # [migrate].legacy_support_names for one-time migration
 
 
 def info_plist(a: PackSpec, has_icon: bool) -> dict:
@@ -332,8 +331,6 @@ def info_plist(a: PackSpec, has_icon: bool) -> dict:
         "Metal360DataEnv": re.sub(r"[^A-Z0-9]", "_", a.game_id.upper()) + "_DATA",
         "Metal360Build": json.dumps(a.stamp, sort_keys=True),
     }
-    if a.legacy_support_names:
-        p["Metal360LegacySupportNames"] = list(a.legacy_support_names)
     if a.microphone:
         p["NSMicrophoneUsageDescription"] = a.microphone
     if has_icon:

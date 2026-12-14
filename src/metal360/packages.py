@@ -139,7 +139,7 @@ def validate_manifest(data: dict, origin: str = "metal360-package.toml") -> Mani
     if not accepted:
         raise _err(origin, "[title].accepted_executables needs at least one SHA-256.")
     app = data.get("app") or {}
-    app_keys = {"bundle_name", "bundle_id", "bundle_id_suffix", "support_name", "microphone", "identities"}
+    app_keys = {"bundle_name", "bundle_id", "bundle_id_suffix", "microphone", "identities"}
     if not isinstance(app, dict) or set(app) - app_keys:
         raise _err(origin, "[app] has unsupported fields.")
     for key in app_keys - {"identities"}:
@@ -302,8 +302,8 @@ def validate_manifest(data: dict, origin: str = "metal360-package.toml") -> Mani
         if not debt:
             raise _err(origin, "[native].debt must list why each per-game hook exists (core-fix-first rule).")
     migrate = data.get("migrate") or {}
-    if not isinstance(migrate, dict) or set(migrate) - {"allow_preserve_update", "preserve_update_identities", "legacy_support_names"}:
-        raise _err(origin, "[migrate] may only contain allow_preserve_update, preserve_update_identities and legacy_support_names.")
+    if not isinstance(migrate, dict) or set(migrate) - {"allow_preserve_update", "preserve_update_identities"}:
+        raise _err(origin, "[migrate] may only contain allow_preserve_update and preserve_update_identities.")
     if "allow_preserve_update" in migrate and not isinstance(migrate["allow_preserve_update"], bool):
         raise _err(origin, "[migrate].allow_preserve_update must be a boolean.")
     if "preserve_update_identities" in migrate:
@@ -313,10 +313,6 @@ def validate_manifest(data: dict, origin: str = "metal360-package.toml") -> Mani
         unknown_ids = [v for v in p_ids if v not in identities]
         if unknown_ids:
             raise _err(origin, f"[migrate].preserve_update_identities names unknown [app.identities] entry: {', '.join(unknown_ids)}.")
-    if "legacy_support_names" in migrate:
-        legacy = migrate["legacy_support_names"]
-        if not isinstance(legacy, list) or not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._ -]+", v) for v in legacy):
-            raise _err(origin, "[migrate].legacy_support_names must be a list of non-empty support folder names.")
     test_cfg = data.get("test") or {}
     test_keys = {"drive", "scene_s", "settle_s", "seed", "menu_seed", "guide_after", "legacy_apps"}
     if not isinstance(test_cfg, dict) or set(test_cfg) - test_keys:
@@ -411,10 +407,9 @@ def effective_bundle_id(manifest: Manifest, app_identity: dict[str, str] | None 
     return cfg.get("bundle_id") or f"io.metal360.{cfg.get('bundle_id_suffix', manifest.id)}"
 
 
-def effective_support_name(manifest: Manifest, app_identity: dict[str, str] | None = None) -> str:
-    """Return the concrete Application Support / Logs folder name for a manifest and resolved app identity."""
-    cfg = app_identity if app_identity is not None else resolve_app_identity(manifest)
-    return cfg.get("support_name") or manifest.id
+def support_dir_name(manifest: Manifest) -> str:
+    """The Application Support / Logs folder name: the canonical title id, never a per-package slug."""
+    return manifest.title_ids[0]
 
 
 @dataclass

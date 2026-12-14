@@ -9,10 +9,14 @@ The result is ready for on-device signing with Feather (no Apple account or key 
     Frameworks/libgame_<id>.dylib         recompiled title (exports rex_ios_run_title)
     GameModules/<id>/GameModule.json      manifest scanned by the launcher
     ShaderPrebuild/<id>/                  optional prebuilt shader cache
-    SeedSupport/<support_name>/           optional first-launch support/save seed (copied into
-                                          Documents/Metal360/Support/<support_name>/ only if absent)
+    SeedSupport/<title_id>/               optional first-launch support/save seed (copied into
+                                          Documents/Metal360/Support/<title_id>/ only if absent)
     Data/<id>/                            optional read-only pre-packed assets (personal builds)
     manifest.ios.json                     packing manifest (sha256 of every embedded dylib)
+
+Standalone mode (--standalone, exactly one --game-module) turns the launcher into a single-game app with its own
+name, bundle id (io.metal360.game.<title_id_lower>) and Home Screen icon. It starts straight into the game; with
+--embed-m360 the .m360 ships inside the app (GameData/<TITLE_ID>.m360, ZIP-stored so the app can pread() it).
 
 Every embedded Mach-O is checked for arm64 + iOS platform, and every non-system dependency must
 resolve to a bundled @rpath library (no absolute build paths, no stray LC_RPATHs).
@@ -22,6 +26,10 @@ resolve to a bundled @rpath library (no absolute build paths, no stray LC_RPATHs
       --game-module out/games/nfsmw \
       --shader-prebuild-dir shaders/nfsmw --seed-support-dir saves/nfsmw \
       --output Metal360Launcher-nfsmw.ipa
+
+  pack_ios_game_ipa.py --standalone --base-ipa Metal360Launcher.ipa \
+      --engine-dylib-dir out/ios-arm64/Release --game-module out/games/nfsmw \
+      --embed-m360 nfsmw.m360 --output "Need for Speed Most Wanted.ipa"
 """
 
 from __future__ import annotations
@@ -46,6 +54,7 @@ SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 RELATIVE_RPATHS = ("@loader_path", "@executable_path")
 PLATFORM_IOS = 2
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+TITLE_ID_RE = re.compile(r"^\s*([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
 GAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 MACHO_MAGICS = {
     b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",  # thin 64/32 little-endian
@@ -170,8 +179,9 @@ class GameModule:
         return self.manifest["id"]
 
     @property
-    def support_name(self) -> str:
-        return self.manifest["supportName"]
+    def title_id(self) -> str:
+        """The canonical title id; also the support folder name (Documents/Metal360/Support/<title_id>/)."""
+        return TITLE_ID_RE.match(self.manifest["titleId"]).group(1).upper()
 
     @property
     def dylib_name(self) -> str:
@@ -194,7 +204,7 @@ def load_game_module(path: Path) -> GameModule:
         raise PackError(f"invalid GameModule.json {manifest_path}: {exc}") from exc
     if not isinstance(manifest, dict):
         raise PackError(f"GameModule.json must be an object: {manifest_path}")
-    for key in ("id", "displayName", "supportName", "dylibName"):
+    for key in ("id", "displayName", "titleId", "dylibName"):
         if not isinstance(manifest.get(key), str) or not manifest[key].strip():
             raise PackError(f"GameModule.json missing string '{key}': {manifest_path}")
     game_id = manifest["id"]
@@ -202,8 +212,8 @@ def load_game_module(path: Path) -> GameModule:
         raise PackError(f"invalid game id '{game_id}' (lowercase letters, digits, '_', '-', '.')")
     if manifest["dylibName"] != f"libgame_{game_id}.dylib":
         raise PackError(f"dylibName must be 'libgame_{game_id}.dylib' (got '{manifest['dylibName']}')")
-    if "/" in manifest["supportName"] or manifest["supportName"].startswith("."):
-        raise PackError(f"invalid supportName '{manifest['supportName']}'")
+    if not TITLE_ID_RE.match(manifest["titleId"]):
+        raise PackError(f"invalid titleId '{manifest['titleId']}' (8 hex digits, optional ' [name]' suffix)")
     dylib = manifest_path.parent / manifest["dylibName"]
     if not dylib.is_file():
         raise PackError(f"game dylib not found next to manifest: {dylib}")
@@ -249,7 +259,7 @@ def load_game_module(path: Path) -> GameModule:
 
 
 def assign_dirs(specs: list[str], modules: list[GameModule], key: str, flag: str) -> dict[str, Path]:
-    """Maps `[KEY=]DIR` specs to module keys (`id` or `supportName`). Bare DIR needs one module."""
+    """Maps `[KEY=]DIR` specs to module keys (`id` or `title_id`). Bare DIR needs one module."""
     valid = {getattr(m, key) for m in modules}
     out: dict[str, Path] = {}
     for spec in specs:
@@ -278,6 +288,20 @@ class PackResult:
     games: list[str] = field(default_factory=list)
     seeded_support: list[str] = field(default_factory=list)
     shader_seeds: list[str] = field(default_factory=list)
+    display_name: str = ""
+
+
+def titleid_of(path: Path) -> str | None:
+    m = TITLE_ID_RE.match(path.name)
+    return m.group(1).upper() if m else None
+
+
+def link_or_copy(src: Path, dst: Path) -> None:
+    """Multi-gigabyte inputs are hard-linked when the volume allows it, copied otherwise."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
 
 
 def sha256(path: Path) -> str:
@@ -339,8 +363,9 @@ def write_ipa(stage: Path, output: Path) -> None:
                 info = zipfile.ZipInfo(rel, ZIP_EPOCH)
                 mode = 0o755 if st.st_mode & 0o111 else 0o644
                 info.external_attr = (stat.S_IFREG | mode) << 16
-                info.compress_type = zipfile.ZIP_DEFLATED
-                with path.open("rb") as src, zf.open(info, "w") as dst:
+                # .m360 containers are already uncompressed archives: STORED keeps packing fast and lets iOS pread() them.
+                info.compress_type = zipfile.ZIP_STORED if path.suffix == ".m360" else zipfile.ZIP_DEFLATED
+                with path.open("rb") as src, zf.open(info, "w", force_zip64=st.st_size >= 1 << 31) as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
     tmp.replace(output)
 
@@ -349,6 +374,85 @@ def copy_tree(src: Path, dst: Path) -> None:
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns(".DS_Store"))
+
+
+
+# --------------------------------------------------------------------------------------------
+# Standalone (single-game) app helpers
+# --------------------------------------------------------------------------------------------
+
+# (point size, scale, filename suffix) for the loose PNG icon set; CFBundleIconFiles lists the base names.
+ICON_SIZES = ((60, 2), (60, 3), (76, 1), (76, 2), (83.5, 2), (40, 2), (40, 3), (29, 2), (29, 3))
+ICON_PREFIX = "GameIcon"
+
+
+def default_bundle_id(title_id: str) -> str:
+    return f"io.metal360.game.{title_id.lower()}"
+
+
+def safe_filename(name: str) -> str:
+    cleaned = re.sub(r"[^\w .()+-]+", "", name).strip(" .")
+    return cleaned or "Metal360Game"
+
+
+def extract_m360_cover(m360_path: Path, dest_dir: Path) -> Path | None:
+    """Best effort: meta/cover.{png,jpg,jpeg} of a .m360 container, or None (also when the reader is missing)."""
+    sys.path.insert(0, str(SCRIPT_DIR.parents[2] / "src"))
+    try:
+        from metal360 import m360
+        info = m360.inspect_m360(m360_path)
+    except Exception:  # noqa: BLE001 - an unreadable container only means "no auto icon"
+        return None
+    finally:
+        sys.path.pop(0)
+    for entry in info.toc.entries:
+        if entry.mount == "meta" and entry.path.lower() in ("cover.png", "cover.jpg", "cover.jpeg"):
+            out = dest_dir / ("cover" + Path(entry.path).suffix.lower())
+            with m360_path.open("rb") as src:
+                src.seek(entry.offset)
+                out.write_bytes(src.read(entry.size))
+            return out
+    return None
+
+
+def sips_dimensions(path: Path) -> tuple[int, int]:
+    out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)],
+                         capture_output=True, text=True, check=False)
+    vals = dict(re.findall(r"(pixel(?:Width|Height)):\s*(\d+)", out.stdout))
+    if out.returncode != 0 or len(vals) != 2:
+        raise PackError(f"cannot read icon image {path}: {out.stderr.strip() or out.stdout.strip()}")
+    return int(vals["pixelWidth"]), int(vals["pixelHeight"])
+
+
+def generate_icons(source: Path, app: Path) -> dict:
+    """Center-crops `source` to a square with sips and writes the loose PNG icon set into `app`.
+    Returns the CFBundleIcons dictionary for Info.plist (no CFBundleIconName: that would select Assets.car)."""
+    if not shutil.which("sips"):
+        raise PackError("generating app icons needs macOS sips; pass --icon only on a Mac")
+    if not source.is_file():
+        raise PackError(f"--icon not found: {source}")
+    width, height = sips_dimensions(source)
+    side = min(width, height)
+    with tempfile.TemporaryDirectory(prefix="metal360-icon-") as tmp:
+        square = Path(tmp) / "square.png"
+        proc = subprocess.run(["sips", "-s", "format", "png", "-c", str(side), str(side), str(source),
+                               "--out", str(square)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise PackError(f"sips failed on {source.name}: {proc.stderr.strip() or proc.stdout.strip()}")
+        for old in list(app.glob("AppIcon*.png")) + list(app.glob(f"{ICON_PREFIX}*.png")):
+            old.unlink()
+        names: list[str] = []
+        for points, scale in ICON_SIZES:
+            pixels = round(points * scale)
+            label = f"{ICON_PREFIX}{points:g}x{points:g}"
+            filename = f"{label}@{scale}x.png" if scale > 1 else f"{label}.png"
+            proc = subprocess.run(["sips", "-z", str(pixels), str(pixels), str(square), "--out", str(app / filename)],
+                                  capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise PackError(f"sips failed resizing icon to {pixels}px: {proc.stderr.strip()}")
+            if label not in names:
+                names.append(label)
+    return {"CFBundlePrimaryIcon": {"CFBundleIconFiles": names}}
 
 
 class Packer:
@@ -457,17 +561,32 @@ class Packer:
         shader_seed_dirs: list[Path] = (),
         seed_specs: list[str] = (),
         data_specs: list[str] = (),
+        standalone: bool = False,
+        bundle_id: str | None = None,
+        display_name: str | None = None,
+        icon: Path | None = None,
+        embed_m360: Path | None = None,
     ) -> PackResult:
         if not base_ipa.is_file():
             raise PackError(f"--base-ipa not found: {base_ipa}")
         modules = [load_game_module(p) for p in game_modules]
+        if standalone and len(modules) != 1:
+            raise PackError(f"--standalone needs exactly one --game-module (got {len(modules)})")
+        if not standalone and (bundle_id or display_name or icon or embed_m360):
+            raise PackError("--bundle-id, --display-name, --icon and --embed-m360 need --standalone")
+        if embed_m360 is not None:
+            if not embed_m360.is_file():
+                raise PackError(f"--embed-m360 not found: {embed_m360}")
+            if titleid_of(embed_m360) not in (None, modules[0].title_id):
+                raise PackError(f"--embed-m360 {embed_m360.name} is for title {titleid_of(embed_m360)}, "
+                                f"not {modules[0].title_id}")
         ids = [m.game_id for m in modules]
         if len(set(ids)) != len(ids):
             raise PackError(f"duplicate game module ids: {ids}")
         if modules and engine_dir is None:
             raise PackError("--engine-dylib-dir is required when packing game modules")
         shaders = assign_dirs(list(shader_specs), modules, "game_id", "--shader-prebuild-dir")
-        seeds = assign_dirs(list(seed_specs), modules, "support_name", "--seed-support-dir")
+        seeds = assign_dirs(list(seed_specs), modules, "title_id", "--seed-support-dir")
         datas = assign_dirs(list(data_specs), modules, "game_id", "--bundled-data-dir")
         resolved_seed_dirs: list[Path] = []
         for raw_seed_dir in shader_seed_dirs:
@@ -572,15 +691,14 @@ class Packer:
                 "games": [
                     {
                         "id": m.game_id,
-                        "titleId": m.manifest.get("titleId"),
+                        "titleId": m.title_id,
                         "displayName": m.manifest["displayName"],
-                        "supportName": m.support_name,
                         "dylib": m.dylib_name,
                         "companionDylibs": sorted(m.companion_dylibs.keys()),
                         "artwork": [a.name for a in m.artwork_files],
                         "sha256": sha256(frameworks / m.dylib_name),
                         "shaderPrebuild": m.game_id in shaders,
-                        "seedSupport": m.support_name in seeds,
+                        "seedSupport": m.title_id in seeds,
                         "bundledData": m.game_id in datas,
                     }
                     for m in modules
@@ -596,6 +714,28 @@ class Packer:
                                                   encoding="utf-8")
 
             info["Metal360EmbeddedGames"] = ids
+            if standalone:
+                module = modules[0]
+                name = display_name or module.manifest["displayName"]
+                info.update({"CFBundleDisplayName": name, "CFBundleName": name,
+                             "CFBundleIdentifier": bundle_id or default_bundle_id(module.title_id),
+                             "Metal360StandaloneTitleID": module.title_id})
+                if embed_m360 is not None:
+                    self.log(f"==> Embedding {embed_m360.name} -> GameData/{module.title_id}.m360 (stored, uncompressed)")
+                    game_data = app / "GameData"
+                    game_data.mkdir(exist_ok=True)
+                    link_or_copy(embed_m360, game_data / f"{module.title_id}.m360")
+                icon_src = icon
+                if icon_src is None and embed_m360 is not None:
+                    icon_src = extract_m360_cover(embed_m360, Path(tmp))
+                    if icon_src is not None:
+                        self.log("==> Using meta/cover from the .m360 as the app icon")
+                if icon_src is not None:
+                    self.log(f"==> Generating app icons from {icon_src.name}")
+                    icons = generate_icons(icon_src, app)
+                    info["CFBundleIcons"] = icons
+                    info["CFBundleIcons~ipad"] = icons
+                result.display_name = name
             with info_path.open("wb") as fh:
                 plistlib.dump(info, fh, fmt=plistlib.FMT_XML, sort_keys=True)
             self.tools.plutil_lint(info_path)
@@ -621,9 +761,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--shader-prebuild-dir", action="append", default=[], metavar="[ID=]DIR")
     ap.add_argument("--shader-seed-dir", type=Path, action="append", default=[], metavar="DIR",
                     help="directory containing *.xsh / *.metal.xpso shader seeds copied into shader_seed/; repeatable")
-    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[SUPPORT_NAME=]DIR")
+    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[TITLE_ID=]DIR")
     ap.add_argument("--bundled-data-dir", action="append", default=[], metavar="[ID=]DIR",
                     help="read-only retail data packed into Data/<id>/ (personal sideload builds only)")
+    ap.add_argument("--standalone", action="store_true",
+                    help="single-game app: exactly one --game-module; own name, bundle id and icon; starts straight "
+                         "into the game")
+    ap.add_argument("--bundle-id", help="standalone bundle id (default io.metal360.game.<title_id_lower>)")
+    ap.add_argument("--display-name", help="standalone Home Screen name (default: the game's displayName)")
+    ap.add_argument("--icon", type=Path, help="standalone icon image (PNG/JPEG, center-cropped square)")
+    ap.add_argument("--embed-m360", type=Path,
+                    help="standalone: ship this .m360 inside the app as GameData/<TITLE_ID>.m360 (stored, uncompressed); "
+                         "its meta/cover becomes the icon unless --icon is given")
     ap.add_argument("--output", type=Path, help="output .ipa (default: next to base ipa, suffixed with game ids)")
     return ap.parse_args(argv)
 
@@ -635,11 +784,16 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="metal360-base-") as tmp:
             if base is None:
                 base = build_base_ipa(Path(tmp) / "Metal360Launcher.ipa")
-            ids = [load_game_module(p).game_id for p in args.game_module]
-            output = args.output or (
-                (args.base_ipa.parent if args.base_ipa else Path(tempfile.gettempdir()) / "metal360" / "launcher")
-                / f"Metal360Launcher{''.join('-' + i for i in ids)}.ipa"
-            )
+            loaded = [load_game_module(p) for p in args.game_module]
+            ids = [m.game_id for m in loaded]
+            if args.standalone and len(loaded) != 1:
+                raise PackError(f"--standalone needs exactly one --game-module (got {len(loaded)})")
+            out_dir = args.base_ipa.parent if args.base_ipa else Path(tempfile.gettempdir()) / "metal360" / "launcher"
+            if args.standalone:
+                default_name = safe_filename(args.display_name or loaded[0].manifest["displayName"]) + ".ipa"
+            else:
+                default_name = f"Metal360Launcher{''.join('-' + i for i in ids)}.ipa"
+            output = args.output or out_dir / default_name
             result = Packer().pack(
                 base_ipa=base,
                 output=output,
@@ -649,6 +803,11 @@ def main(argv: list[str] | None = None) -> int:
                 shader_seed_dirs=args.shader_seed_dir,
                 seed_specs=args.seed_support_dir,
                 data_specs=args.bundled_data_dir,
+                standalone=args.standalone,
+                bundle_id=args.bundle_id,
+                display_name=args.display_name,
+                icon=args.icon,
+                embed_m360=args.embed_m360,
             )
     except PackError as exc:
         print(f"error: {exc}", file=sys.stderr)

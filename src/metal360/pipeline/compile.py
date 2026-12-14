@@ -112,13 +112,16 @@ def barrier_step(codegen_dir: Path, analysis_dir: Path | None, unoptimised: bool
 
 def write_project(project: Path, game_id: str, executable: str, codegen_dir: Path, sdk_dir: Path,
                   analysis_dir: Path | None, unoptimised: bool, native_dir: Path | None,
-                  templates: Path = TEMPLATES, manifest_text: str | None = None, game_api: int = 2) -> None:
+                  templates: Path = TEMPLATES, manifest_text: str | None = None, game_api: int = 2,
+                  ios: bool = False) -> None:
+    """Renders the CMake project. `ios`: libgame_<id>.dylib (REX_TITLE_DYLIB entry) instead of the Mac executable."""
     (project / "src").mkdir(parents=True, exist_ok=True)
     native = ""
+    target = f"game_{game_id}" if ios else game_id
     if native_dir is not None and (native_dir / "CMakeLists.txt").is_file():
-        native = (f'set(METAL360_GAME_TARGET {game_id})\n'
-                  f'target_compile_definitions({game_id} PRIVATE METAL360_SDK_GAME_API={game_api})\n'
-                  f'target_include_directories({game_id} PRIVATE "{CORE_INCLUDE}")\n'
+        native = (f'set(METAL360_GAME_TARGET {target})\n'
+                  f'target_compile_definitions({target} PRIVATE METAL360_SDK_GAME_API={game_api})\n'
+                  f'target_include_directories({target} PRIVATE "{CORE_INCLUDE}")\n'
                   f'add_subdirectory("{native_dir.resolve()}" native)\n')
     values = {
         "GAME_ID": game_id, "SDK_DIR": str(sdk_dir), "CODEGEN_DIR": str(codegen_dir),
@@ -129,13 +132,55 @@ def write_project(project: Path, game_id: str, executable: str, codegen_dir: Pat
         "PACKAGE_DECL": "\nnamespace metal360 {\nvoid RegisterPackage(rex::GameApi& api);\n}  // namespace metal360\n" if native else "",
         "REGISTER_CALL": "  metal360::RegisterPackage(api);\n" if native else "",
     }
-    for src, dst in (("CMakeLists.txt.in", "CMakeLists.txt"), ("guest_memory.h.in", f"{game_id}_guest_memory.h"),
-                     ("main.cpp.in", "src/main.cpp")):
+    for src, dst in (("CMakeLists.ios.txt.in" if ios else "CMakeLists.txt.in", "CMakeLists.txt"),
+                     ("guest_memory.h.in", f"{game_id}_guest_memory.h"), ("main.cpp.in", "src/main.cpp")):
         text = render((templates / src).read_text(encoding="utf-8"), values)
+        if ios and dst == "src/main.cpp":
+            text = _ios_entry(text, game_id)
         (project / dst).write_text(text, encoding="utf-8")
     # The init header is found relative to the generated tree.
     main = project / "src/main.cpp"
     main.write_text(main.read_text().replace(f'"{game_id}_init.h"', f'"{codegen_dir}/{game_id}_init.h"'))
+
+
+IOS_DEPLOYMENT_TARGET = "17.0"
+
+
+def _ios_entry(main_cpp: str, game_id: str) -> str:
+    """The launcher dlopens the game and calls rex_ios_run_title: REX_TITLE_DYLIB replaces REX_GAME_APP's main()."""
+    app = f'REX_GAME_APP("{game_id}", kPPCImageConfig)'
+    if app not in main_cpp:
+        raise Metal360Error(f"Generated main.cpp for {game_id} has no REX_GAME_APP entry to convert for iOS.", Exit.INTERNAL)
+    entry = (f'namespace {{\nclass ReXGameApp final : public ::rex::GameApp {{\n public:\n'
+             f'  ReXGameApp() : ::rex::GameApp("{game_id}", kPPCImageConfig) {{}}\n}};\n}}  // namespace\n\n'
+             f'#include <rex/app/title_app.h>\nREX_TITLE_DYLIB(ReXGameApp)')
+    return main_cpp.replace(app, entry)
+
+
+def ios_configure_args(project: Path, build_dir: Path, sdk_root: str) -> list[str]:
+    """cmake arguments for an arm64-iphoneos build of the engine runtime plus the game dylib."""
+    return ["cmake", "-S", str(project), "-B", str(build_dir), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk_root}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={IOS_DEPLOYMENT_TARGET}", "-DREX_PLATFORM_IOS=1",
+            "-DREXGLUE_BUILD_HOST_TOOLS=OFF", "-DREXGLUE_GPU_VULKAN=OFF", "-DREX_METAL_NO_CONVERTER=1",
+            "-DREXGLUE_USE_VULKAN=OFF", "-DREXGLUE_USE_METAL=ON"]
+
+
+def build_ios(project: Path, build_dir: Path, game_id: str, sdk_root: str, jobs: int | None, log_path: Path) -> Path:
+    """Configures and builds libgame_<id>.dylib (and the engine dylibs beside it); exit 7 on failure."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = ios_configure_args(project, build_dir, sdk_root)
+    bld = ["cmake", "--build", str(build_dir), "--target", f"game_{game_id}"] + (["-j", str(jobs)] if jobs else [])
+    with open(log_path, "ab") as log:
+        for cmd in (cfg, bld):
+            r = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+            if r.returncode != 0:
+                raise Metal360Error(f"Compiling {game_id} for iOS failed ({cmd[0]} {cmd[1]} exit {r.returncode}); "
+                                    f"see {log_path}.", Exit.BUILD)
+    dylib = build_dir / "game-out" / f"libgame_{game_id}.dylib"
+    if not dylib.is_file():
+        raise Metal360Error(f"Compiling {game_id} for iOS produced no {dylib.name} at {dylib}; see {log_path}.", Exit.BUILD)
+    return dylib
 
 
 def build(project: Path, build_dir: Path, game_id: str, jobs: int | None, log_path: Path) -> Path:

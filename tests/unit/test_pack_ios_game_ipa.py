@@ -142,10 +142,10 @@ class PackerFixture(unittest.TestCase):
         macho(eng / "libgame_stale.dylib", id="@rpath/libgame_stale.dylib")
         return eng
 
-    def make_module(self, game_id="nfsmw", support="nfsmw", **overrides) -> Path:
+    def make_module(self, game_id="nfsmw", titleId="454107D9", **overrides) -> Path:
         mod = self.root / "modules" / game_id
         mod.mkdir(parents=True, exist_ok=True)
-        manifest = {"id": game_id, "displayName": "Street Racer", "supportName": support,
+        manifest = {"id": game_id, "displayName": "Street Racer", "titleId": titleId,
                     "dylibName": f"libgame_{game_id}.dylib", "version": "1.0.0",
                     "requiredAssetMarker": "GLOBAL/GLOBALA.BUN"}
         manifest.update(overrides)
@@ -189,7 +189,7 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertEqual(result.games, ["nfsmw"])
         self.assertEqual(result.embedded, ["libSDL3.0.dylib", "libgame_nfsmw.dylib",
                                            "librexbase.dylib", "librexkernel.dylib"])
-        self.assertEqual(result.seeded_support, ["nfsmw"])
+        self.assertEqual(result.seeded_support, ["454107D9"])
 
         with zipfile.ZipFile(result.output) as zf:
             names = zf.namelist()
@@ -219,7 +219,7 @@ class PackIOSGameIPATests(PackerFixture):
 
         manifest = json.loads((app / "GameModules/nfsmw/GameModule.json").read_text())
         self.assertEqual(manifest["dylibName"], "libgame_nfsmw.dylib")
-        self.assertEqual((app / "SeedSupport/nfsmw/content/0000/career.sav").read_text(), "career-41")
+        self.assertEqual((app / "SeedSupport/454107D9/content/0000/career.sav").read_text(), "career-41")
         self.assertEqual((app / "ShaderPrebuild/nfsmw/metal/pipelines.bin").read_text(), "shader")
         self.assertFalse((app / "Data").exists())
 
@@ -243,16 +243,16 @@ class PackIOSGameIPATests(PackerFixture):
 
     def test_bundled_data_and_named_specs(self):
         self.make_module("nfsmw")
-        self.make_module("arena", support="arena_profile")
+        self.make_module("arena", titleId="41000001")
         result = self.packer.pack(
             base_ipa=self.make_base_ipa(), output=self.root / "multi.ipa", engine_dir=self.make_engine(),
             game_modules=[self.root / "modules/nfsmw", self.root / "modules/arena/GameModule.json"],
-            seed_specs=[f"arena_profile={self.make_dir('seedA', {'p.sav': 'a'})}"],
+            seed_specs=[f"41000001={self.make_dir('seedA', {'p.sav': 'a'})}"],
             data_specs=[f"nfsmw={self.make_dir('data', {'GLOBAL/GLOBALA.BUN': 'bun'})}"],
         )
         app = self.unzip(result.output)
         self.assertEqual((app / "Data/nfsmw/GLOBAL/GLOBALA.BUN").read_text(), "bun")
-        self.assertEqual((app / "SeedSupport/arena_profile/p.sav").read_text(), "a")
+        self.assertEqual((app / "SeedSupport/41000001/p.sav").read_text(), "a")
         self.assertEqual(sorted(p.name for p in (app / "GameModules").iterdir()), ["arena", "nfsmw"])
 
         with self.assertRaisesRegex(pack.PackError, "NAME=DIR"):
@@ -299,7 +299,7 @@ class PackIOSGameIPATests(PackerFixture):
         cases = (
             ({"dylibName": "game.dylib"}, "libgame_nfsmw.dylib"),
             ({"displayName": ""}, "displayName"),
-            ({"supportName": "../escape"}, "supportName"),
+            ({"titleId": "../escape"}, "invalid titleId"),
         )
         for overrides, pattern in cases:
             with self.subTest(overrides=overrides), self.assertRaisesRegex(pack.PackError, pattern):
@@ -321,8 +321,7 @@ class PackIOSGameIPATests(PackerFixture):
     def test_copies_module_artwork_companion_dylibs_and_shader_seed(self):
         mod = self.make_module(
             game_id="bo2",
-            support="bo2-360-nx",
-            titleId="415608C3",
+            titleId="415608C3 [Black Ops II]",
             launchModules={
                 "default.xex": "libgame_bo2.dylib",
                 "default_mp.xex": "libgame_bo2mp.dylib",
@@ -367,7 +366,7 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertFalse((app / "shader_seed/README.txt").exists())
 
     def test_embeds_extra_companion_dylibs_in_game_dir(self):
-        mod = self.make_module(game_id="halo3", support="halo3", titleId="4D5307E6")
+        mod = self.make_module(game_id="halo3", titleId="4D5307E6")
         companion_names = [
             "libhalo3_bink.dylib",
             "libhalo3_havok.dylib",
@@ -418,6 +417,128 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertEqual(code, 1)
 
 
+def make_png(path: Path, width: int, height: int) -> Path:
+    """A solid-color RGB PNG of the given size (no image libraries needed)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    raw = b"".join(b"\x00" + b"\x20\x80\xd0" * width for _ in range(height))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return path
+
+
+class StandalonePackTests(PackerFixture):
+    def pack_standalone(self, **kw):
+        eng = self.make_engine()
+        return self.packer.pack(base_ipa=self.make_base_ipa(), output=self.root / "solo.ipa", engine_dir=eng,
+                                game_modules=[self.make_module()], standalone=True, **kw)
+
+    def info(self, result) -> dict:
+        with (self.unzip(result.output) / "Info.plist").open("rb") as fh:
+            return plistlib.load(fh)
+
+    def test_standalone_rewrites_info_plist_with_defaults(self):
+        result = self.pack_standalone()
+        info = self.info(result)
+        self.assertEqual(info["CFBundleIdentifier"], "io.metal360.game.454107d9")
+        self.assertEqual(info["CFBundleDisplayName"], "Street Racer")
+        self.assertEqual(info["CFBundleName"], "Street Racer")
+        self.assertEqual(info["Metal360StandaloneTitleID"], "454107D9")
+        self.assertEqual(info["CFBundleExecutable"], "Metal360Launcher")
+        self.assertEqual(result.display_name, "Street Racer")
+        # Engine + the one game only.
+        self.assertEqual(result.embedded, ["libSDL3.0.dylib", "libgame_nfsmw.dylib", "librexbase.dylib", "librexkernel.dylib"])
+
+    def test_standalone_custom_bundle_id_and_name(self):
+        result = self.pack_standalone(bundle_id="com.example.racer", display_name="My Racer")
+        info = self.info(result)
+        self.assertEqual(info["CFBundleIdentifier"], "com.example.racer")
+        self.assertEqual(info["CFBundleDisplayName"], "My Racer")
+        self.assertEqual(info["Metal360StandaloneTitleID"], "454107D9")
+
+    def test_multi_game_pack_has_no_standalone_keys(self):
+        result = self.packer.pack(base_ipa=self.make_base_ipa(), output=self.root / "multi.ipa",
+                                  engine_dir=self.make_engine(), game_modules=[self.make_module()])
+        info = self.info(result)
+        self.assertNotIn("Metal360StandaloneTitleID", info)
+        self.assertEqual(info["CFBundleIdentifier"], "io.metal360.launcher")
+
+    def test_standalone_needs_exactly_one_game_module(self):
+        eng = self.make_engine()
+        base = self.make_base_ipa()
+        for modules in ([], [self.make_module("nfsmw"), self.make_module("bo2", "415608C3")]):
+            with self.assertRaisesRegex(pack.PackError, "exactly one --game-module"):
+                self.packer.pack(base_ipa=base, output=self.root / "x.ipa", engine_dir=eng,
+                                 game_modules=modules, standalone=True)
+        with self.assertRaisesRegex(pack.PackError, "need --standalone"):
+            self.packer.pack(base_ipa=base, output=self.root / "x.ipa", engine_dir=eng,
+                             game_modules=[self.make_module()], bundle_id="a.b")
+        code = pack.main(["--standalone", "--base-ipa", str(base), "--engine-dylib-dir", str(eng),
+                          "--output", str(self.root / "y.ipa")])
+        self.assertEqual(code, 1)
+
+    def test_embed_m360_is_stored_uncompressed(self):
+        m360 = self.root / "454107D9.m360"
+        payload = b"M360" + bytes(range(256)) * 4096   # compressible, so DEFLATE would shrink it
+        m360.write_bytes(payload)
+        result = self.pack_standalone(embed_m360=m360)
+        with zipfile.ZipFile(result.output) as zf:
+            entry = zf.getinfo("Payload/Metal360Launcher.app/GameData/454107D9.m360")
+            self.assertEqual(entry.compress_type, zipfile.ZIP_STORED)
+            self.assertEqual(entry.file_size, len(payload))
+            self.assertEqual(zf.read(entry), payload)
+            self.assertEqual(zf.getinfo("Payload/Metal360Launcher.app/Info.plist").compress_type, zipfile.ZIP_DEFLATED)
+
+    def test_embed_m360_for_another_title_is_refused(self):
+        other = self.root / "415608C3.m360"
+        other.write_bytes(b"x")
+        with self.assertRaisesRegex(pack.PackError, "is for title 415608C3"):
+            self.pack_standalone(embed_m360=other)
+
+    @unittest.skipUnless(shutil.which("sips"), "requires macOS sips")
+    def test_icon_is_center_cropped_and_wired_into_info_plist(self):
+        icon = make_png(self.root / "wide.png", 300, 200)
+        result = self.pack_standalone(icon=icon)
+        app = self.unzip(result.output)
+        info = self.info(result)
+        for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+            files = info[key]["CFBundlePrimaryIcon"]["CFBundleIconFiles"]
+            self.assertIn("GameIcon60x60", files)
+            self.assertNotIn("CFBundleIconName", info[key]["CFBundlePrimaryIcon"])
+        for name, pixels in (("GameIcon60x60@2x.png", 120), ("GameIcon60x60@3x.png", 180), ("GameIcon76x76.png", 76),
+                             ("GameIcon76x76@2x.png", 152), ("GameIcon83.5x83.5@2x.png", 167)):
+            out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(app / name)],
+                                 capture_output=True, text=True).stdout
+            self.assertIn(f"pixelWidth: {pixels}", out, name)
+            self.assertIn(f"pixelHeight: {pixels}", out, name)
+        subprocess.run(["plutil", "-lint", str(app / "Info.plist")], check=True, capture_output=True)
+
+    @unittest.skipUnless(shutil.which("sips"), "requires macOS sips")
+    def test_embed_m360_cover_becomes_the_icon_when_no_icon_is_given(self):
+        from metal360 import m360
+        game = self.make_dir("gamedir", {"default.xex": "XEX2"})
+        cover = make_png(self.root / "cover.png", 64, 64)
+        archive = self.root / "454107D9.m360"
+        m360.pack_m360(archive, game_dir=game, cover=cover, title_id="454107D9", game_id="nfsmw",
+                       display_name="Street Racer")
+        info = self.info(self.pack_standalone(embed_m360=archive))
+        self.assertIn("GameIcon60x60", info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
+
+    def test_unreadable_embedded_m360_still_packs_without_an_icon(self):
+        junk = self.root / "x" / "454107D9.m360"
+        junk.parent.mkdir()
+        junk.write_bytes(b"not an m360")
+        self.assertNotIn("CFBundleIcons", self.info(self.pack_standalone(embed_m360=junk)))
+
+    def test_default_names(self):
+        self.assertEqual(pack.safe_filename("Need/for: Speed?"), "Needfor Speed")
+        self.assertEqual(pack.safe_filename("???"), "Metal360Game")
+        self.assertEqual(pack.default_bundle_id("454107D9"), "io.metal360.game.454107d9")
+
 def _iphoneos_sdk_available() -> bool:
     if sys.platform != "darwin" or not shutil.which("xcrun"):
         return False
@@ -457,7 +578,7 @@ class RealToolchainPackTests(PackerFixture):
         self.clang("-dynamiclib", str(src / "game.c"), "-o", str(mod / "libgame_nfsmw.dylib"),
                    "-install_name", str(mod / "libgame_nfsmw.dylib"), f"-L{build}", "-lrexbase")
         (mod / "GameModule.json").write_text(json.dumps({
-            "id": "nfsmw", "displayName": "Street Racer", "supportName": "nfsmw",
+            "id": "nfsmw", "displayName": "Street Racer", "titleId": "454107D9",
             "dylibName": "libgame_nfsmw.dylib"}))
 
         app = self.root / "base" / "Payload" / "Metal360Launcher.app"

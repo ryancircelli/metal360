@@ -70,7 +70,8 @@ public enum GameSource: Equatable, Hashable, Codable, Sendable {
 public struct SaveStateEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
     public let id: String
     public let gameID: String
-    public let supportName: String
+    /// Canonical title id (or the game id for a title without one): the `Support/<titleKey>/` folder.
+    public let titleKey: String
     public let name: String
     public let fileURL: URL
     public let sizeBytes: Int64
@@ -80,7 +81,7 @@ public struct SaveStateEntry: Identifiable, Equatable, Hashable, Codable, Sendab
     public init(
         id: String? = nil,
         gameID: String,
-        supportName: String,
+        titleKey: String,
         name: String,
         fileURL: URL,
         sizeBytes: Int64,
@@ -89,7 +90,7 @@ public struct SaveStateEntry: Identifiable, Equatable, Hashable, Codable, Sendab
     ) {
         self.id = id ?? fileURL.path
         self.gameID = gameID
-        self.supportName = supportName
+        self.titleKey = titleKey
         self.name = name
         self.fileURL = fileURL
         self.sizeBytes = sizeBytes
@@ -104,10 +105,13 @@ public struct SaveStateEntry: Identifiable, Equatable, Hashable, Codable, Sendab
 
 /// A discovered Metal360 title ready for display and launch.
 public struct GameEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
+    /// The one key for this title's support folder, caches, saves and per-game settings: the canonical title id
+    /// (`415608C3`), or the game id for a title that carries none.
+    public var titleKey: String { titleId ?? gameID }
+
     public let id: String
     public let gameID: String
     public let titleId: String?
-    public let supportName: String
     public let displayName: String
     public let bundleIdentifier: String
     public let version: String
@@ -121,7 +125,6 @@ public struct GameEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
         id: String? = nil,
         gameID: String,
         titleId: String? = nil,
-        supportName: String,
         displayName: String,
         bundleIdentifier: String,
         version: String,
@@ -133,8 +136,7 @@ public struct GameEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
     ) {
         self.id = id ?? "\(bundleIdentifier)::\(gameID)"
         self.gameID = gameID
-        self.titleId = titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        self.supportName = supportName
+        self.titleId = titleId.flatMap { TitleID.parse($0) }
         self.displayName = displayName
         self.bundleIdentifier = bundleIdentifier
         self.version = version
@@ -423,10 +425,10 @@ public struct VirtualGamepadSnapshot: Equatable, Sendable {
 /// Manifest schema for embedded signed iOS game modules (`GameModule.json`).
 public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
     public let id: String
-    /// Xbox 360 8-hex-digit Title ID (e.g. `"415608C3"` for BO2, `"454107D9"` for NFSMW) for automatic `.m360` routing.
-    public let titleId: String?
+    /// Canonical Xbox 360 title id (e.g. `"415608C3"` for BO2, `"454107D9"` for NFSMW): routes `.m360` archives and
+    /// names the game's `Support/<titleId>/` folder. A trailing ` [name]` in the JSON is ignored.
+    public let titleId: String
     public let displayName: String
-    public let supportName: String
     public let dylibName: String
     public let version: String
     public let requiredAssetMarker: String?
@@ -444,9 +446,8 @@ public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
 
     public init(
         id: String,
-        titleId: String? = nil,
+        titleId: String,
         displayName: String,
-        supportName: String,
         dylibName: String,
         version: String = "0.1.0",
         requiredAssetMarker: String? = nil,
@@ -457,9 +458,8 @@ public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
         launchModules: [String: String]? = nil
     ) {
         self.id = id
-        self.titleId = titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.titleId = TitleID.parse(titleId) ?? titleId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.displayName = displayName
-        self.supportName = supportName
         self.dylibName = dylibName
         self.version = version
         self.requiredAssetMarker = requiredAssetMarker
@@ -471,7 +471,7 @@ public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, titleId, displayName, supportName, dylibName, version
+        case id, titleId, displayName, dylibName, version
         case requiredAssetMarker, entrySymbol, gpuDriver, extraArguments
         case runOnMainThread, launchModules
     }
@@ -479,10 +479,12 @@ public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
-        let rawTitleId = try container.decodeIfPresent(String.self, forKey: .titleId)
-        self.titleId = rawTitleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let rawTitleId = try container.decode(String.self, forKey: .titleId)
+        guard let titleId = TitleID.parse(rawTitleId) else {
+            throw DecodingError.dataCorruptedError(forKey: .titleId, in: container, debugDescription: "not a title id: \(rawTitleId)")
+        }
+        self.titleId = titleId
         self.displayName = try container.decode(String.self, forKey: .displayName)
-        self.supportName = try container.decode(String.self, forKey: .supportName)
         self.dylibName = try container.decode(String.self, forKey: .dylibName)
         let rawVersion = try container.decodeIfPresent(String.self, forKey: .version)?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.version = (rawVersion?.isEmpty == false) ? rawVersion! : "0.1.0"
@@ -641,9 +643,9 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         override(for: game).hapticsEnabled ?? hapticsEnabled
     }
 
-    /// Returns the stored per-game override for `game` (falling back from `game.id` to `game.gameID`).
+    /// Returns the stored per-game override for `game`, keyed by its title id (`gameOverrides["415608C3"]`).
     public func override(for game: GameEntry) -> PerGameSettingsOverride {
-        gameOverrides[game.id] ?? gameOverrides[game.gameID] ?? PerGameSettingsOverride()
+        gameOverrides[game.titleKey] ?? PerGameSettingsOverride()
     }
 
     /// Computes effective `VideoDefaults` for `game` by layering per-game overrides over global defaults.

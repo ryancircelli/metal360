@@ -41,28 +41,30 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 - **Ahead-of-Time Static Recompilation (Zero JIT):** Compiles Xbox 360 PowerPC binaries to native arm64 machine code with native **Metal** rendering — compatible with macOS Apple Silicon and standard iOS code signing without JIT workarounds.
 - **Single-File `.m360` Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with millisecond crash-safe tail-append merges (`merge-m360`).
 - **Native 2008 NXE-Inspired Console Launcher (`apps/launcher/`):** Multiplatform SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** with controller, keyboard/mouse, and touch navigation, cover art cards, unified multi-XEX cards, per-game settings, savepoint browsing, macOS split-screen (2–4 copies), and an iOS wing-mounted multi-touch gamepad.
-- **Pure-TOML Game Packages:** 10 of 11 supported game packages require **zero per-game C++ code** — fixes live in the shared core engine and pipeline, not per-title hacks.
+- **Zero per-game C++ (11/11):** none of the 11 supported games carries per-game C++ code. Fixes live in the shared core engine and pipeline, and cheats are standard Xenia-format `.patch.toml` files.
+- **One identifier, the title id:** a game is its 8-hex title id (`415608C3`) everywhere: package folders, `Support/<title_id>/` saves and caches, `Assets/<title_id>.m360`, per-game settings and save exports. A readable suffix is ignored, so `415608C3 [Call of Duty Black Ops II]` works wherever `415608C3` does.
+- **No manifest needed:** point `metal360` at a game folder or disc image and it reads the title id from `default.xex`, finds companion executables and DLL modules by their XEX2 header, and picks up optional overrides from `overrides/<title_id>*.toml` or `packages/<title_id>*/overrides.toml`. A package manifest is only for extras such as Guide pages and runtime settings.
 - **Clean-Room `0BSD`:** All original Metal360 code and in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
 
 ---
 
 ## Supported Game Catalog (11 Packages)
 
-Any Xbox 360 title can also be attempted without a package using `--generic`. See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
+Any Xbox 360 title can be attempted with no package at all: modules and optional overrides are discovered from the game itself (`--generic` skips a matching package on purpose). See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
 
-| Title | Package ID | Title ID | Package Type | Features | Platforms |
+| Title | Title ID | Package folder | Package Type | Features | Platforms |
 |---|---|---|---|---|---|
-| **Call of Duty: Black Ops II** | `bo2` (`packages/bo2-plain`) | `415608C3` | TOML + minimal 0BSD hooks | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats & GSC mods, DLC | macOS, iOS |
-| **Call of Duty: Black Ops** | `bo1` | `41560855` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), DLC | macOS, iOS |
-| **Need for Speed: Most Wanted (2005)** | `nfsmw` | `454107D9` | Pure TOML (zero C++) | Auto-exposure Guide toggle, zero per-game C++ | macOS, iOS |
-| **Need for Speed: Most Wanted (2012)** | `nfsmw2012` | `45410961` | Pure TOML (zero C++) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
-| **Need for Speed: Hot Pursuit (2010)** | `nfshp` | `45410903` | Pure TOML (zero C++) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
-| **Halo 3** | `halo3` | `4D5307E6` | Pure TOML (zero C++) | 4 companion audio DLLs (`WaveShell-Xbox.dll`, `WavesLibDLL.dll`, `waves/L360.dll`, `waves/Q10.dll`) | macOS, iOS |
-| **Forza Horizon** | `fh1` | `4D5309C9` | Pure TOML (zero C++) | 2 companion facade XEXs (`SpeechFacade`, `XMediaFacade`), Guide settings, DLC | macOS, iOS |
-| **Gears of War** | `gears` | `4D5307D5` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
-| **Fallout 3** | `fallout3` | `425307D5` | Pure TOML (zero C++) | Multi-disc GOTY add-on installer disc support, zero C++ | macOS, iOS |
-| **Mass Effect 2** | `me2` | `454108CE` | Pure TOML (zero C++) | Multi-disc (2 discs sharing one code image), zero C++ | macOS, iOS |
-| **Assassin's Creed** | `ac1` | `555307D4` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
+| **Call of Duty: Black Ops II** | `415608C3` | `packages/415608C3` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats (`415608C3 - Black Ops II Zombies Cheats.patch.toml`), DLC | macOS, iOS |
+| **Call of Duty: Black Ops** | `41560855` | `packages/41560855` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), DLC | macOS, iOS |
+| **Need for Speed: Most Wanted (2005)** | `454107D9` | `packages/454107D9` | Pure TOML (zero C++) | Auto-exposure Guide toggle, zero per-game C++ | macOS, iOS |
+| **Need for Speed: Most Wanted (2012)** | `45410961` | `packages/45410961` | Pure TOML (zero C++) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
+| **Need for Speed: Hot Pursuit (2010)** | `45410903` | `packages/45410903` | Pure TOML (zero C++) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
+| **Halo 3** | `4D5307E6` | `packages/4D5307E6` | Pure TOML (zero C++) | 4 companion audio DLLs (`WaveShell-Xbox.dll`, `WavesLibDLL.dll`, `waves/L360.dll`, `waves/Q10.dll`) | macOS, iOS |
+| **Forza Horizon** | `4D5309C9` | `packages/4D5309C9` | Pure TOML (zero C++) | 2 companion facade XEXs (`SpeechFacade`, `XMediaFacade`), Guide settings, DLC | macOS, iOS |
+| **Gears of War** | `4D5307D5` | `packages/4D5307D5` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
+| **Fallout 3** | `425307D5` | `packages/425307D5` | Pure TOML (zero C++) | Multi-disc GOTY add-on installer disc support, zero C++ | macOS, iOS |
+| **Mass Effect 2** | `454108CE` | `packages/454108CE` | Pure TOML (zero C++) | Multi-disc (2 discs sharing one code image), zero C++ | macOS, iOS |
+| **Assassin's Creed** | `555307D4` | `packages/555307D4` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
 
 ---
 
@@ -151,6 +153,17 @@ python3 apps/launcher/scripts/pack_ios_game_ipa.py \
   ...
 ```
 
+To give one game its own Home Screen icon, name and bundle id (a standalone app that starts straight into the game):
+
+```sh
+# Recompile for iOS and pack in one step ...
+metal360 build "Need for Speed Most Wanted.iso" --target ios --embed-m360 nfsmw.m360 --base-ipa ./out/Metal360Launcher.ipa
+
+# ... or pack dylibs you already built
+metal360 pack-ipa --standalone --base-ipa ./out/Metal360Launcher.ipa --engine-dylib-dir ./out/ios-arm64/Release \
+  --game-module ./out/games/nfsmw --embed-m360 nfsmw.m360 --output "Need for Speed Most Wanted.ipa"
+```
+
 Sign and install the resulting `.ipa` on your iOS 17+ device with Xcode, AltStore, or Feather, then import your `.m360` files via the Files app or AirDrop. See [docs/IOS-PIPELINE.md](docs/IOS-PIPELINE.md) for full cross-compilation, entitlements, multi-game switching, and self-hosted AltStore/Feather feed instructions.
 
 ---
@@ -169,4 +182,4 @@ All documentation lives under [docs/](docs/README.md):
 
 ## License & Attribution
 
-All original Metal360 code and in-repo game packages (including `packages/bo2-plain`) are licensed under the [Zero-Clause BSD license (0BSD)](LICENSE). External dependencies (such as the pinned `rexglue-sdk` engine under `BSD-3-Clause`) are fetched at exact commits from their own repositories under their own licenses; see [NOTICE](NOTICE) and [deps/pins.toml](deps/pins.toml).
+All original Metal360 code and in-repo game packages (including `packages/415608C3`) are licensed under the [Zero-Clause BSD license (0BSD)](LICENSE). External dependencies (such as the pinned `rexglue-sdk` engine under `BSD-3-Clause`) are fetched at exact commits from their own repositories under their own licenses; see [NOTICE](NOTICE) and [deps/pins.toml](deps/pins.toml).

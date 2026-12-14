@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// First-launch, non-destructive installer for `<App>.app/SeedSupport/<support_name>/`
+/// First-launch, non-destructive installer for `<App>.app/SeedSupport/<title_id>/`
 /// (and `ShaderPrebuild/<id>/`) into `Documents/Metal360/Support/`.
 ///
 /// A seed is copied only when the destination folder is absent or has no visible content,
@@ -136,13 +136,13 @@ public enum Metal360IOSBootstrap {
                   let manifest = try? decoder.decode(IOSGameModuleManifest.self, from: data)
             else { continue }
 
-            try? fm.createDirectory(at: layout.assetsURL(for: manifest.id), withIntermediateDirectories: true)
+            try? fm.createDirectory(at: layout.assetsURL(for: manifest.titleId), withIntermediateDirectories: true)
             try? fm.createDirectory(at: layout.savepointsURL(for: manifest.id), withIntermediateDirectories: true)
 
             // Prebuilt shader cache -> <support>/cache (the engine's default cache_root).
             let shaderSource = layout.shaderPrebuildURL(for: manifest.id)
             if fm.fileExists(atPath: shaderSource.path) {
-                let cacheDest = layout.supportURL(for: manifest.supportName).appendingPathComponent("cache", isDirectory: true)
+                let cacheDest = layout.supportURL(for: manifest.titleId).appendingPathComponent("cache", isDirectory: true)
                 if (try? installer.installIfAbsent(source: shaderSource, destination: cacheDest, fileManager: fm)) == true {
                     result.seededShaderCaches.append(manifest.id)
                 }
@@ -157,7 +157,7 @@ public enum Metal360ImportContext: Equatable, Sendable {
     /// Games blade: folders become retail assets, `.rexsp` files become savepoints.
     case games(gameID: String?)
     /// Save States blade: folders become support/profile data, `.rexsp` files become savepoints.
-    case saveStates(gameID: String?, supportName: String?)
+    case saveStates(gameID: String?, titleKey: String?)
 }
 
 /// How a picked game folder should be imported.
@@ -315,7 +315,7 @@ public struct Metal360DocumentImporter: Sendable {
         if url.pathExtension.lowercased() == "rexsp" {
             let result = try importItem(
                 at: url,
-                context: .saveStates(gameID: fallbackGameID, supportName: nil),
+                context: .saveStates(gameID: fallbackGameID, titleKey: nil),
                 folderMode: .copyToLocal,
                 useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
                 diagnostics: diagnostics,
@@ -404,7 +404,7 @@ public struct Metal360DocumentImporter: Sendable {
                 : (!meta.gameID.isEmpty ? meta.gameID : source.deletingPathExtension().lastPathComponent)
             let tid = !meta.titleID.isEmpty ? meta.titleID : meta.gameID
             diagnostics?.log(
-                "m360 rejected (no installed module): file=\(name) displayName='\(label)' title_id='\(meta.titleID)' game_id='\(meta.gameID)' installed=\(installedManifests.map { "\($0.id):\($0.titleId ?? "-")" })",
+                "m360 rejected (no installed module): file=\(name) displayName='\(label)' title_id='\(meta.titleID)' game_id='\(meta.gameID)' installed=\(installedManifests.map { "\($0.id):\($0.titleId)" })",
                 category: "import"
             )
             throw Metal360ImportError.noInstalledModule(displayName: label, titleID: tid)

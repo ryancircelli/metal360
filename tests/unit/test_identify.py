@@ -97,7 +97,7 @@ class IdentifyTests(Base):
     def test_unknown_title_names_generic(self):
         code, out, _ = run("identify", str(self.folder(0x12345678)))
         self.assertEqual(code, 0)
-        self.assertIn("--generic", out)
+        self.assertIn("discovered from the game", out)
 
     def test_refusals_are_one_sentence_exit_4(self):
         empty = self.tmp / "empty"
@@ -262,24 +262,22 @@ sha256 = "{xex_hash}"
 [app]
 bundle_name = "Plain"
 bundle_id = "io.example.plain"
-support_name = "plain"
 [app.identities.owner]
 bundle_name = "Owner App"
 bundle_id = "io.example.owner"
-support_name = "owner-app"
 ''')
         code, out, err = run("build", str(game), "--package", str(manifest), "--dry-run")
         self.assertEqual(code, 0, err)
-        self.assertIn("App identity: Plain; bundle id io.example.plain; support folder plain", out)
+        self.assertIn("App identity: Plain; bundle id io.example.plain; support folder %08X" % TID + "", out)
         code, out, err = run("build", str(game), "--package", str(manifest), "--identity", "owner", "--dry-run")
         self.assertEqual(code, 0, err)
-        self.assertIn("App identity: Owner App; bundle id io.example.owner; support folder owner-app", out)
+        self.assertIn("App identity: Owner App; bundle id io.example.owner; support folder %08X" % TID + "", out)
 
-    def test_no_package_needs_generic(self):
+    def test_no_package_needed(self):
         game = self.folder(0x12345678)
-        code, _, err = run("build", str(game), "--dry-run", "--work", str(self.tmp / "w"))
-        self.assertEqual(code, Exit.INPUT_REFUSED)
-        self.assertIn("--generic", err)
+        code, out, _ = run("build", str(game), "--dry-run", "--work", str(self.tmp / "w"))
+        self.assertEqual(code, 0)
+        self.assertIn("generic", out)
         code, out, _ = run("build", str(game), "--dry-run", "--generic", "--work", str(self.tmp / "w"))
         self.assertEqual(code, 0)
         self.assertIn("generic", out)

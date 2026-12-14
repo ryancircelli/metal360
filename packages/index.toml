@@ -8,75 +8,75 @@ schema = 1
 id = "bo2"
 title_ids = ["415608C3"]
 status = "available"
-path = "packages/bo2-plain"
+path = "packages/415608C3"
 licence = "0BSD"
 
 [[package]]
 id = "nfsmw"
 title_ids = ["454107D9"]
 status = "planned"
-path = "packages/nfsmw"
+path = "packages/454107D9"
 licence = "0BSD"
 
 [[package]]
 id = "fh1"
 title_ids = ["4D5309C9"]
 status = "planned"
-path = "packages/fh1"
+path = "packages/4D5309C9"
 licence = "0BSD"
 
 [[package]]
 id = "bo1"
 title_ids = ["41560855"]
 status = "planned"
-path = "packages/bo1"
+path = "packages/41560855"
 licence = "0BSD"
 
 [[package]]
 id = "nfshp"
 title_ids = ["45410903"]
 status = "planned"
-path = "packages/nfshp"
+path = "packages/45410903"
 licence = "0BSD"
 
 [[package]]
 id = "nfsmw2012"
 title_ids = ["45410961"]
 status = "planned"
-path = "packages/nfsmw2012"
+path = "packages/45410961"
 licence = "0BSD"
 
 [[package]]
 id = "gears"
 title_ids = ["4D5307D5"]
 status = "available"
-path = "packages/gears"
+path = "packages/4D5307D5"
 licence = "0BSD"
 
 [[package]]
 id = "ac1"
 title_ids = ["555307D4"]
 status = "planned"
-path = "packages/ac1"
+path = "packages/555307D4"
 licence = "0BSD"
 
 [[package]]
 id = "halo3"
 title_ids = ["4D5307E6"]
 status = "planned"
-path = "packages/halo3"
+path = "packages/4D5307E6"
 licence = "0BSD"
 
 [[package]]
 id = "fallout3"
 title_ids = ["425307D5"]
 status = "available"
-path = "packages/fallout3"
+path = "packages/425307D5"
 licence = "0BSD"
 
 [[package]]
 id = "me2"
 title_ids = ["454108CE"]
 status = "available"
-path = "packages/me2"
+path = "packages/454108CE"
 licence = "0BSD"

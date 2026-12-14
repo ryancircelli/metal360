@@ -105,7 +105,7 @@ final class LauncherCoreTests: XCTestCase {
                 "CFBundleShortVersionString": "1.2.0",
                 "CFBundleIconFile": "AppIcon",
                 "Metal360Game": "zephyr",
-                "Metal360SupportName": "zephyr-360",
+                "Metal360TitleID": "5A455048 [Zephyr Racer]",
                 "Metal360Build": "{\"rev\":\"abc123\",\"sdk\":\"0.11\"}",
             ],
             iconFileName: "AppIcon.icns"
@@ -157,12 +157,13 @@ final class LauncherCoreTests: XCTestCase {
         XCTAssertEqual(games.count, 2)
         XCTAssertEqual(games[0].displayName, "Alpine Rally")
         XCTAssertEqual(games[0].gameID, "alpine")
-        XCTAssertEqual(games[0].supportName, "alpine")
+        XCTAssertEqual(games[0].titleKey, "alpine")   // no title id: the game id keys the support folder
         XCTAssertEqual(games[0].version, "0.9.4")
 
         XCTAssertEqual(games[1].displayName, "Zephyr Racer")
         XCTAssertEqual(games[1].gameID, "zephyr")
-        XCTAssertEqual(games[1].supportName, "zephyr-360")
+        XCTAssertEqual(games[1].titleKey, "5A455048")
+        XCTAssertEqual(games[1].titleId, "5A455048")
         XCTAssertEqual(games[1].buildStamp["rev"], "abc123")
         if case .macOSBundle(_, _, let iconURL) = games[1].source {
             XCTAssertEqual(iconURL?.lastPathComponent, "AppIcon.icns")
@@ -175,7 +176,7 @@ final class LauncherCoreTests: XCTestCase {
         let launchersDir = tempRoot.appendingPathComponent("Launchers", isDirectory: true)
         let supportDir = tempRoot.appendingPathComponent("AppSupport", isDirectory: true)
         let savepointsDir = supportDir
-            .appendingPathComponent("zephyr-360", isDirectory: true)
+            .appendingPathComponent("5A455048", isDirectory: true)
             .appendingPathComponent("savepoints", isDirectory: true)
         try FileManager.default.createDirectory(at: launchersDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: savepointsDir, withIntermediateDirectories: true)
@@ -187,7 +188,7 @@ final class LauncherCoreTests: XCTestCase {
                 "CFBundleDisplayName": "Zephyr Racer",
                 "CFBundleExecutable": "ZephyrRacer",
                 "Metal360Game": "zephyr",
-                "Metal360SupportName": "zephyr-360",
+                "Metal360TitleID": "5A455048 [Zephyr Racer]",
             ]
         )
 
@@ -224,7 +225,6 @@ final class LauncherCoreTests: XCTestCase {
     func testLaunchSpecBuilderSoloAndSaveStateResume() throws {
         let game = GameEntry(
             gameID: "zephyr",
-            supportName: "zephyr-360",
             displayName: "Zephyr Racer",
             bundleIdentifier: "io.metal360.test.zephyr",
             version: "1.0.0",
@@ -236,7 +236,7 @@ final class LauncherCoreTests: XCTestCase {
         )
         let save = SaveStateEntry(
             gameID: "zephyr",
-            supportName: "zephyr-360",
+            titleKey: "5A455048",
             name: "slot1",
             fileURL: tempRoot.appendingPathComponent("slot1.rexsp"),
             sizeBytes: 4096,
@@ -272,7 +272,6 @@ final class LauncherCoreTests: XCTestCase {
     func testLaunchSpecBuilderSplitScreenCopiesAndAudioModes() throws {
         let game = GameEntry(
             gameID: "zephyr",
-            supportName: "zephyr-360",
             displayName: "Zephyr Racer",
             bundleIdentifier: "io.metal360.test.zephyr",
             version: "1.0.0",
@@ -324,7 +323,6 @@ final class LauncherCoreTests: XCTestCase {
             id: "rally",
             titleId: "52414C31",
             displayName: "Alpine Rally iOS",
-            supportName: "alpine",
             dylibName: "libgame_rally.dylib",
             version: "1.0.0",
             requiredAssetMarker: "data_ready.txt"
@@ -333,7 +331,6 @@ final class LauncherCoreTests: XCTestCase {
             id: "arena",
             titleId: "41524E32",
             displayName: "Orbit Arena iOS",
-            supportName: "arena",
             dylibName: "libgame_arena.dylib",
             version: "1.0.0",
             requiredAssetMarker: "data_ready.txt"
@@ -595,13 +592,13 @@ final class LauncherCoreTests: XCTestCase {
                 "CFBundleShortVersionString": "0.1.0",
                 "CFBundleIconFile": "AppIcon",
                 "Metal360Game": "demo",
-                "Metal360SupportName": "demo-360",
+                "Metal360TitleID": "44454D4F",
             ],
             iconFileName: "AppIcon.icns"
         )
 
         let savepointsDir = supportDir
-            .appendingPathComponent("demo-360", isDirectory: true)
+            .appendingPathComponent("44454D4F", isDirectory: true)
             .appendingPathComponent("savepoints", isDirectory: true)
         try fm.createDirectory(at: savepointsDir, withIntermediateDirectories: true)
         let saveURL = savepointsDir.appendingPathComponent("checkpoint-01.rexsp")
@@ -681,7 +678,6 @@ final class LauncherCoreTests: XCTestCase {
         let game = GameEntry(
             gameID: "bo2",
             titleId: "415608C3",
-            supportName: "bo2-360",
             displayName: "Black Ops II",
             bundleIdentifier: "io.metal360.bo2",
             version: "1.0.0",
@@ -701,7 +697,7 @@ final class LauncherCoreTests: XCTestCase {
                 precompileShadersBeforePlay: false
             )
         )
-        settings.gameOverrides[game.id] = PerGameSettingsOverride(
+        settings.gameOverrides[game.titleKey] = PerGameSettingsOverride(
             showFPS: true,
             precompileShadersBeforePlay: true,
             renderScale: 1.5,
@@ -721,7 +717,7 @@ final class LauncherCoreTests: XCTestCase {
         // Explicit `false` per-game override beats global `true`.
         settings.video.showFPS = true
         settings.video.precompileShadersBeforePlay = true
-        settings.gameOverrides[game.id] = PerGameSettingsOverride(
+        settings.gameOverrides[game.titleKey] = PerGameSettingsOverride(
             showFPS: false,
             precompileShadersBeforePlay: false,
             renderScale: 0.75,
@@ -744,7 +740,7 @@ final class LauncherCoreTests: XCTestCase {
         )
         XCTAssertEqual(forcedSpec.environment["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"], "true")
         XCTAssertTrue(forcedSpec.arguments.contains("--gpu.metal.shader_seed_precompile_blocking=true"))
-        XCTAssertEqual(settings.gameOverrides[game.id]?.precompileShadersBeforePlay, false)
+        XCTAssertEqual(settings.gameOverrides[game.titleKey]?.precompileShadersBeforePlay, false)
     }
 
     func testShaderCacheSizeAndSafeClearLeavesSavesUntouched() throws {

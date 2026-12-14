@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "nfshp"
+name = "Need for Speed Hot Pursuit"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["45410903"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "faa878be8fa0c3bc764600f20188494559f76767f8083e71f958e36c13b3140a", label = "disc executable" },
+]
+
+# The launcher loads this XEX-format module in the same process.
+[codegen]
+modules = [
+  { file = "Alaska.xex.DLL", guest_path = "ALASKA.XEX.DLL", sha256 = "4d3f53616c3df82bf308e366b01de868c4e5f257725ca9289a18a89fc0915139" },
+]
+
+[app]
+bundle_name = "Need for Speed Hot Pursuit"
+bundle_id = "io.github.ryancircelli.nfshp-360"
+
+[app.identities.unified]
+bundle_id = "io.metal360.nfshp"

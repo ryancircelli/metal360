@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "gears"
+name = "Gears of War"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["4D5307D5"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "df1041da72d2b947e3bb2f701a19fde9e84488dc848fea2decd6d43434efe2d1", label = "disc executable" },
+]
+
+[runtime.cvars]
+# The installed fork app ships these two in its bundled settings; set explicitly so the switch keeps them.
+fullscreen = false
+input_remember_slots = true
+
+[app]
+bundle_name = "Gears of War"
+bundle_id = "io.github.ryancircelli.gears-360"
+
+[app.identities.unified]
+bundle_id = "io.metal360.gears"

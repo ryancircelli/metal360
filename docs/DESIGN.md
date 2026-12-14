@@ -25,7 +25,7 @@ Design principles and rulings:
 
 ### Clean-room provenance summary
 
-- All original code in `metal360` (CLI, `formats/`, stage 6b `analysis/`, `harness/`, `apps/launcher/`, and all 11 in-repo packages including `packages/bo2-plain`) is clean-room `0BSD` with zero GPL-3.0 dependency.
+- All original code in `metal360` (CLI, `formats/`, stage 6b `analysis/`, `harness/`, `apps/launcher/`, and all 11 in-repo packages including `packages/415608C3`) is clean-room `0BSD` with zero GPL-3.0 dependency.
 - The Mac app builder (`pack_app.py`, `launcher.c`) is adapted from `seedds/nxnative` via `azmasm/switch2mac` (`MIT`), keeping its original copyright and `NOTICE` entry.
 - `harness/boot_gate.py` and `harness/frames.py` are clean-room `0BSD` implementations written from behaviour specifications (`harness/spec/boot-gate.md`, `harness/spec/frames.md`).
 - `NOTICE` records attribution for every pinned external dependency and adapted permissive file.
@@ -88,7 +88,7 @@ Nothing under `src/`, `include/`, `tools/`, `harness/`, `apps/`, or `packages/` 
 | Dependency | Source | Upstream | Licence | Used for |
 |---|---|---|---|---|
 | rexglue-sdk | pinned in `deps/pins.toml` | `rexglue/rexglue-sdk` | BSD-3-Clause | recompiler, runtime, kernel, VFS, Metal backend |
-| In-repo game packages (all 11, including BO2) | `packages/*` | — | 0BSD | per-game manifests, optional overrides, minimal BO2 hooks |
+| In-repo game packages (all 11, including BO2) | `packages/*` | — | 0BSD | optional per-game manifests and overrides, no per-game C++ |
 
 The SDK's own third-party tree (FFmpeg, libmspack, MoltenVK, SDL3, …) comes with the SDK checkout and is never vendored again in metal360.
 
@@ -205,7 +205,7 @@ debt = ["example: what the hook works around and the core fix that removes it"] 
 Packages are source-level plugins resolved at build time, not runtime dylibs. A recompiled game is one static binary; a runtime plugin ABI would add a C ABI shim, symbol versioning and code signing work for no user-visible gain.
 
 1. `build` reads the title id from the XEX execution-info header (unencrypted).
-2. It looks the title id up in `packages/index.toml`. Entries are either in-repo (`path = "packages/nfsmw"`) or external (`repo`, `commit`, `subdir`, `sha256` of the manifest), fetched by commit like the SDK.
+2. It looks the title id up in `packages/index.toml`. Entries are either in-repo (`path = "packages/454107D9"`) or external (`repo`, `commit`, `subdir`, `sha256` of the manifest), fetched by commit like the SDK.
 3. The manifest is validated against the schema. `core_api` must include this metal360's package API version; `native.game_api` must equal the pinned SDK's `game_api`. A mismatch is exit 4 with the two versions named.
 4. The executable's SHA-256 must be in `accepted_executables`. A miss is refused with the hash printed, so a new disc revision is a one-line package change.
 5. The core generates the CMake project from `src/metal360/templates/`: the rexglue codegen manifest, the compiled-in game manifest from `[runtime]`, the guest-memory header, and `add_subdirectory(native)` if present.
@@ -390,7 +390,7 @@ Recommendation: 0BSD for everything original in metal360.
 | FFmpeg, libmspack (SDK third-party) | LGPL-2.1+ | compiled by the user | yes for the tool; app is built locally, not distributed by us | if metal360 ever ships prebuilt apps: dynamic linking + source offer |
 | MoltenVK, SDL3, fmt, spdlog, … (SDK third-party) | Apache-2.0 / zlib / MIT | compiled by the user | yes | NOTICE |
 | switch2mac `pack_app.py` (github.com/seedds/nxnative 23790f8 via azmasm/switch2mac, dm/mac/pack_app.py + launcher.c; not Pinyon) | MIT (c) 2026 seedds | adapted into `build/pack.py` | yes | keep MIT header in that file + NOTICE |
-| `packages/bo2-plain` (BO2 package) | 0BSD | in-repo package, no external GPL-3.0 fetch | yes | zero GPL-3.0 dependency |
+| `packages/415608C3` (BO2 package) | 0BSD | in-repo package, no external GPL-3.0 fetch | yes | zero GPL-3.0 dependency |
 | Clean-room formats, analysis & harness (`src/metal360/formats/`, `analysis/`, `harness/`) | 0BSD | original clean-room implementations | yes | — |
 
 ### NOTICE and attribution
@@ -538,7 +538,7 @@ Results are written to `harness/results/<date>/<title>/` outside the repo (owner
 4. **Game-derived data in packages.** `overrides.toml` holds function addresses and sizes only, with zero disassembly or game symbols.
 5. **XEX decryption key in the SDK.** `rexglue-sdk` contains the retail XEX AES key upstream; `metal360` never contains any key material (enforced by scanner rule `S006`).
 6. **Prebuilt binaries.** Shipping source-only CLI releases (Python) keeps the tool free of LGPL runtime distribution obligations. Prebuilt iOS `.ipa` distributions follow the dynamic-framework LGPL-2.1 procedure in [IOS-PIPELINE.md](IOS-PIPELINE.md). Retail game data is never distributed.
-7. **In-repo `0BSD` packages.** All 11 supported game packages — including Call of Duty: Black Ops II (`packages/bo2-plain`) — live in-repo under `0BSD` with zero GPL-3.0 dependency.
+7. **In-repo `0BSD` packages.** All 11 supported game packages — including Call of Duty: Black Ops II (`packages/415608C3`) — live in-repo under `0BSD` with zero GPL-3.0 dependency.
 8. **Retiring per-game debt.** Each `native/` hook or cvar workaround is tracked as debt in its manifest so fixes migrate into the shared core over time.
 9. **Name and trademarks.** Xbox and Xbox 360 are trademarks of Microsoft; Metal360 is an independent project not affiliated with or endorsed by Microsoft.
 10. **Developer escape (`--unoptimised`).** A uniform `--unoptimised` flag disables derived optimizations identically across all games for debugging and is stamped in the build record (refused by release gates).

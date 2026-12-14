@@ -102,14 +102,13 @@ def load_games(packages_dir=None, fallback=None):
             continue
         app_cfg = data.get('app') or {}
         test_cfg = data.get('test') or {}
-        is_new = gid not in games
         default_bundle = app_cfg.get('bundle_name') or pkg.get('name') or gid
         entry = games.get(gid) or dict(
             app=f'{default_bundle}.app',
             drive=None,
             scene_s=120,
             settle_s=75,
-            seed=app_cfg.get('support_name') or None,
+            seed=((data.get('title') or {}).get('title_ids') or [None])[0],  # support folder = title id
             alt_apps=[],
             identities={},
         )
@@ -133,8 +132,6 @@ def load_games(packages_dir=None, fallback=None):
         for legacy_app in test_cfg.get('legacy_apps') or ():
             if legacy_app != entry['app'] and legacy_app not in entry['alt_apps']:
                 entry['alt_apps'].append(legacy_app)
-        if is_new and 'seed' not in test_cfg and app_cfg.get('support_name'):
-            entry['seed'] = app_cfg['support_name']
         games[gid] = entry
     return games
 

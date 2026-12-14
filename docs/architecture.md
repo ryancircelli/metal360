@@ -92,4 +92,4 @@ In addition to building standalone macOS `.app` bundles, `metal360 pack-m360` pa
 
 ## External packages
 
-All 11 supported packages in this repository (including Call of Duty: Black Ops II in `packages/bo2-plain`) are clean-room `0BSD` in-repo packages. `packages/index.toml` also supports referencing an external package in another repository (`repo`, a full 40-character `commit`, `subdir`) fetched on demand, without copying third-party code into this repository.
+All 11 supported packages in this repository (including Call of Duty: Black Ops II in `packages/415608C3`) are clean-room `0BSD` in-repo packages. `packages/index.toml` also supports referencing an external package in another repository (`repo`, a full 40-character `commit`, `subdir`) fetched on demand, without copying third-party code into this repository.

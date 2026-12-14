@@ -16,8 +16,8 @@ Touch buttons use the XInput bitmask (`A = 0x1000`, `START = 0x0010`, `GUIDE = 0
 The title runs on a dedicated 16 MiB-stack thread (set `"runOnMainThread": true` in the manifest to run it on the main thread instead) with:
 
 ```
-argv = [<id>, --game_data_root=<assets>, --user_data_root=Documents/Metal360/Support/<support_name>,
-        --cache_root=Documents/Metal360/Support/<support_name>/cache,
+argv = [<id>, --game_data_root=<assets>, --user_data_root=Documents/Metal360/Support/<title_id>,
+        --cache_root=Documents/Metal360/Support/<title_id>/cache,
         --gpu.driver=metal, <extraArguments...>]
 env  = METAL360_IOS_{MODULE_DYLIB,ASSETS_DIR,SUPPORT_DIR,SAVEPOINTS_DIR,ASSET_SOURCE,SHADER_PREBUILD_DIR},
        REX_KERNEL_LOAD_SAVEPOINT (when resuming a .rexsp), REX_GPU_VSYNC, REX_RENDER_SCALE
@@ -31,19 +31,19 @@ The runtime keeps process-wide state, so only one title can run per app process.
 Metal360Launcher.app/
   Frameworks/lib*.dylib, libgame_<id>.dylib
   GameModules/<id>/GameModule.json
-  SeedSupport/<support_name>/     first launch: copied to Documents/Metal360/Support/<support_name>/ only if that folder is absent/empty
-  ShaderPrebuild/<id>/            first launch: copied to Support/<support_name>/cache/ only if absent
+  SeedSupport/<title_id>/     first launch: copied to Documents/Metal360/Support/<title_id>/ only if that folder is absent/empty
+  ShaderPrebuild/<id>/            first launch: copied to Support/<title_id>/cache/ only if absent
   Data/<id>/                      optional read-only assets (personal sideload builds)
 Documents/Metal360/               visible in Files > On My iPhone > Metal360
-  Assets/<id>/  Support/<support_name>/  Savepoints/<id>/
+  Assets/<title_id>.m360 (or Assets/<title_id>/)  Support/<title_id>/  Savepoints/<id>/
 ```
 
-Assets are looked up in this order: `Documents/Metal360/Assets/<id>/` (it must contain `requiredAssetMarker`, or any file when there is no marker), then bundled `Data/<id>/`.
+Assets are looked up in this order: `Documents/Metal360/Assets/<title_id>/` (it must contain `requiredAssetMarker`, or any file when there is no marker), then bundled `Data/<id>/`.
 
 `GameModule.json`:
 
 ```json
-{ "id": "nfsmw", "displayName": "...", "supportName": "nfsmw", "dylibName": "libgame_nfsmw.dylib",
+{ "id": "nfsmw", "displayName": "...", "titleId": "454107D9", "dylibName": "libgame_nfsmw.dylib",
   "version": "1.0.0", "requiredAssetMarker": "GLOBAL/GLOBALA.BUN",
   "entrySymbol": "rex_ios_run_title", "gpuDriver": "metal", "extraArguments": [], "runOnMainThread": false }
 ```

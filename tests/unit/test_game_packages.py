@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: 0BSD
-"""The in-repo game packages (packages/nfsmw, fh1, bo1): manifests validate, overrides carry data only."""
+"""The in-repo game packages (packages/<title_id>): manifests validate, overrides carry data only."""
 
 import re
 import tomllib
 import unittest
 from pathlib import Path
 
-from metal360 import packages
+from metal360 import packages, titleid
 
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "packages"
-IN_REPO = ["nfsmw", "fh1", "bo1"]
+IN_REPO = {"nfsmw": "454107D9", "fh1": "4D5309C9", "bo1": "41560855"}
 ENTRY = re.compile(r'^"0x[0-9A-F]{8}" = \{( size = (0x[0-9A-F]+|\d+) )?\}$')
 SPDX = re.compile(r"SPDX-License-Identifier: (0BSD|BSD-3-Clause)")
 
@@ -26,9 +26,9 @@ class GamePackageTests(unittest.TestCase):
             self.assertEqual(m.licence, e.licence)
 
     def test_every_package_validates(self):
-        for name in IN_REPO:
+        for name, tid in IN_REPO.items():
             with self.subTest(name):
-                d = PKG / name
+                d = PKG / tid
                 m = packages.load_manifest(d / "metal360-package.toml")
                 self.assertEqual(m.id, name)
                 self.assertEqual((d / "native").is_dir(), m.native_game_api is not None)
@@ -42,7 +42,7 @@ class GamePackageTests(unittest.TestCase):
                         self.assertTrue((d / module["overrides"]).is_file())
 
     def test_fh1_guide_page_is_manifest_driven(self):
-        manifest = packages.load_manifest(PKG / "fh1" / "metal360-package.toml")
+        manifest = packages.load_manifest(PKG / "4D5309C9" / "metal360-package.toml")
         page, = manifest.raw["guide"]["pages"]
         self.assertEqual(page["title"], "Forza Horizon")
         self.assertEqual([row["label"] for row in page["settings"]], [
@@ -51,21 +51,21 @@ class GamePackageTests(unittest.TestCase):
         self.assertIsNone(manifest.native_game_api)
 
     def test_nfsmw_guide_page_uses_its_resolve_setting(self):
-        manifest = packages.load_manifest(PKG / "nfsmw" / "metal360-package.toml")
+        manifest = packages.load_manifest(PKG / "454107D9" / "metal360-package.toml")
         row, = manifest.raw["guide"]["pages"][0]["settings"]
         self.assertEqual((row["label"], row["cvar"], row["type"]),
                          ("Auto Exposure", "gpu.metal.resolve_read_watch", "toggle"))
 
     def test_guide_page_rejects_choice_without_values(self):
         import tomllib
-        base = tomllib.loads((PKG / "fh1" / "metal360-package.toml").read_text())
+        base = tomllib.loads((PKG / "4D5309C9" / "metal360-package.toml").read_text())
         base["guide"]["pages"][0]["settings"][0]["choices"] = []
         with self.assertRaises(Exception):
             packages.validate_manifest(base)
 
     def test_guide_choice_labels_match_choices(self):
         import tomllib
-        base = tomllib.loads((PKG / "fh1" / "metal360-package.toml").read_text())
+        base = tomllib.loads((PKG / "4D5309C9" / "metal360-package.toml").read_text())
         self.assertEqual(base["guide"]["pages"][0]["settings"][0]["labels"], ["On", "Off"])
         base["guide"]["pages"][0]["settings"][0]["labels"] = ["On"]
         with self.assertRaises(Exception):
@@ -74,13 +74,13 @@ class GamePackageTests(unittest.TestCase):
     def test_guide_preset_row_validates_and_reaches_the_engine_manifest(self):
         import tomllib
         from metal360.pipeline import compile as compile_stage
-        m = packages.load_manifest(PKG / "bo2-plain" / "metal360-package.toml")
+        m = packages.load_manifest(PKG / "415608C3" / "metal360-package.toml")
         text = compile_stage.game_manifest("bo2", "default.xex", ["415608C3"], None, [], m.raw["guide"], m.raw["guest"])
         row, = [r for r in tomllib.loads(text)["guide"]["pages"][0]["settings"] if r["type"] == "preset"]
         self.assertEqual(row["labels"][0], "Lowest")
         self.assertEqual(row["presets"][0]["guest.sun_shadows"], "off")
         self.assertNotIn("cvar", row)
-        bad = tomllib.loads((PKG / "bo2-plain" / "metal360-package.toml").read_text())
+        bad = tomllib.loads((PKG / "415608C3" / "metal360-package.toml").read_text())
         preset, = [r for r in bad["guide"]["pages"][0]["settings"] if r["type"] == "preset"]
         preset["presets"][1] = {"guest.grass": "off"}  # names other settings than the first preset
         with self.assertRaises(Exception):
@@ -89,7 +89,7 @@ class GamePackageTests(unittest.TestCase):
     def test_guide_action_row_validates_and_reaches_the_engine_manifest(self):
         import tomllib
         from metal360.pipeline import compile as compile_stage
-        data = tomllib.loads((PKG / "bo2-plain" / "metal360-package.toml").read_text())
+        data = tomllib.loads((PKG / "415608C3" / "metal360-package.toml").read_text())
         data["guide"]["pages"][0]["settings"].append({
             "label": "Restart", "type": "action", "command": "runtime.relaunch",
             "description": "Restart the current executable.",
@@ -103,32 +103,25 @@ class GamePackageTests(unittest.TestCase):
         with self.assertRaises(Exception):
             packages.validate_manifest(data)
 
-    def test_bo2_plain_owner_identity_is_opt_in(self):
-        manifest = packages.load_manifest(PKG / "bo2-plain" / "metal360-package.toml")
+    def test_bo2_identity_and_zero_native(self):
+        manifest = packages.load_manifest(PKG / "415608C3" / "metal360-package.toml")
         self.assertEqual(packages.resolve_app_identity(manifest), {
-            "bundle_name": "BO2 Plain", "bundle_id": "io.metal360.bo2-plain",
-            "bundle_id_suffix": "bo2", "support_name": "bo2-plain",
-            "microphone": "BO2 Plain uses the microphone if requested by the game.",
-        })
-        self.assertEqual(packages.resolve_app_identity(manifest, "owner"), {
-            "bundle_name": "Call of Duty Black Ops II", "bundle_id": "io.github.ryancircelli.bo2-360-nx",
-            "bundle_id_suffix": "bo2", "support_name": "bo2-360-nx",
+            "bundle_name": "Call of Duty Black Ops II", "bundle_id": "io.metal360.bo2", "bundle_id_suffix": "bo2",
             "microphone": "Black Ops II uses the microphone for in-game voice chat.",
         })
+        self.assertEqual(packages.support_dir_name(manifest), "415608C3")
         self.assertTrue(manifest.migrate.get("allow_preserve_update"))
-        self.assertEqual(manifest.migrate.get("preserve_update_identities"), ["owner"])
-        self.assertEqual(manifest.migrate.get("legacy_support_names"), ["bo2-360-nx", "bo2-plain"])
         self.assertEqual(manifest.launch_modules[0]["overrides"], "bo2mp-overrides.toml")
-        self.assertTrue((PKG / "bo2-plain" / "bo2mp-overrides.toml").is_file())
-        self.assertFalse((PKG / "bo2-plain" / "zombies-overrides.toml").exists())
+        self.assertNotIn("Bo2LocalFieldOfView", (PKG / "415608C3" / "bo2mp-overrides.toml").read_text())
+        self.assertTrue((PKG / "415608C3" / "patches" / "415608C3 - Black Ops II Zombies Cheats.patch.toml").is_file())
 
     def test_bo1_declares_its_multiplayer_executable(self):
-        m = packages.load_manifest(PKG / "bo1" / "metal360-package.toml")
+        m = packages.load_manifest(PKG / "41560855" / "metal360-package.toml")
         self.assertEqual([(x["file"], x["binary"]) for x in m.launch_modules], [("default_mp.xex", "bo1_mp")])
 
     def test_launch_module_validation(self):
         import tomllib
-        base = (PKG / "bo1" / "metal360-package.toml").read_text()
+        base = (PKG / "41560855" / "metal360-package.toml").read_text()
         for bad in ('binary = "bo1"', 'binary = "Bo1 MP"', 'sha256 = "xyz"', 'file = "a/b.xex"'):
             key = bad.split(" =")[0]
             text = "\n".join(bad if l.startswith(key + " =") and i > 15 else l for i, l in enumerate(base.splitlines()))
@@ -148,24 +141,25 @@ class GamePackageTests(unittest.TestCase):
         self.assertTrue(all("/" not in x and "." not in x for x in slugs))
 
     def test_new_game_packages_validate(self):
-        for name in ("nfshp", "nfsmw2012", "gears", "ac1", "halo3"):
+        for name, tid in {"nfshp": "45410903", "nfsmw2012": "45410961", "gears": "4D5307D5", "ac1": "555307D4",
+                          "halo3": "4D5307E6"}.items():
             with self.subTest(name):
-                self.assertEqual(packages.load_manifest(PKG / name / "metal360-package.toml").id, name)
+                self.assertEqual(packages.load_manifest(PKG / tid / "metal360-package.toml").id, name)
 
     def test_manifest_defaults(self):
-        manifest = packages.load_manifest(PKG / "halo3" / "metal360-package.toml")
+        manifest = packages.load_manifest(PKG / "4D5307E6" / "metal360-package.toml")
         self.assertEqual(manifest.gpu_plugin, "metal")
         identity = packages.resolve_app_identity(manifest)
         self.assertEqual(identity["bundle_id_suffix"], "halo3")
         self.assertEqual(identity["microphone"], "Halo 3 uses the microphone if requested by the game.")
-        self.assertFalse((PKG / "halo3" / "module-overrides.toml").exists())
+        self.assertFalse((PKG / "4D5307E6" / "module-overrides.toml").exists())
         for mod in manifest.modules:
             self.assertNotIn("overrides", mod)
 
     def test_overrides_are_bounds_only(self):
-        for name in IN_REPO:
+        for name, tid in IN_REPO.items():
             with self.subTest(name):
-                path = PKG / name / "overrides.toml"
+                path = PKG / tid / "overrides.toml"
                 text = path.read_text(encoding="utf-8")
                 self.assertRegex(text.splitlines()[0], SPDX)
                 data = tomllib.loads(text)
@@ -183,14 +177,17 @@ class GamePackageTests(unittest.TestCase):
                     self.assertLessEqual(set(val), {"size"})
 
     def test_fh1_modules_do_not_overlap_main_executable(self):
-        keys = [int(k, 16) for k in tomllib.loads((PKG / "fh1" / "overrides.toml").read_text())["functions"]]
+        keys = [int(k, 16) for k in tomllib.loads((PKG / "4D5309C9" / "overrides.toml").read_text())["functions"]]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertTrue(all(k < 0x84000000 for k in keys if k < 0x88000000))
 
-    def test_native_sources_have_spdx(self):
-        for f in (PKG / "nfsmw" / "native").rglob("*"):
-            if f.is_file():
-                self.assertIn("SPDX-License-Identifier: 0BSD", f.read_text())
+    def test_no_per_game_native_code(self):
+        found = [str(f.relative_to(PKG)) for f in PKG.rglob("*") if f.suffix in (".c", ".cpp", ".cc", ".h", ".hpp")]
+        self.assertEqual(found, [])
+
+    def test_package_dirs_are_title_ids(self):
+        for e in packages.load_index(PKG / "index.toml"):
+            self.assertEqual(titleid.parse(Path(e.path).name), e.title_ids[0])
 
     def test_compat_rows_reference_indexed_packages(self):
         ids = {e.id for e in packages.load_index(PKG / "index.toml")}

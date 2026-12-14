@@ -28,7 +28,7 @@ name = "Call of Duty: Black Ops II"
 package = "bo2"
 level = "untested"
 has_dlc = true
-notes = "In-repo 0BSD package (packages/bo2-plain) with minimal native hooks (per-player FOV, GSC mod loader). Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360)."
+notes = "Pure TOML (zero C++); Xenia-format Zombies cheats patch pack. Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "425307D5"
