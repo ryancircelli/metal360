@@ -11,7 +11,6 @@ from metal360 import packages, titleid
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "packages"
 IN_REPO = {"nfsmw": "454107D9", "fh1": "4D5309C9", "bo1": "41560855"}
-ENTRY = re.compile(r'^"0x[0-9A-F]{8}" = \{( size = (0x[0-9A-F]+|\d+) )?\}$')
 SPDX = re.compile(r"SPDX-License-Identifier: (0BSD|BSD-3-Clause)")
 
 
@@ -156,30 +155,15 @@ class GamePackageTests(unittest.TestCase):
         for mod in manifest.modules:
             self.assertNotIn("overrides", mod)
 
-    def test_overrides_are_bounds_only(self):
-        for name, tid in IN_REPO.items():
-            with self.subTest(name):
-                path = PKG / tid / "overrides.toml"
+    def test_overrides_have_no_functions_or_shims(self):
+        for path in sorted(PKG.rglob("*overrides*.toml")):
+            with self.subTest(str(path.relative_to(PKG))):
                 text = path.read_text(encoding="utf-8")
                 self.assertRegex(text.splitlines()[0], SPDX)
                 data = tomllib.loads(text)
-                self.assertLessEqual(set(data), {"functions", "shim", "no_phys_alias", "midasm_hook"})
-                section = None
-                for line in text.splitlines():
-                    if not line.strip() or line.startswith("#"):
-                        continue
-                    if line.startswith("["):
-                        section = line
-                    elif section == "[functions]":
-                        self.assertRegex(line, ENTRY)
-                for key, val in data["functions"].items():
-                    self.assertTrue(0x82000000 <= int(key, 16) < 0x90000000, key)
-                    self.assertLessEqual(set(val), {"size"})
-
-    def test_fh1_modules_do_not_overlap_main_executable(self):
-        keys = [int(k, 16) for k in tomllib.loads((PKG / "4D5309C9" / "overrides.toml").read_text())["functions"]]
-        self.assertEqual(len(keys), len(set(keys)))
-        self.assertTrue(all(k < 0x84000000 for k in keys if k < 0x88000000))
+                self.assertLessEqual(set(data), {"midasm_hook"})
+                self.assertNotIn("functions", data)
+                self.assertNotIn("shim", data)
 
     def test_no_per_game_native_code(self):
         found = [str(f.relative_to(PKG)) for f in PKG.rglob("*") if f.suffix in (".c", ".cpp", ".cc", ".h", ".hpp")]

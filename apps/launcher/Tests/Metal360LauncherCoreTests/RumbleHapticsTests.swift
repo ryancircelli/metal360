@@ -148,7 +148,7 @@ final class RumbleHapticsTests: XCTestCase {
         XCTAssertFalse(PerGameSettingsOverride(hapticsEnabled: false).isEmpty)
 
         let game = GameEntry(
-            gameID: "bo2", titleId: "415608C3", supportName: "bo2-360", displayName: "Black Ops II",
+            gameID: "bo2", titleId: "415608C3", displayName: "Black Ops II",
             bundleIdentifier: "io.metal360.bo2", version: "1.0.0",
             source: .macOSBundle(
                 bundleURL: URL(fileURLWithPath: "/x/BO2.app"),
@@ -156,10 +156,10 @@ final class RumbleHapticsTests: XCTestCase {
         )
         var settings = LauncherSettings(hapticsEnabled: true)
         XCTAssertTrue(settings.effectiveHapticsEnabled(for: game))
-        settings.gameOverrides[game.id] = PerGameSettingsOverride(hapticsEnabled: false)
+        settings.gameOverrides[game.titleKey] = PerGameSettingsOverride(hapticsEnabled: false)
         XCTAssertFalse(settings.effectiveHapticsEnabled(for: game))
         settings.hapticsEnabled = false
-        settings.gameOverrides[game.id] = PerGameSettingsOverride(hapticsEnabled: true)
+        settings.gameOverrides[game.titleKey] = PerGameSettingsOverride(hapticsEnabled: true)
         XCTAssertTrue(settings.effectiveHapticsEnabled(for: game))
 
         let roundTrip = try JSONDecoder().decode(LauncherSettings.self, from: JSONEncoder().encode(settings))

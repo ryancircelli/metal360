@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Derived from Pinyon Shift analysis config (BSD 3-Clause, Copyright 2026
-# Pinyon Shift contributors). Retain this notice with any source or binary
-# distribution of derived material. See NOTICE in this package.
-[functions]
-"0x890E2FA0" = { size = 24 }

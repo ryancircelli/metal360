@@ -16,7 +16,6 @@ accepted_executables = [
 ]
 
 [codegen]
-overrides = "overrides.toml"
 modules = [
   { file = "WaveShell-Xbox.dll", guest_path = "WaveShell-Xbox.dll", sha256 = "09e50b2213e68a1641fa282e285dc9bc34899ef51d76da82673e7668eea94e57" },
   { file = "WavesLibDLL.dll", guest_path = "WavesLibDLL.dll", sha256 = "1b71b96587935fa9d3a52bd09a95ab2f4e5dbc12c3c4d7b170419b1ed3004e42" },

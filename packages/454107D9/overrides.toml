@@ -1,14 +1,4 @@
 # SPDX-License-Identifier: 0BSD
-# Function bounds the recompiler does not find yet (debt: each is a recompiler bug to fix in the core).
-# Addresses and sizes only.
-
-# 4K physical pages at 0xC0000000, no 0xE0000000 fix-up in generated code (fork 92b5bf2b:
-# -16.2% CPU work per 1000 draws, boot + drive gates passed).
-no_phys_alias = true
-
-[functions]
-"0x8285CC90" = { size = 0xC4 }
-
 # Deferred-job ring (0x82909650): store_order_counter_fences (core default true) covers the
 # producer release fence; pair the consumer drain entry (sub_823C8290) with an acquire fence.
 [[midasm_hook]]

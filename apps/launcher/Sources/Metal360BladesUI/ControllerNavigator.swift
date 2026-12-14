@@ -377,6 +377,7 @@ public final class BladesLauncherViewModel: ObservableObject {
         )
         #else
         if let layout = iosLayout {
+            for line in LegacySupportMigration.migrateSupportFolders(in: layout.supportRootURL) { NSLog("[migrate] %@", line) }
             games = scanner.scanIOSModules(
                 modulesDirectory: layout.gameModulesURL,
                 frameworksDirectory: layout.frameworksURL,

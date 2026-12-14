@@ -147,7 +147,7 @@ A game package is a directory with one manifest and optional extras:
 ```
 <package>/
   metal360-package.toml          required; schema/game-package.schema.json
-  overrides.toml                 optional, debt; correctness hints the recompiler cannot yet find itself (function bounds only)
+  overrides.toml                 optional; `midasm_hook` performance hints only (zero `[functions]`, zero `[shim]` across all packages)
   native/                        optional; the native component (C++ sources + CMakeLists fragment)
     CMakeLists.txt
     src/*.cpp
@@ -176,7 +176,7 @@ accepted_executables = [
 required_title_update = ""        # empty = none needed; not enforced yet, and a title update's code patch (.xexp) is not applied
 
 [codegen]
-overrides = "overrides.toml"      # optional, debt: function bounds the recompiler cannot find yet
+overrides = "overrides.toml"      # optional: midasm_hook hints only; function bounds and shims are found by the core
 # No pass list, no optimisation switches, no safety lists: every game runs the
 # same passes and the derived-analysis stage (section 4) decides what applies.
 

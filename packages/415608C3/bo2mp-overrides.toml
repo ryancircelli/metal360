@@ -28,8 +28,3 @@ after_instruction = true
 address = 0x8284B9BC
 name = "rex_guest_work_posted"
 after_instruction = true
-
-# Command-buffer entry (sub_824032D8): check deferred runtime.relaunch on the game's thread.
-[[midasm_hook]]
-address = 0x824032D8
-name = "rex_guest_check_relaunch"

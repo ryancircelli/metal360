@@ -15,16 +15,12 @@ accepted_executables = [
   { sha256 = "6027bd4fa4edc750fc60f544ef51feca766290f8a2785e91ebdda6368f281851", label = "disc, default.xex 0.0.0.3" },
 ]
 
-[codegen]
-overrides = "overrides.toml"
-
 # Zombies and multiplayer are a second executable: the title asks the loader for it with XamLoaderLaunchTitle.
 # It is recompiled into its own binary beside the main one and the core hands over to it.
 [[codegen.launch_modules]]
 file = "default_mp.xex"
 sha256 = "b76de77a5b29994579f01d8bfd1f14bc902505dff366ced150851a0c8a7b17f5"
 binary = "bo1_mp"
-overrides = "mp-overrides.toml"
 
 [runtime.cvars]
 # No guest_fake_cpu_start: that was the fork's fix for its round-robin CPU numbering (main thread on the CPU BO1 pins a

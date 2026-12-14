@@ -634,7 +634,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
             try container.decodeIfPresent(SplitScreenConfig.self, forKey: .splitScreen) ?? SplitScreenConfig()
         self.touchPad = try container.decodeIfPresent(TouchPadLayout.self, forKey: .touchPad) ?? TouchPadLayout()
         self.gameOverrides =
-            try container.decodeIfPresent([String: PerGameSettingsOverride].self, forKey: .gameOverrides) ?? [:]
+            LegacySupportMigration.normalizeKeys(
+                try container.decodeIfPresent([String: PerGameSettingsOverride].self, forKey: .gameOverrides) ?? [:])
         self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
     }
 

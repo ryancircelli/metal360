@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: 0BSD
-# Function bounds the recompiler does not find yet in default_mp.xex (debt: each is a recompiler bug to fix in the core).
-# Addresses and sizes only.
-# {} = a declared function start with no size given.
-
-[functions]
-"0x82426938" = {}
-"0x823E9F38" = {}
