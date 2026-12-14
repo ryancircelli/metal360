@@ -6,8 +6,8 @@ schema = 1
 [rexglue-sdk]
 repo = "https://github.com/ryancircelli/rexglue-sdk.git"
 branch = "metal360"
-# Public engine build: in-app game switching, Metal shader seeding with C-ABI progress, iOS tile-resolve/EDRAM safety, an RTLD_LOCAL game registrar bridge, Simulator and shutdown fixes, a 2x->4x MSAA host fallback, Metal CPU optimisations, guest runtime wake/sleep/VSync fixes, ARM64/Darwin codegen optimisations, headless no-boot shader precompile, offline iOS shader prebuilds loaded from .m360, and an iOS rumble callback.
-commit = "a9a1eab59256138bc277be9839ca9cc9a22fe618"
+# Public engine build: in-app game switching, Metal shader seeding with C-ABI progress, iOS tile-resolve/EDRAM safety, an RTLD_LOCAL game registrar bridge, Simulator and shutdown fixes, a 2x->4x MSAA host fallback, Metal CPU optimisations, guest runtime wake/sleep/VSync fixes, ARM64/Darwin codegen optimisations, headless no-boot shader precompile, offline iOS shader prebuilds loaded from .m360, an iOS rumble callback, and async XMA decode.
+commit = "657108bf9f484c8d916ac3c0280c13d05eeb1b66"
 status = "ready"
 game_api = 2
 licence = "BSD-3-Clause"
