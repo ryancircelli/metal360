@@ -198,7 +198,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.metal360.launcher;
 				PRODUCT_NAME = Metal360Launcher;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -220,7 +220,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.metal360.launcher;
 				PRODUCT_NAME = Metal360Launcher;
 				SWIFT_EMIT_LOC_STRINGS = YES;
