@@ -9,6 +9,31 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 
 ---
 
+## Screenshots
+
+**macOS (Apple Silicon)**
+
+| | |
+|:--:|:--:|
+| <img src="docs/screenshots/mac-bo2-4p-town.jpg" width="480" alt="Black Ops II Zombies, 4-player split-screen"> | <img src="docs/screenshots/mac-nfsmw-freeroam.jpg" width="480" alt="Need for Speed: Most Wanted free roam"> |
+| 4-player split-screen, Black Ops II Zombies (Town) | Need for Speed: Most Wanted, Rockport free roam |
+
+**iPhone (zero-JIT native Metal, wing touch controls)**
+
+| | |
+|:--:|:--:|
+| <img src="docs/screenshots/ios-nfsmw-gameplay.jpg" width="480" alt="NFSMW on iPhone with touch controls"> | <img src="docs/screenshots/ios-bo2-zombies.jpg" width="480" alt="Black Ops II Zombies on iPhone"> |
+| Need for Speed: Most Wanted with wing controls and shader-warming pill | Black Ops II Zombies menu, launched in-process from the launcher |
+
+**2008 NXE-inspired launcher (iOS)**
+
+| | |
+|:--:|:--:|
+| <img src="docs/screenshots/launcher-ios-landscape.jpg" width="480" alt="Launcher, landscape"> | <img src="docs/screenshots/launcher-ios-portrait.jpg" width="220" alt="Launcher, portrait"> |
+| Landscape | Portrait |
+
+---
+
 ## Highlights
 
 - **Ahead-of-Time Static Recompilation (Zero JIT):** Compiles Xbox 360 PowerPC binaries to native arm64 machine code with native **Metal** rendering — compatible with macOS Apple Silicon and standard iOS code signing without JIT workarounds.
