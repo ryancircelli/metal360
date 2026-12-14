@@ -177,7 +177,8 @@ class GamePackageTests(unittest.TestCase):
         ids = {e.id for e in packages.load_index(PKG / "index.toml")}
         data = tomllib.loads((ROOT / "compat" / "compat.toml").read_text())
         for t in data["title"]:
-            self.assertIn(t["package"], ids)
+            if t.get("package"):
+                self.assertIn(t["package"], ids)
 
 
 if __name__ == "__main__":

@@ -89,3 +89,10 @@ name = "Need for Speed: Most Wanted (2012)"
 package = "nfsmw2012"
 level = "untested"
 notes = "Pure TOML (zero C++). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360)."
+
+[[title]]
+title_id = "58410889"
+name = "Peggle"
+level = "untested"
+has_dlc = true
+notes = "Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa)."

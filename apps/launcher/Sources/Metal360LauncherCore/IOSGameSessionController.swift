@@ -483,6 +483,8 @@ public final class IOSGameSessionController: ObservableObject {
         for (key, value) in launchEnv {
             setenv(key, value, 1)
         }
+        // Default XBLA titles to full unlocked license mask (0xFFFFFFFF) unless explicitly overridden.
+        setenv("REX_KERNEL_LICENSE_MASK", "4294967295", 0)
         diag?.log("argv: \(arguments.joined(separator: " "))", category: "session")
         diag?.log("env: \(launchEnv.keys.sorted().map { "\($0)=\(launchEnv[$0] ?? "")" }.joined(separator: " "))", category: "session")
         try? FileManager.default.createDirectory(at: plan.supportURL, withIntermediateDirectories: true)
