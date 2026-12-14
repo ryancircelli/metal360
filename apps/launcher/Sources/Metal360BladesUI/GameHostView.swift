@@ -221,7 +221,7 @@ public struct GameHostView: View {
                 .foregroundStyle(BladesTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let plan {
-                Text("Support: Metal360/Support/\(plan.supportName)/")
+                Text("Support: Metal360/Support/\(plan.titleKey)/")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(BladesTheme.textSecondary.opacity(0.8))
             }

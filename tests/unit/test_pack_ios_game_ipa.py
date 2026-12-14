@@ -142,10 +142,10 @@ class PackerFixture(unittest.TestCase):
         macho(eng / "libgame_stale.dylib", id="@rpath/libgame_stale.dylib")
         return eng
 
-    def make_module(self, game_id="nfsmw", support="nfsmw", **overrides) -> Path:
+    def make_module(self, game_id="nfsmw", titleId="454107D9", **overrides) -> Path:
         mod = self.root / "modules" / game_id
         mod.mkdir(parents=True, exist_ok=True)
-        manifest = {"id": game_id, "displayName": "Street Racer", "supportName": support,
+        manifest = {"id": game_id, "displayName": "Street Racer", "titleId": titleId,
                     "dylibName": f"libgame_{game_id}.dylib", "version": "1.0.0",
                     "requiredAssetMarker": "GLOBAL/GLOBALA.BUN"}
         manifest.update(overrides)
@@ -189,7 +189,7 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertEqual(result.games, ["nfsmw"])
         self.assertEqual(result.embedded, ["libSDL3.0.dylib", "libgame_nfsmw.dylib",
                                            "librexbase.dylib", "librexkernel.dylib"])
-        self.assertEqual(result.seeded_support, ["nfsmw"])
+        self.assertEqual(result.seeded_support, ["454107D9"])
 
         with zipfile.ZipFile(result.output) as zf:
             names = zf.namelist()
@@ -219,7 +219,7 @@ class PackIOSGameIPATests(PackerFixture):
 
         manifest = json.loads((app / "GameModules/nfsmw/GameModule.json").read_text())
         self.assertEqual(manifest["dylibName"], "libgame_nfsmw.dylib")
-        self.assertEqual((app / "SeedSupport/nfsmw/content/0000/career.sav").read_text(), "career-41")
+        self.assertEqual((app / "SeedSupport/454107D9/content/0000/career.sav").read_text(), "career-41")
         self.assertEqual((app / "ShaderPrebuild/nfsmw/metal/pipelines.bin").read_text(), "shader")
         self.assertFalse((app / "Data").exists())
 
@@ -243,16 +243,16 @@ class PackIOSGameIPATests(PackerFixture):
 
     def test_bundled_data_and_named_specs(self):
         self.make_module("nfsmw")
-        self.make_module("arena", support="arena_profile")
+        self.make_module("arena", titleId="41000001")
         result = self.packer.pack(
             base_ipa=self.make_base_ipa(), output=self.root / "multi.ipa", engine_dir=self.make_engine(),
             game_modules=[self.root / "modules/nfsmw", self.root / "modules/arena/GameModule.json"],
-            seed_specs=[f"arena_profile={self.make_dir('seedA', {'p.sav': 'a'})}"],
+            seed_specs=[f"41000001={self.make_dir('seedA', {'p.sav': 'a'})}"],
             data_specs=[f"nfsmw={self.make_dir('data', {'GLOBAL/GLOBALA.BUN': 'bun'})}"],
         )
         app = self.unzip(result.output)
         self.assertEqual((app / "Data/nfsmw/GLOBAL/GLOBALA.BUN").read_text(), "bun")
-        self.assertEqual((app / "SeedSupport/arena_profile/p.sav").read_text(), "a")
+        self.assertEqual((app / "SeedSupport/41000001/p.sav").read_text(), "a")
         self.assertEqual(sorted(p.name for p in (app / "GameModules").iterdir()), ["arena", "nfsmw"])
 
         with self.assertRaisesRegex(pack.PackError, "NAME=DIR"):
@@ -299,7 +299,7 @@ class PackIOSGameIPATests(PackerFixture):
         cases = (
             ({"dylibName": "game.dylib"}, "libgame_nfsmw.dylib"),
             ({"displayName": ""}, "displayName"),
-            ({"supportName": "../escape"}, "supportName"),
+            ({"titleId": "../escape"}, "invalid titleId"),
         )
         for overrides, pattern in cases:
             with self.subTest(overrides=overrides), self.assertRaisesRegex(pack.PackError, pattern):
@@ -321,8 +321,7 @@ class PackIOSGameIPATests(PackerFixture):
     def test_copies_module_artwork_companion_dylibs_and_shader_seed(self):
         mod = self.make_module(
             game_id="bo2",
-            support="bo2-360-nx",
-            titleId="415608C3",
+            titleId="415608C3 [Black Ops II]",
             launchModules={
                 "default.xex": "libgame_bo2.dylib",
                 "default_mp.xex": "libgame_bo2mp.dylib",
@@ -367,7 +366,7 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertFalse((app / "shader_seed/README.txt").exists())
 
     def test_embeds_extra_companion_dylibs_in_game_dir(self):
-        mod = self.make_module(game_id="halo3", support="halo3", titleId="4D5307E6")
+        mod = self.make_module(game_id="halo3", titleId="4D5307E6")
         companion_names = [
             "libhalo3_bink.dylib",
             "libhalo3_havok.dylib",
@@ -457,7 +456,7 @@ class RealToolchainPackTests(PackerFixture):
         self.clang("-dynamiclib", str(src / "game.c"), "-o", str(mod / "libgame_nfsmw.dylib"),
                    "-install_name", str(mod / "libgame_nfsmw.dylib"), f"-L{build}", "-lrexbase")
         (mod / "GameModule.json").write_text(json.dumps({
-            "id": "nfsmw", "displayName": "Street Racer", "supportName": "nfsmw",
+            "id": "nfsmw", "displayName": "Street Racer", "titleId": "454107D9",
             "dylibName": "libgame_nfsmw.dylib"}))
 
         app = self.root / "base" / "Payload" / "Metal360Launcher.app"

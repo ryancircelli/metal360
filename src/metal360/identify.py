@@ -121,7 +121,7 @@ def format_identity(i: Identity) -> str:
         ("Title", i.title_name or "(not in the compatibility list)"),
         ("Media ID", i.media_id),
         ("Executable", f"{i.executable}  sha256 {i.executable_sha256}"),
-        ("Package", f"{i.package} ({i.package_status})" if i.package else "none (use --generic to build without one)"),
+        ("Package", f"{i.package} ({i.package_status})" if i.package else "none needed (modules and optional overrides are discovered from the game)"),
         ("Compatibility", compat.LEVEL_LABELS[i.compat_level]),
     ]
     w = max(len(k) for k, _ in rows)

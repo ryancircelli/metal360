@@ -28,15 +28,14 @@ def _manifest(pkg_id: str, migrate: dict | None = None, identities: dict | None 
 
 class PreserveUpdateCapability(unittest.TestCase):
     def test_any_package_declaring_migrate_is_allowed(self):
-        m = _manifest("my-game", migrate={"allow_preserve_update": True, "legacy_support_names": ["old-my-game"]})
+        m = _manifest("my-game", migrate={"allow_preserve_update": True})
         check_preserve_update_allowed(m, None)
         check_preserve_update_allowed(m, "anything")
-        self.assertEqual(m.migrate["legacy_support_names"], ["old-my-game"])
 
     def test_identity_restriction_is_enforced_generically(self):
         m = _manifest(
             "other-game",
-            identities={"owner": {"support_name": "legacy-other"}},
+            identities={"owner": {"bundle_name": "Other"}},
             migrate={"allow_preserve_update": True, "preserve_update_identities": ["owner"]},
         )
         check_preserve_update_allowed(m, "owner")
@@ -56,7 +55,7 @@ class PreserveUpdateCapability(unittest.TestCase):
         with self.assertRaises(Metal360Error):
             _manifest("bad2", migrate={"allow_preserve_update": True, "preserve_update_identities": ["missing"]})
         with self.assertRaises(Metal360Error):
-            _manifest("bad3", migrate={"legacy_support_names": ["../escape"]})
+            _manifest("bad3", migrate={"legacy_support_names": ["old"]})
         with self.assertRaises(Metal360Error):
             _manifest("bad4", migrate={"unknown_key": True})
 

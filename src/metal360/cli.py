@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from metal360 import PACKAGE_API, __version__, build, compat, doctor, identify, m360, packages, pins
+from metal360 import PACKAGE_API, __version__, build, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
 from metal360.errors import Exit, Metal360Error
 from metal360 import split_screen
 
@@ -114,6 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--json", action="store_true")
     c.add_argument("--markdown", action="store_true", help="print docs/compat.md")
     c.add_argument("title_id", nargs="?")
+
+    ms = sub.add_parser("migrate-saves", help="move old support folders (bo2-360-nx, nfsmw, ...) to <title_id>/")
+    ms.add_argument("--support-root", type=Path, default=Path.home() / "Library" / "Application Support",
+                    help="folder holding the support folders (default: ~/Library/Application Support)")
+    ms.add_argument("--apply", action="store_true", help="do it (the default is a dry run)")
 
     cl = sub.add_parser("clean", help="delete metal360's own work dir and/or cache")
     cl.add_argument("--work", action="store_true")
@@ -261,7 +266,8 @@ def cmd_packages(args: argparse.Namespace) -> int:
             where = e.path or f"{e.repo}@{e.commit[:12]}"
             print(f"{e.id}  {','.join(e.title_ids)}  {e.status}  {where}")
         return Exit.OK
-    match = next((e for e in entries if e.id == args.id), None)
+    tid = titleid.parse(args.id)
+    match = next((e for e in entries if e.id == args.id or (tid and tid in e.title_ids)), None)
     if not match:
         raise Metal360Error(f"No package named '{args.id}'. Run: metal360 packages list", Exit.USAGE)
     if args.packages_command == "info":
@@ -278,9 +284,10 @@ def cmd_compat(args: argparse.Namespace) -> int:
     root = repo_root()
     entries = compat.load(root / "compat" / "compat.toml")
     if args.title_id:
-        entries = [e for e in entries if e.title_id == args.title_id.upper()]
+        tid = titleid.parse(args.title_id) or args.title_id.upper()
+        entries = [e for e in entries if e.title_id == tid]
         if not entries:
-            raise Metal360Error(f"Title {args.title_id.upper()} is not in the compatibility list.", Exit.USAGE)
+            raise Metal360Error(f"Title {tid} is not in the compatibility list.", Exit.USAGE)
     if args.markdown:
         sys.stdout.write(compat.render_markdown(entries))
     elif args.json:
@@ -288,6 +295,13 @@ def cmd_compat(args: argparse.Namespace) -> int:
     else:
         for e in entries:
             print(f"{e.title_id}  {compat.LEVEL_LABELS[e.level]:<21}  {e.name}")
+    return Exit.OK
+
+
+def cmd_migrate_saves(args: argparse.Namespace) -> int:
+    if not args.support_root.is_dir():
+        raise Metal360Error(f"{args.support_root} is not a folder.", Exit.INPUT_REFUSED)
+    print(migrate_saves.format_results(migrate_saves.migrate(args.support_root, args.apply), args.apply))
     return Exit.OK
 
 
@@ -344,7 +358,7 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
         shader_seed_dirs=args.shader_seed_dir or None,
         shader_prebuild_dirs=args.shader_prebuild_dir or None,
         game_id=args.game_id,
-        title_id=args.title_id,
+        title_id=titleid.parse(args.title_id) or args.title_id,
         display_name=args.display_name,
         update_label=args.update_label,
         progress=lambda msg: print(msg, flush=True),
@@ -414,6 +428,7 @@ HANDLERS = {
     "packages": cmd_packages,
     "deps": cmd_deps,
     "compat": cmd_compat,
+    "migrate-saves": cmd_migrate_saves,
     "clean": cmd_not_yet,
     "version": cmd_version,
     "gate": cmd_gate,

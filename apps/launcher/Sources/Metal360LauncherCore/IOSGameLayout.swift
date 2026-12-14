@@ -46,8 +46,10 @@ public struct Metal360IOSLayout: Equatable, Sendable {
     public var bookmarksRootURL: URL { metal360RootURL.appendingPathComponent("Bookmarks", isDirectory: true) }
     public var logsRootURL: URL { metal360RootURL.appendingPathComponent("Logs", isDirectory: true) }
 
-    public func assetsURL(for gameID: String) -> URL { assetsRootURL.appendingPathComponent(gameID, isDirectory: true) }
-    public func supportURL(for supportName: String) -> URL { supportRootURL.appendingPathComponent(supportName, isDirectory: true) }
+    /// `Assets/<title_id>/` (a folder import); an archive sits beside it as `Assets/<title_id>.m360`.
+    public func assetsURL(for titleID: String) -> URL { assetsRootURL.appendingPathComponent(titleID, isDirectory: true) }
+    /// `Support/<title_id>/`: saves, settings and caches for one title.
+    public func supportURL(for titleID: String) -> URL { supportRootURL.appendingPathComponent(titleID, isDirectory: true) }
     public func savepointsURL(for gameID: String) -> URL { savepointsRootURL.appendingPathComponent(gameID, isDirectory: true) }
     public func bookmarkURL(for gameID: String) -> URL { bookmarksRootURL.appendingPathComponent("\(gameID).bookmark", isDirectory: false) }
     public func bundledDataURL(for gameID: String) -> URL { bundledDataRootURL.appendingPathComponent(gameID, isDirectory: true) }
@@ -293,12 +295,7 @@ public enum IOSAssetResolver {
         // 1. Primary: exact case-insensitive Title ID routing across all installed modules.
         if !archiveTitleID.isEmpty {
             let byTitleID = manifests.filter { manifest in
-                guard let modTitle = manifest.titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-                      !modTitle.isEmpty
-                else {
-                    return false
-                }
-                return modTitle == archiveTitleID
+                manifest.titleId == archiveTitleID
             }
             if !byTitleID.isEmpty {
                 return byTitleID
@@ -308,10 +305,7 @@ public enum IOSAssetResolver {
         // 2. Fallback: game_id match (only for manifests without a conflicting titleId).
         var matched: [IOSGameModuleManifest] = []
         for manifest in manifests {
-            if let modTitle = manifest.titleId?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-               !modTitle.isEmpty,
-               !archiveTitleID.isEmpty,
-               modTitle != archiveTitleID {
+            if !archiveTitleID.isEmpty, manifest.titleId != archiveTitleID {
                 continue
             }
             let modID = manifest.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -325,14 +319,16 @@ public enum IOSAssetResolver {
     }
 
     /// Preferred `.m360` filename stems for a given `gameID` (prioritizing `bo2.m360` for Black Ops II).
-    public static func preferredM360Stems(for gameID: String) -> [String] {
+    public static func preferredM360Stems(for gameID: String, titleID: String? = nil) -> [String] {
         let lower = gameID.lowercased()
+        var stems = titleID.map { [$0] } ?? []   // `<title_id>.m360` first; any `<title_id> [name].m360` is found by header
         if lower == "bo2" || lower == "bo2-sp" || lower == "bo2-zombies" || lower == "bo2mp" || lower == "bo2-plain" {
-            let stems = ["bo2", gameID, "bo2-zombies"]
-            var seen = Set<String>()
-            return stems.filter { seen.insert($0.lowercased()).inserted }
+            stems += ["bo2", gameID, "bo2-zombies"]
+        } else {
+            stems.append(gameID)
         }
-        return [gameID]
+        var seen = Set<String>()
+        return stems.filter { seen.insert($0.lowercased()).inserted }
     }
 
     /// Candidate directories searched for local `.m360` archives under Documents:
@@ -357,9 +353,10 @@ public enum IOSAssetResolver {
     public static func candidateDocumentM360Files(
         documentsDirectory: URL?,
         documentsAssetsURL: URL,
-        gameID: String
+        gameID: String,
+        titleID: String? = nil
     ) -> [URL] {
-        let stems = preferredM360Stems(for: gameID)
+        let stems = preferredM360Stems(for: gameID, titleID: titleID)
         let dirs = candidateDocumentArchiveDirectories(
             documentsDirectory: documentsDirectory,
             documentsAssetsURL: documentsAssetsURL
@@ -574,7 +571,8 @@ public enum IOSAssetResolver {
         let localM360s = candidateDocumentM360Files(
             documentsDirectory: documentsDirectory,
             documentsAssetsURL: documentsAssetsURL,
-            gameID: gameID
+            gameID: gameID,
+            titleID: titleID
         )
         for m360Candidate in localM360s {
             checkedCandidates.append(m360Candidate.path)
@@ -595,7 +593,7 @@ public enum IOSAssetResolver {
         // 3. Read-only bundled `<App>.app/Data/<stem>.m360` (or pre-packed personal sideload `Data/<id>/`).
         if let bundledAssetsURL {
             let bundledRoot = bundledAssetsURL.deletingLastPathComponent()
-            for stem in preferredM360Stems(for: gameID) {
+            for stem in preferredM360Stems(for: gameID, titleID: titleID) {
                 let bundledM360 = bundledRoot.appendingPathComponent("\(stem).m360", isDirectory: false)
                 checkedCandidates.append("bundled:\(bundledM360.path)")
                 if let existing = existingRegularFile(at: bundledM360, fileManager: fm),
@@ -671,7 +669,7 @@ public enum IOSAssetResolver {
 public struct IOSGameLaunchPlan: Equatable, Sendable {
     public let gameID: String
     public let displayName: String
-    public let supportName: String
+    public let titleKey: String
     public let dylibURL: URL
     public let entrySymbol: String
     public let assetsURL: URL?
@@ -692,7 +690,7 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
     public init(
         gameID: String,
         displayName: String,
-        supportName: String,
+        titleKey: String,
         dylibURL: URL,
         entrySymbol: String,
         assetsURL: URL?,
@@ -709,7 +707,7 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
     ) {
         self.gameID = gameID
         self.displayName = displayName
-        self.supportName = supportName
+        self.titleKey = titleKey
         self.dylibURL = dylibURL
         self.entrySymbol = entrySymbol
         self.assetsURL = assetsURL
@@ -831,7 +829,7 @@ public struct IOSGameLaunchPlanner: Sendable {
             resolved = (nil, .missing, nil)
         }
 
-        let supportURL = layout.supportURL(for: manifest.supportName)
+        let supportURL = layout.supportURL(for: manifest.titleId)
         let savepointsURL = layout.savepointsURL(for: manifest.id)
         let shaderURL = layout.shaderPrebuildURL(for: manifest.id)
         let shaderPrebuildURL = fm.fileExists(atPath: shaderURL.path) ? shaderURL : nil
@@ -843,7 +841,6 @@ public struct IOSGameLaunchPlanner: Sendable {
                 id: game.id,
                 gameID: game.gameID,
                 titleId: game.titleId ?? manifest.titleId,
-                supportName: game.supportName,
                 displayName: game.displayName,
                 bundleIdentifier: game.bundleIdentifier,
                 version: game.version,
@@ -911,7 +908,7 @@ public struct IOSGameLaunchPlanner: Sendable {
         return IOSGameLaunchPlan(
             gameID: manifest.id,
             displayName: manifest.displayName,
-            supportName: manifest.supportName,
+            titleKey: manifest.titleId,
             dylibURL: dylibURL,
             entrySymbol: manifest.entrySymbol ?? Metal360RuntimeSymbol.iosRunTitle,
             assetsURL: resolved.url,

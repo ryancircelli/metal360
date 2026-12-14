@@ -73,7 +73,6 @@ class ManifestDrivenGamesTest(unittest.TestCase):
                 'accepted_executables = [{ sha256 = "' + ("a" * 64) + '" }]\n'
                 '[app]\n'
                 'bundle_name = "PGR4"\n'
-                'support_name = "pgr4-360"\n'
                 '[test]\n'
                 'drive = "pgr4-drive"\n'
                 'scene_s = 190\n'
@@ -89,7 +88,7 @@ class ManifestDrivenGamesTest(unittest.TestCase):
             self.assertEqual(entry["drive"], "pgr4-drive")
             self.assertEqual(entry["scene_s"], 190)
             self.assertEqual(entry["settle_s"], 50)
-            self.assertEqual(entry["seed"], "pgr4-360")
+            self.assertEqual(entry["seed"], "4D5307F9")
             self.assertEqual(entry["guide_after"], "[ui] ready")
             self.assertEqual(entry["alt_apps"], ["PGR4 Legacy.app"])
 

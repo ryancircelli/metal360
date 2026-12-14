@@ -3,13 +3,13 @@
 import Compression
 import Foundation
 
-/// Cross-device save backup: packs a title's saves into `<gameID>-saves-YYYYMMDD.zip` and restores them.
+/// Cross-device save backup: packs a title's saves into `<title_id>-saves-YYYYMMDD.zip` and restores them.
 ///
 /// Zip layout (identical on macOS and iOS, so a Mac export restores on iPhone and back):
 /// ```
-/// <gameID>-saves/metal360-saves.json   {"gameID": …, "supportName": …}
-/// <gameID>-saves/support/…             everything under <support> except cache/
-/// <gameID>-saves/savepoints/…          Savepoints/<id> (iOS launcher folder)
+/// <title_id>-saves/metal360-saves.json   {"titleID": …}
+/// <title_id>-saves/support/…             everything under Support/<title_id> except cache/
+/// <title_id>-saves/savepoints/…          Savepoints/<id> (iOS launcher folder)
 /// ```
 public enum SaveArchiveManager {
     public static let manifestName = "metal360-saves.json"
@@ -33,30 +33,29 @@ public enum SaveArchiveManager {
     }
 
     private struct Manifest: Codable {
-        let gameID: String
-        let supportName: String
+        let titleID: String
     }
 
-    public static func exportFileName(gameID: String, date: Date = Date()) -> String {
+    public static func exportFileName(titleID: String, date: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd"
-        return "\(gameID)-saves-\(formatter.string(from: date)).zip"
+        return "\(titleID)-saves-\(formatter.string(from: date)).zip"
     }
 
     /// Writes the saves zip into `directory` and returns its URL (replacing an older export of the same name).
     public static func exportSaves(
-        gameID: String,
-        supportName: String,
+        titleID rawTitleID: String,
         supportURL: URL,
         savepointsURL: URL?,
         to directory: URL,
         date: Date = Date(),
         fileManager fm: FileManager = .default
     ) throws -> URL {
+        let titleID = TitleID.parse(rawTitleID) ?? rawTitleID
         let scratch = fm.temporaryDirectory.appendingPathComponent("metal360-save-export-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: scratch) }
-        let staging = scratch.appendingPathComponent("\(gameID)-saves", isDirectory: true)
+        let staging = scratch.appendingPathComponent("\(titleID)-saves", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
 
         var copied = 0
@@ -75,11 +74,11 @@ public enum SaveArchiveManager {
             try copyChildren(of: savepointsURL, into: staging.appendingPathComponent("savepoints", isDirectory: true), skippingCache: false)
         }
         guard copied > 0 else { throw ArchiveError.nothingToExport }
-        try JSONEncoder().encode(Manifest(gameID: gameID, supportName: supportName))
+        try JSONEncoder().encode(Manifest(titleID: titleID))
             .write(to: staging.appendingPathComponent(manifestName))
 
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent(exportFileName(gameID: gameID, date: date))
+        let destination = directory.appendingPathComponent(exportFileName(titleID: titleID, date: date))
         var coordinationError: NSError?
         var copyError: Error?
         // `.forUploading` on a directory makes the system write a zip of it (Foundation, no dependencies).
@@ -105,11 +104,12 @@ public enum SaveArchiveManager {
     @discardableResult
     public static func importSaves(
         from zipURL: URL,
-        gameID: String,
+        titleID rawTitleID: String,
         supportURL: URL,
         savepointsURL: URL?,
         fileManager fm: FileManager = .default
     ) throws -> Int {
+        let titleID = TitleID.parse(rawTitleID) ?? rawTitleID
         let entries = try ZipReader.readEntries(at: zipURL)
         var routed: [(root: URL, relative: [String], data: Data)] = []
         for entry in entries {
@@ -124,8 +124,8 @@ public enum SaveArchiveManager {
             guard let head = comps.first?.lowercased() else { continue }
             if head == manifestName, comps.count == 1, entry.isFile {
                 if let manifest = try? JSONDecoder().decode(Manifest.self, from: entry.data),
-                   manifest.gameID.lowercased() != gameID.lowercased() {
-                    throw ArchiveError.wrongGame(expected: gameID, found: manifest.gameID)
+                   (TitleID.parse(manifest.titleID) ?? manifest.titleID) != titleID {
+                    throw ArchiveError.wrongGame(expected: titleID, found: manifest.titleID)
                 }
                 continue
             }

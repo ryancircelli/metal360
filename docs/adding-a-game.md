@@ -39,12 +39,11 @@ python3 -m metal360 build /path/to/game --generic --dry-run
 python3 -m metal360 build /path/to/game --generic --work /path/to/work --out /path/to/Game.app
 ```
 
-`--generic` needs no package. If it builds and boots, you may only need a package for the app's name and identity.
-Expect exit 4 on an unknown title without `--generic` ("has no game package").
+No package is needed: a title without one builds with modules and optional overrides discovered from the game. If it builds and boots, you may only need a package for the app's name and identity. `--generic` skips a matching package.
 
 ## 3. Write the package
 
-Copy a small one (`packages/nfsmw`) and edit. The minimum for a plain single-executable game:
+Copy a small one (`packages/454107D9`; name the folder after the title id) and edit. The minimum for a plain single-executable game:
 
 ```toml
 # SPDX-License-Identifier: 0BSD

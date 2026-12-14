@@ -138,7 +138,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func hasSeededCareerSave(for game: GameEntry) -> Bool {
         #if os(iOS)
         guard let layout = iosLayout else { return false }
-        let supportDir = layout.supportURL(for: game.supportName)
+        let supportDir = layout.supportURL(for: game.titleKey)
         let marker = supportDir.appendingPathComponent(SeedSupportInstaller.markerFileName)
         if FileManager.default.fileExists(atPath: marker.path) {
             return true
@@ -148,7 +148,7 @@ public final class BladesLauncherViewModel: ObservableObject {
         }
         return false
         #else
-        let supportDir = settings.applicationSupportDirectoryURL.appendingPathComponent(game.supportName, isDirectory: true)
+        let supportDir = settings.applicationSupportDirectoryURL.appendingPathComponent(game.titleKey, isDirectory: true)
         if let items = try? FileManager.default.contentsOfDirectory(atPath: supportDir.path) {
             return items.contains { !$0.hasPrefix(".") }
         }
@@ -163,7 +163,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             return "\(count) Savepoint\(count == 1 ? "" : "s")"
         }
         if hasSeededCareerSave(for: game) {
-            if game.gameID.lowercased().contains("nfsmw") || game.supportName.lowercased().contains("nfsmw") {
+            if game.gameID.lowercased().contains("nfsmw") || game.titleId == "454107D9" {
                 return "41% Career Save Ready"
             }
             return "Saved Career Ready"
@@ -523,7 +523,7 @@ public final class BladesLauncherViewModel: ObservableObject {
                 launchGame(entry.game, saveState: entry.save)
             } else {
                 triggerFilesImport(
-                    context: .saveStates(gameID: selectedGame?.gameID, supportName: selectedGame?.supportName)
+                    context: .saveStates(gameID: selectedGame?.gameID, titleKey: selectedGame?.titleKey)
                 )
             }
         case .splitScreen:
@@ -614,20 +614,15 @@ public final class BladesLauncherViewModel: ObservableObject {
         var current = settings.override(for: game)
         mutate(&current)
         if current.isEmpty {
-            settings.gameOverrides.removeValue(forKey: game.id)
-            settings.gameOverrides.removeValue(forKey: game.gameID)
+            settings.gameOverrides.removeValue(forKey: game.titleKey)
         } else {
-            settings.gameOverrides[game.id] = current
-            if game.gameID != game.id {
-                settings.gameOverrides.removeValue(forKey: game.gameID)
-            }
+            settings.gameOverrides[game.titleKey] = current
         }
     }
 
     /// Clears all per-game settings overrides for `game` back to global defaults.
     public func resetGameOverrides(for game: GameEntry) {
-        settings.gameOverrides.removeValue(forKey: game.id)
-        settings.gameOverrides.removeValue(forKey: game.gameID)
+        settings.gameOverrides.removeValue(forKey: game.titleKey)
         statusMessage = "Reset \(game.displayName) to global defaults."
     }
 
@@ -635,9 +630,9 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func shaderCacheURL(for game: GameEntry) -> URL? {
         #if os(iOS)
         guard let layout = iosLayout else { return nil }
-        return ShaderCacheManager.cacheDirectoryURL(supportURL: layout.supportURL(for: game.supportName))
+        return ShaderCacheManager.cacheDirectoryURL(supportURL: layout.supportURL(for: game.titleKey))
         #else
-        let supportURL = settings.applicationSupportDirectoryURL.appendingPathComponent(game.supportName, isDirectory: true)
+        let supportURL = settings.applicationSupportDirectoryURL.appendingPathComponent(game.titleKey, isDirectory: true)
         return ShaderCacheManager.cacheDirectoryURL(supportURL: supportURL)
         #endif
     }

@@ -12,6 +12,7 @@ from .. import packages, pins
 from ..analysis import derive, run as analysis_run
 from ..errors import Exit, Metal360Error
 from .. import bundle
+from .. import discover
 from . import apply, codegen, compile as compile_stage, hostbuild
 
 
@@ -64,11 +65,15 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
             args.patches = list(getattr(args, "patches", None) or []) + [pkg_dir / "patches"]
     executable = manifest.executable if manifest else ident.executable
     overrides = pkg_dir / manifest.overrides if manifest and manifest.overrides else None
+    auto = None
+    if manifest is None:   # zero-TOML: modules and optional overrides come from the game data and the title id
+        auto = discover.discover(root, work / "data" / "game", executable, ident.title_id, game_id)
+        overrides = auto.overrides
     modules = []
-    for module in manifest.modules if manifest else []:
+    for module in manifest.modules if manifest else (auto.modules if auto else []):
         cfg = dict(module)
         if cfg.get("overrides"):
-            cfg["overrides"] = str(pkg_dir / cfg["overrides"])
+            cfg["overrides"] = str((pkg_dir or Path()) / cfg["overrides"])
         modules.append(cfg)
 
     title = manifest.name if manifest else game_id
@@ -80,7 +85,7 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
     gpins = pins.load(root / "deps" / "pins.toml").get("rexglue-sdk")
     game_api = int(getattr(gpins, "game_api", 2) or 2) if gpins else 2
     jobs = getattr(args, "jobs", None)
-    launch = list(manifest.launch_modules) if manifest else []
+    launch = list(manifest.launch_modules) if manifest else list(auto.launch_modules)
 
     def binary_manifest(own_name: str, own_exe: str) -> str:
         """Each binary names the other executables of the title as launch modules (XamLoaderLaunchTitle)."""
@@ -101,7 +106,7 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
         link = sub / "data"
         if not link.exists():
             link.symlink_to(Path("..") / "data")
-        mod_over = pkg_dir / module["overrides"] if module.get("overrides") else None
+        mod_over = (pkg_dir or Path()) / module["overrides"] if module.get("overrides") else None
         # The module's own sha256 is checked here, like the extra modules of the main executable.
         mod_xex = work / "data" / "game" / module["file"]
         import hashlib
@@ -129,17 +134,14 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
     icon = _title_icon(work / "data" / "game" / executable, work, sdk_dir)
     bundle_id = (packages.effective_bundle_id(manifest, app_cfg) if manifest
                  else app_cfg.get("bundle_id") or f"io.metal360.{app_cfg.get('bundle_id_suffix', game_id)}")
-    support_name = (packages.effective_support_name(manifest, app_cfg) if manifest
-                    else app_cfg.get("support_name", ""))
-    legacy_support_names = list(manifest.migrate.get("legacy_support_names") or []) if manifest else []
+    support_name = ident.title_id   # saves, caches and logs live in Support/<title_id>/
     spec = bundle.PackSpec(out=Path(out), name=name, game_id=game_id, build_dir=exe.parent, extra_binaries=extras,
                            icon=icon,
                            bundle_id=bundle_id,
                            support_name=support_name,
                            microphone=app_cfg.get("microphone", ""), data=work / "data", stamp=record,
                            patches=list(getattr(args, "patches", None) or []),
-                           mods=pkg_dir / "mods" if pkg_dir else None,
-                           legacy_support_names=legacy_support_names)
+                           mods=pkg_dir / "mods" if pkg_dir else None)
     app = bundle.pack(spec)
     record["shader_prebuild"] = shader_prebuild_stage(args, app, work, spec.support_name or game_id,
                                                       spec.sign, spec.name)

@@ -8,9 +8,9 @@ extension BladesLauncherViewModel {
     /// `<support>` for `game` (`Documents/Metal360/Support/<name>` on iOS, `<Application Support>/<name>` on macOS).
     public func supportURL(for game: GameEntry) -> URL? {
         #if os(iOS)
-        return iosLayout?.supportURL(for: game.supportName)
+        return iosLayout?.supportURL(for: game.titleKey)
         #else
-        return settings.applicationSupportDirectoryURL.appendingPathComponent(game.supportName, isDirectory: true)
+        return settings.applicationSupportDirectoryURL.appendingPathComponent(game.titleKey, isDirectory: true)
         #endif
     }
 
@@ -64,7 +64,7 @@ extension BladesLauncherViewModel {
     public func storageOverview() -> (usage: GameStorageBreakdown, freeBytes: UInt64?) {
         var seenSupport = Set<String>()
         var usage = GameStorageBreakdown()
-        for game in games where seenSupport.insert(game.supportName).inserted {
+        for game in games where seenSupport.insert(game.titleKey).inserted {
             usage = usage + storageBreakdown(for: game, archiveSize: nil)
         }
         #if os(iOS)
@@ -93,13 +93,12 @@ extension BladesLauncherViewModel {
         }
     }
 
-    /// Writes `<gameID>-saves-YYYYMMDD.zip` to a temporary folder for the share sheet / save panel.
+    /// Writes `<title_id>-saves-YYYYMMDD.zip` to a temporary folder for the share sheet / save panel.
     public func exportSaves(for game: GameEntry) -> URL? {
         guard let supportURL = supportURL(for: game) else { return nil }
         do {
             let url = try SaveArchiveManager.exportSaves(
-                gameID: game.gameID,
-                supportName: game.supportName,
+                titleID: game.titleKey,
                 supportURL: supportURL,
                 savepointsURL: savepointsURL(for: game),
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("metal360-save-exports", isDirectory: true)
@@ -121,7 +120,7 @@ extension BladesLauncherViewModel {
         do {
             let count = try SaveArchiveManager.importSaves(
                 from: zipURL,
-                gameID: game.gameID,
+                titleID: game.titleKey,
                 supportURL: supportURL,
                 // macOS keeps savepoints inside <support>, so iPhone exports land there too.
                 savepointsURL: savepointsURL(for: game) ?? supportURL.appendingPathComponent("savepoints", isDirectory: true)

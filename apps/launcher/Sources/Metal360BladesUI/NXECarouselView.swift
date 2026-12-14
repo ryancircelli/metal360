@@ -882,7 +882,7 @@ public struct NXEConsoleHomeView: View {
                                         .font(.system(size: isCompact ? 10 : 11, weight: .bold, design: .rounded))
                                         .foregroundStyle(BladesTheme.accent(for: .home))
                                 } else {
-                                    Text("v\(game.version) • \(game.supportName)")
+                                    Text("v\(game.version) • \(game.titleKey)")
                                         .font(.system(size: 10, design: .monospaced))
                                         .foregroundStyle(Color.white.opacity(0.80))
                                 }
@@ -1150,7 +1150,7 @@ public struct NXEConsoleHomeView: View {
                                     .foregroundStyle(BladesTheme.accent(for: .games))
                                     .lineLimit(1)
                             }
-                            Text(saveBadge ?? "v\(game.version) • \(game.supportName)")
+                            Text(saveBadge ?? "v\(game.version) • \(game.titleKey)")
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .foregroundStyle(saveBadge != nil ? BladesTheme.accent(for: .home) : Color.white.opacity(0.80))
                                 .lineLimit(1)
@@ -1355,7 +1355,7 @@ public struct NXEConsoleHomeView: View {
                 isCompact: isCompact
             ) {
                 viewModel.triggerSaveImport(
-                    context: .saveStates(gameID: viewModel.selectedGame?.gameID, supportName: viewModel.selectedGame?.supportName)
+                    context: .saveStates(gameID: viewModel.selectedGame?.gameID, titleKey: viewModel.selectedGame?.titleKey)
                 )
             }
         } else {
@@ -1373,7 +1373,7 @@ public struct NXEConsoleHomeView: View {
                 isCompact: isCompact
             ) {
                 viewModel.triggerSaveImport(
-                    context: .saveStates(gameID: viewModel.selectedGame?.gameID, supportName: viewModel.selectedGame?.supportName)
+                    context: .saveStates(gameID: viewModel.selectedGame?.gameID, titleKey: viewModel.selectedGame?.titleKey)
                 )
             }
         }

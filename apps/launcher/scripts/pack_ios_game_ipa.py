@@ -9,8 +9,8 @@ The result is ready for on-device signing with Feather (no Apple account or key 
     Frameworks/libgame_<id>.dylib         recompiled title (exports rex_ios_run_title)
     GameModules/<id>/GameModule.json      manifest scanned by the launcher
     ShaderPrebuild/<id>/                  optional prebuilt shader cache
-    SeedSupport/<support_name>/           optional first-launch support/save seed (copied into
-                                          Documents/Metal360/Support/<support_name>/ only if absent)
+    SeedSupport/<title_id>/               optional first-launch support/save seed (copied into
+                                          Documents/Metal360/Support/<title_id>/ only if absent)
     Data/<id>/                            optional read-only pre-packed assets (personal builds)
     manifest.ios.json                     packing manifest (sha256 of every embedded dylib)
 
@@ -46,6 +46,7 @@ SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 RELATIVE_RPATHS = ("@loader_path", "@executable_path")
 PLATFORM_IOS = 2
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+TITLE_ID_RE = re.compile(r"^\s*([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
 GAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 MACHO_MAGICS = {
     b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe",  # thin 64/32 little-endian
@@ -170,8 +171,9 @@ class GameModule:
         return self.manifest["id"]
 
     @property
-    def support_name(self) -> str:
-        return self.manifest["supportName"]
+    def title_id(self) -> str:
+        """The canonical title id; also the support folder name (Documents/Metal360/Support/<title_id>/)."""
+        return TITLE_ID_RE.match(self.manifest["titleId"]).group(1).upper()
 
     @property
     def dylib_name(self) -> str:
@@ -194,7 +196,7 @@ def load_game_module(path: Path) -> GameModule:
         raise PackError(f"invalid GameModule.json {manifest_path}: {exc}") from exc
     if not isinstance(manifest, dict):
         raise PackError(f"GameModule.json must be an object: {manifest_path}")
-    for key in ("id", "displayName", "supportName", "dylibName"):
+    for key in ("id", "displayName", "titleId", "dylibName"):
         if not isinstance(manifest.get(key), str) or not manifest[key].strip():
             raise PackError(f"GameModule.json missing string '{key}': {manifest_path}")
     game_id = manifest["id"]
@@ -202,8 +204,8 @@ def load_game_module(path: Path) -> GameModule:
         raise PackError(f"invalid game id '{game_id}' (lowercase letters, digits, '_', '-', '.')")
     if manifest["dylibName"] != f"libgame_{game_id}.dylib":
         raise PackError(f"dylibName must be 'libgame_{game_id}.dylib' (got '{manifest['dylibName']}')")
-    if "/" in manifest["supportName"] or manifest["supportName"].startswith("."):
-        raise PackError(f"invalid supportName '{manifest['supportName']}'")
+    if not TITLE_ID_RE.match(manifest["titleId"]):
+        raise PackError(f"invalid titleId '{manifest['titleId']}' (8 hex digits, optional ' [name]' suffix)")
     dylib = manifest_path.parent / manifest["dylibName"]
     if not dylib.is_file():
         raise PackError(f"game dylib not found next to manifest: {dylib}")
@@ -249,7 +251,7 @@ def load_game_module(path: Path) -> GameModule:
 
 
 def assign_dirs(specs: list[str], modules: list[GameModule], key: str, flag: str) -> dict[str, Path]:
-    """Maps `[KEY=]DIR` specs to module keys (`id` or `supportName`). Bare DIR needs one module."""
+    """Maps `[KEY=]DIR` specs to module keys (`id` or `title_id`). Bare DIR needs one module."""
     valid = {getattr(m, key) for m in modules}
     out: dict[str, Path] = {}
     for spec in specs:
@@ -467,7 +469,7 @@ class Packer:
         if modules and engine_dir is None:
             raise PackError("--engine-dylib-dir is required when packing game modules")
         shaders = assign_dirs(list(shader_specs), modules, "game_id", "--shader-prebuild-dir")
-        seeds = assign_dirs(list(seed_specs), modules, "support_name", "--seed-support-dir")
+        seeds = assign_dirs(list(seed_specs), modules, "title_id", "--seed-support-dir")
         datas = assign_dirs(list(data_specs), modules, "game_id", "--bundled-data-dir")
         resolved_seed_dirs: list[Path] = []
         for raw_seed_dir in shader_seed_dirs:
@@ -572,15 +574,14 @@ class Packer:
                 "games": [
                     {
                         "id": m.game_id,
-                        "titleId": m.manifest.get("titleId"),
+                        "titleId": m.title_id,
                         "displayName": m.manifest["displayName"],
-                        "supportName": m.support_name,
                         "dylib": m.dylib_name,
                         "companionDylibs": sorted(m.companion_dylibs.keys()),
                         "artwork": [a.name for a in m.artwork_files],
                         "sha256": sha256(frameworks / m.dylib_name),
                         "shaderPrebuild": m.game_id in shaders,
-                        "seedSupport": m.support_name in seeds,
+                        "seedSupport": m.title_id in seeds,
                         "bundledData": m.game_id in datas,
                     }
                     for m in modules
@@ -621,7 +622,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--shader-prebuild-dir", action="append", default=[], metavar="[ID=]DIR")
     ap.add_argument("--shader-seed-dir", type=Path, action="append", default=[], metavar="DIR",
                     help="directory containing *.xsh / *.metal.xpso shader seeds copied into shader_seed/; repeatable")
-    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[SUPPORT_NAME=]DIR")
+    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[TITLE_ID=]DIR")
     ap.add_argument("--bundled-data-dir", action="append", default=[], metavar="[ID=]DIR",
                     help="read-only retail data packed into Data/<id>/ (personal sideload builds only)")
     ap.add_argument("--output", type=Path, help="output .ipa (default: next to base ipa, suffixed with game ids)")

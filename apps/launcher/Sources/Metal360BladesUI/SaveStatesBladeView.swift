@@ -54,7 +54,7 @@ public struct SaveStatesBladeView: View {
                     isDisabled: viewModel.isImporting || viewModel.selectedGame == nil
                 ) {
                     viewModel.triggerSaveImport(
-                        context: .saveStates(gameID: viewModel.selectedGame?.gameID, supportName: viewModel.selectedGame?.supportName)
+                        context: .saveStates(gameID: viewModel.selectedGame?.gameID, titleKey: viewModel.selectedGame?.titleKey)
                     )
                 }
                 Spacer()
@@ -68,11 +68,11 @@ public struct SaveStatesBladeView: View {
                             .foregroundStyle(BladesTheme.textPrimary)
                         if let game = viewModel.selectedGame {
                             #if os(iOS)
-                            Text("Import .rexsp snapshots into Metal360/Savepoints/\(game.gameID)/ or a profile/save folder into Metal360/Support/\(game.supportName)/ from the Files app.")
+                            Text("Import .rexsp snapshots into Metal360/Savepoints/\(game.gameID)/ or a profile/save folder into Metal360/Support/\(game.titleKey)/ from the Files app.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(BladesTheme.textSecondary)
                             #else
-                            Text("Snapshots saved as *.rexsp inside Application Support/\(game.supportName)/savepoints/ appear here automatically.")
+                            Text("Snapshots saved as *.rexsp inside Application Support/\(game.titleKey)/savepoints/ appear here automatically.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(BladesTheme.textSecondary)
                             #endif

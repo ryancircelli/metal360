@@ -250,7 +250,7 @@ final class RuntimeHostTests: XCTestCase {
     }
 
     /// Builds a fake `.app` + Documents layout containing one embedded `nfsmw` module.
-    private func makeLayout(marker: String? = "GAME.DAT", titleId: String? = "454107D9") throws -> Metal360IOSLayout {
+    private func makeLayout(marker: String? = "GAME.DAT", titleId: String = "454107D9") throws -> Metal360IOSLayout {
         let layout = Metal360IOSLayout(
             appBundleURL: tempRoot.appendingPathComponent("Metal360Launcher.app", isDirectory: true),
             documentsURL: tempRoot.appendingPathComponent("Documents", isDirectory: true)
@@ -259,7 +259,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "nfsmw",
             titleId: titleId,
             displayName: "Need for Speed: Most Wanted",
-            supportName: "nfsmw",
             dylibName: "libgame_nfsmw.dylib",
             version: "1.0.0",
             requiredAssetMarker: marker
@@ -274,9 +273,8 @@ final class RuntimeHostTests: XCTestCase {
     private func addModule(
         to layout: Metal360IOSLayout,
         id: String,
-        titleId: String?,
+        titleId: String,
         displayName: String,
-        supportName: String,
         dylibName: String,
         requiredAssetMarker: String? = "default.xex",
         launchModules: [String: String]? = nil
@@ -285,7 +283,6 @@ final class RuntimeHostTests: XCTestCase {
             id: id,
             titleId: titleId,
             displayName: displayName,
-            supportName: supportName,
             dylibName: dylibName,
             version: "1.0.0",
             requiredAssetMarker: requiredAssetMarker,
@@ -437,16 +434,16 @@ final class RuntimeHostTests: XCTestCase {
 
     func testBootstrapCreatesFoldersAndSeedsSupportAndShaderCache() throws {
         let layout = try makeLayout()
-        try write("career", to: layout.seedSupportRootURL.appendingPathComponent("nfsmw/profile.sav"))
+        try write("career", to: layout.seedSupportRootURL.appendingPathComponent("454107D9/profile.sav"))
         try write("shader", to: layout.shaderPrebuildURL(for: "nfsmw").appendingPathComponent("metal/cache.bin"))
 
         let result = Metal360IOSBootstrap.prepare(layout: layout)
-        XCTAssertEqual(result.seededSupport, ["nfsmw"])
+        XCTAssertEqual(result.seededSupport, ["454107D9"])
         XCTAssertEqual(result.seededShaderCaches, ["nfsmw"])
-        XCTAssertTrue(fm.fileExists(atPath: layout.assetsURL(for: "nfsmw").path))
+        XCTAssertTrue(fm.fileExists(atPath: layout.assetsURL(for: "454107D9").path))
         XCTAssertTrue(fm.fileExists(atPath: layout.savepointsURL(for: "nfsmw").path))
-        XCTAssertEqual(try read(layout.supportURL(for: "nfsmw").appendingPathComponent("profile.sav")), "career")
-        XCTAssertEqual(try read(layout.supportURL(for: "nfsmw").appendingPathComponent("cache/metal/cache.bin")), "shader")
+        XCTAssertEqual(try read(layout.supportURL(for: "454107D9").appendingPathComponent("profile.sav")), "career")
+        XCTAssertEqual(try read(layout.supportURL(for: "454107D9").appendingPathComponent("cache/metal/cache.bin")), "shader")
 
         let again = Metal360IOSBootstrap.prepare(layout: layout)
         XCTAssertEqual(again.seededSupport, [])
@@ -483,7 +480,7 @@ final class RuntimeHostTests: XCTestCase {
     func testScannerMergesImportedAndEngineSavepoints() throws {
         let layout = try makeLayout()
         try write("a", to: layout.savepointsURL(for: "nfsmw").appendingPathComponent("imported.rexsp"))
-        try write("b", to: layout.supportURL(for: "nfsmw").appendingPathComponent("savepoints/engine.rexsp"))
+        try write("b", to: layout.supportURL(for: "454107D9").appendingPathComponent("savepoints/engine.rexsp"))
         let game = try XCTUnwrap(scan(layout).first)
         XCTAssertEqual(Set(game.saveStates.map(\.name)), ["imported", "engine"])
     }
@@ -494,7 +491,7 @@ final class RuntimeHostTests: XCTestCase {
         try fm.createDirectory(at: layout.shaderPrebuildURL(for: "nfsmw"), withIntermediateDirectories: true)
         let game = try XCTUnwrap(scan(layout).first)
         let save = SaveStateEntry(
-            gameID: "nfsmw", supportName: "nfsmw", name: "career",
+            gameID: "nfsmw", titleKey: "454107D9", name: "career",
             fileURL: layout.savepointsURL(for: "nfsmw").appendingPathComponent("career.rexsp"),
             sizeBytes: 1, modifiedAt: Date()
         )
@@ -507,12 +504,12 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(plan.arguments, [
             "nfsmw",
             "--game_data_root=\(layout.bundledDataURL(for: "nfsmw").path)",
-            "--user_data_root=\(layout.supportURL(for: "nfsmw").path)",
-            "--cache_root=\(layout.supportURL(for: "nfsmw").appendingPathComponent("cache", isDirectory: true).path)",
+            "--user_data_root=\(layout.supportURL(for: "454107D9").path)",
+            "--cache_root=\(layout.supportURL(for: "454107D9").appendingPathComponent("cache", isDirectory: true).path)",
             "--gpu.driver=metal",
         ])
         XCTAssertEqual(plan.environment["REX_KERNEL_LOAD_SAVEPOINT"], save.fileURL.path)
-        XCTAssertEqual(plan.environment["METAL360_IOS_SUPPORT_DIR"], layout.supportURL(for: "nfsmw").path)
+        XCTAssertEqual(plan.environment["METAL360_IOS_SUPPORT_DIR"], layout.supportURL(for: "454107D9").path)
         XCTAssertEqual(plan.environment["METAL360_IOS_ASSET_SOURCE"], "bundled")
         XCTAssertEqual(plan.environment["METAL360_IOS_SHADER_PREBUILD_DIR"], layout.shaderPrebuildURL(for: "nfsmw").path)
         XCTAssertEqual(plan.environment["METAL360_NO_DIALOG"], "1")
@@ -521,7 +518,7 @@ final class RuntimeHostTests: XCTestCase {
     func testLaunchPlannerHonorsManifestOverridesAndShowFPS() throws {
         let layout = try makeLayout(marker: nil)
         let manifest = IOSGameModuleManifest(
-            id: "nfsmw", titleId: "454107D9", displayName: "Street Racer", supportName: "nfsmw",
+            id: "nfsmw", titleId: "454107D9", displayName: "Street Racer",
             dylibName: "libgame_nfsmw.dylib", entrySymbol: "custom_entry",
             extraArguments: ["--gpu.driver=null", "--log.level=info"], runOnMainThread: true
         )
@@ -631,7 +628,7 @@ final class RuntimeHostTests: XCTestCase {
 
         // .rexsp saves still import cleanly with sidecar metadata.
         let save1 = try importer.importItem(at: picked.appendingPathComponent("Career.rexsp"), context: .games(gameID: "nfsmw"))
-        let save2 = try importer.importItem(at: picked.appendingPathComponent("Career.rexsp"), context: .saveStates(gameID: "nfsmw", supportName: "nfsmw"))
+        let save2 = try importer.importItem(at: picked.appendingPathComponent("Career.rexsp"), context: .saveStates(gameID: "nfsmw", titleKey: "454107D9"))
         XCTAssertEqual(save1.destination.lastPathComponent, "Career.rexsp")
         XCTAssertEqual(save2.destination.lastPathComponent, "Career (2).rexsp")
         XCTAssertTrue(fm.fileExists(atPath: layout.savepointsURL(for: "nfsmw").appendingPathComponent("Career.json").path))
@@ -651,7 +648,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2mp",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II — Zombies & MP",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2mp.dylib",
             requiredAssetMarker: "default_mp.xex"
         )
@@ -660,7 +656,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II — Campaign",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2.dylib",
             requiredAssetMarker: "default.xex"
         )
@@ -951,7 +946,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2.dylib",
             requiredAssetMarker: "default.xex",
             launchModules: ["default.xex": "libgame_bo2.dylib", "default_mp.xex": "libgame_bo2mp.dylib"]
@@ -998,6 +992,69 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(plan.relaunchDylibURL(for: "game:\\default_mp.xex")?.lastPathComponent, "libgame_bo2mp.dylib")
     }
 
+    // MARK: - Universal title id
+
+    func testTitleIDParseIgnoresPlainTextSuffix() {
+        for text in ["415608C3", "415608c3", "415608C3 [Call of Duty Black Ops II]", "415608C3 - Black Ops II",
+                     "415608C3.m360", "415608C3 [Name].m360", "  415608C3 "] {
+            XCTAssertEqual(TitleID.parse(text), "415608C3", text)
+        }
+        for text in ["bo2-360-nx", "415608C", "415608C3X", "4156 08C3", "", "G15608C3"] {
+            XCTAssertNil(TitleID.parse(text), text)
+        }
+    }
+
+    func testManifestTitleIDIsRequiredAndNormalised() throws {
+        let json = { (title: String) in Data("""
+            {"id": "halo3", "displayName": "Halo 3", "dylibName": "libgame_halo3.dylib"\(title)}
+            """.utf8) }
+        let manifest = try JSONDecoder().decode(IOSGameModuleManifest.self, from: json(", \"titleId\": \"4d5307e6 [Halo 3]\""))
+        XCTAssertEqual(manifest.titleId, "4D5307E6")
+        XCTAssertThrowsError(try JSONDecoder().decode(IOSGameModuleManifest.self, from: json("")))
+        XCTAssertThrowsError(try JSONDecoder().decode(IOSGameModuleManifest.self, from: json(", \"titleId\": \"halo3\"")))
+    }
+
+    func testSupportFolderAndSettingsKeyAreTheTitleID() throws {
+        let layout = try makeLayout(titleId: "454107D9")
+        XCTAssertEqual(layout.supportURL(for: "454107D9").lastPathComponent, "454107D9")
+        XCTAssertEqual(layout.supportURL(for: "454107D9").deletingLastPathComponent().lastPathComponent, "Support")
+        XCTAssertEqual(layout.assetsURL(for: "454107D9").lastPathComponent, "454107D9")
+
+        let game = GameEntry(
+            gameID: "bo2mp", titleId: "415608c3 [Black Ops II]", displayName: "Black Ops II",
+            bundleIdentifier: "io.metal360.bo2", version: "1.0.0",
+            source: .macOSBundle(bundleURL: tempRoot, executableURL: tempRoot, iconURL: nil)
+        )
+        XCTAssertEqual(game.titleKey, "415608C3")
+        var settings = LauncherSettings()
+        settings.gameOverrides["bo2mp"] = PerGameSettingsOverride(showFPS: true)   // old game-id keys no longer apply
+        XCTAssertNil(settings.override(for: game).showFPS)
+        settings.gameOverrides["415608C3"] = PerGameSettingsOverride(showFPS: true)
+        XCTAssertEqual(settings.override(for: game).showFPS, true)
+    }
+
+    func testArchiveResolvesByTitleIDStemAndByHeaderWithAnyName() throws {
+        let layout = try makeLayout(marker: "GAME.DAT", titleId: "454107D9")
+        func resolve() -> URL? {
+            IOSAssetResolver.resolve(
+                gameID: "nfsmw", titleID: "454107D9", requiredMarker: "GAME.DAT",
+                documentsAssetsURL: layout.assetsURL(for: "454107D9"), documentsDirectory: layout.documentsURL,
+                bundledAssetsURL: nil, bookmarksDirectory: layout.bookmarksRootURL
+            ).url?.standardizedFileURL
+        }
+        XCTAssertEqual(IOSAssetResolver.preferredM360Stems(for: "nfsmw", titleID: "454107D9"), ["454107D9", "nfsmw"])
+
+        let named = layout.assetsRootURL.appendingPathComponent("Anything I Like.m360")
+        try writeSyntheticM360(to: named, gameID: "other", titleID: "454107D9", displayName: "NFSMW",
+                               entries: [("game", "default.xex", Data("XEX2".utf8))])
+        XCTAssertEqual(resolve(), named.standardizedFileURL)   // matched by the header's title_id alone
+
+        let byID = layout.assetsRootURL.appendingPathComponent("454107D9.m360")
+        try writeSyntheticM360(to: byID, gameID: "other", titleID: "454107D9", displayName: "NFSMW",
+                               entries: [("game", "default.xex", Data("XEX2".utf8))])
+        XCTAssertEqual(resolve(), byID.standardizedFileURL)   // `<title_id>.m360` wins
+    }
+
     func testDocumentsMetal360RootAutoDiscoversM360() throws {
         let layout = try makeLayout(marker: "GAME.DAT", titleId: "454107D9")
         let m360InMetal360 = layout.metal360RootURL.appendingPathComponent("nfsmw.m360", isDirectory: false)
@@ -1029,7 +1086,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2.dylib"
         )
         let importer = Metal360DocumentImporter(layout: layout)
@@ -1201,7 +1257,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2.dylib",
             launchModules: [
                 "default.xex": "libgame_bo2.dylib",
@@ -1334,7 +1389,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "bo2",
             titleId: "415608C3",
             displayName: "Call of Duty: Black Ops II",
-            supportName: "bo2-360-nx",
             dylibName: "libgame_bo2.dylib"
         )
         try writeSyntheticM360(
@@ -1508,7 +1562,6 @@ final class RuntimeHostTests: XCTestCase {
           "id": "halo3",
           "titleId": "4d5307e6",
           "displayName": "Halo 3",
-          "supportName": "halo3",
           "requiredAssetMarker": "default.xex",
           "dylibName": "libgame_halo3.dylib",
           "entrySymbol": "rex_ios_run_title",
@@ -1560,7 +1613,7 @@ final class RuntimeHostTests: XCTestCase {
         var settings = LauncherSettings(
             video: VideoDefaults(renderScale: 1.0, showFPS: false, precompileShadersBeforePlay: false)
         )
-        settings.gameOverrides[game.id] = PerGameSettingsOverride(
+        settings.gameOverrides[game.titleKey] = PerGameSettingsOverride(
             showFPS: true,
             precompileShadersBeforePlay: nil,
             renderScale: 1.5
@@ -1581,7 +1634,7 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(precompilePlan.environment["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"], "true")
         XCTAssertTrue(precompilePlan.arguments.contains("--gpu.metal.shader_seed_precompile_blocking=true"))
         XCTAssertFalse(settings.video.precompileShadersBeforePlay)
-        XCTAssertNil(settings.gameOverrides[game.id]?.precompileShadersBeforePlay)
+        XCTAssertNil(settings.gameOverrides[game.titleKey]?.precompileShadersBeforePlay)
     }
 
     // MARK: - L47 Feather picker fallbacks
@@ -1593,7 +1646,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "halo3",
             titleId: "4D5307E6",
             displayName: "Halo 3",
-            supportName: "halo3",
             dylibName: "libgame_halo3.dylib"
         )
         let docs = layout.documentsURL
@@ -1724,7 +1776,6 @@ final class RuntimeHostTests: XCTestCase {
             id: "halo3",
             titleId: "4D5307E6",
             displayName: "Halo 3",
-            supportName: "halo3",
             dylibName: "libgame_halo3.dylib"
         )
         let remote = tempRoot.appendingPathComponent("server/MyCustomDump.m360", isDirectory: false)
@@ -2062,10 +2113,10 @@ extension RuntimeHostTests {
         components.calendar = Calendar(identifier: .gregorian)
         components.year = 2026; components.month = 12; components.day = 14; components.hour = 12
         let zip = try SaveArchiveManager.exportSaves(
-            gameID: "bo2", supportName: "bo2", supportURL: support, savepointsURL: savepoints,
+            titleID: "415608C3 [Black Ops II]", supportURL: support, savepointsURL: savepoints,
             to: tempRoot.appendingPathComponent("exports"), date: try XCTUnwrap(components.date)
         )
-        XCTAssertEqual(zip.lastPathComponent, "bo2-saves-20261214.zip")
+        XCTAssertEqual(zip.lastPathComponent, "415608C3-saves-20261214.zip")
 
         // Restore on the "other device", over an older save that must be replaced.
         let phoneSupport = tempRoot.appendingPathComponent("phone/Support/bo2", isDirectory: true)
@@ -2073,7 +2124,7 @@ extension RuntimeHostTests {
         try fm.createDirectory(at: phoneSupport.appendingPathComponent("content/0000000000000000"), withIntermediateDirectories: true)
         try Data("old".utf8).write(to: phoneSupport.appendingPathComponent("content/0000000000000000/profile.sav"))
         let restored = try SaveArchiveManager.importSaves(
-            from: zip, gameID: "bo2", supportURL: phoneSupport, savepointsURL: phoneSavepoints
+            from: zip, titleID: "415608C3", supportURL: phoneSupport, savepointsURL: phoneSavepoints
         )
         XCTAssertEqual(restored, 2)
         XCTAssertEqual(try Data(contentsOf: phoneSupport.appendingPathComponent("content/0000000000000000/profile.sav")), profile)
@@ -2081,15 +2132,15 @@ extension RuntimeHostTests {
         XCTAssertFalse(fm.fileExists(atPath: phoneSupport.appendingPathComponent("cache").path))
 
         XCTAssertThrowsError(try SaveArchiveManager.importSaves(
-            from: zip, gameID: "nfsmw", supportURL: phoneSupport, savepointsURL: phoneSavepoints
+            from: zip, titleID: "454107D9", supportURL: phoneSupport, savepointsURL: phoneSavepoints
         )) { error in
-            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .wrongGame(expected: "nfsmw", found: "bo2"))
+            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .wrongGame(expected: "454107D9", found: "415608C3"))
         }
 
         let empty = tempRoot.appendingPathComponent("empty/Support/x", isDirectory: true)
         try fm.createDirectory(at: empty.appendingPathComponent("cache"), withIntermediateDirectories: true)
         XCTAssertThrowsError(try SaveArchiveManager.exportSaves(
-            gameID: "x", supportName: "x", supportURL: empty, savepointsURL: nil, to: tempRoot
+            titleID: "41414141", supportURL: empty, savepointsURL: nil, to: tempRoot
         )) { error in
             XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .nothingToExport)
         }
@@ -2108,7 +2159,7 @@ extension RuntimeHostTests {
             ("support/../../../escaped.sav", Data("evil".utf8)),
         ], to: zip)
         XCTAssertThrowsError(try SaveArchiveManager.importSaves(
-            from: zip, gameID: "bo2", supportURL: support, savepointsURL: nil
+            from: zip, titleID: "415608C3", supportURL: support, savepointsURL: nil
         )) { error in
             XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .unsafePath("support/../../../escaped.sav"))
         }
@@ -2118,7 +2169,7 @@ extension RuntimeHostTests {
         // A clean hand-made (stored, no top folder) archive imports fine.
         let clean = tempRoot.appendingPathComponent("clean.zip")
         try writeStoredZip([("support/good.sav", Data("PAYLOAD".utf8)), ("support/cache/skip.bin", Data("x".utf8))], to: clean)
-        XCTAssertEqual(try SaveArchiveManager.importSaves(from: clean, gameID: "bo2", supportURL: support, savepointsURL: nil), 1)
+        XCTAssertEqual(try SaveArchiveManager.importSaves(from: clean, titleID: "415608C3", supportURL: support, savepointsURL: nil), 1)
         XCTAssertEqual(try Data(contentsOf: support.appendingPathComponent("good.sav")), Data("PAYLOAD".utf8))
 
         // Corrupt data (CRC mismatch) is rejected.
@@ -2126,7 +2177,7 @@ extension RuntimeHostTests {
         let payload = try XCTUnwrap(bytes.range(of: Data("PAYLOAD".utf8)))
         bytes.replaceSubrange(payload, with: Data("TAMPERD".utf8))
         try bytes.write(to: clean)
-        XCTAssertThrowsError(try SaveArchiveManager.importSaves(from: clean, gameID: "bo2", supportURL: support, savepointsURL: nil)) { error in
+        XCTAssertThrowsError(try SaveArchiveManager.importSaves(from: clean, titleID: "415608C3", supportURL: support, savepointsURL: nil)) { error in
             XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .invalidArchive("CRC mismatch for support/good.sav"))
         }
     }

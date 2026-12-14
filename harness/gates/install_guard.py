@@ -145,14 +145,6 @@ def support_name(app):
     return p.get('RexSupportFolder') or p.get('Metal360SupportName') or p.get('Metal360Game')
 
 
-def legacy_support_names(app):
-    """Legacy support folder names declared in Metal360LegacySupportNames (excluding unsafe or empty names)."""
-    raw = _plist(app).get('Metal360LegacySupportNames')
-    if not isinstance(raw, list):
-        return []
-    return [n for n in raw if isinstance(n, str) and n and '/' not in n and '\\' not in n and n not in ('.', '..')]
-
-
 _HASHED = {}   # (path, dev, ino, size, mtime_ns, ctime_ns) -> md5: a file is read once per install unless it changes
 
 

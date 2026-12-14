@@ -73,13 +73,10 @@ public struct LauncherLibraryScanner: Sendable {
             return nil
         }
 
-        let supportName: String
-        if let rawSupport = (rawPlist["Metal360SupportName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !rawSupport.isEmpty {
-            supportName = rawSupport
-        } else {
-            supportName = gameID
-        }
+        // The support folder is the title id; `Metal360SupportName` is the same value, kept for the C launcher.
+        let titleId = (rawPlist["Metal360TitleID"] as? String).flatMap { TitleID.parse($0) }
+            ?? (rawPlist["Metal360SupportName"] as? String).flatMap { TitleID.parse($0) }
+        let titleKey = titleId ?? gameID
 
         let displayName =
             (rawPlist["CFBundleDisplayName"] as? String)
@@ -99,17 +96,16 @@ public struct LauncherLibraryScanner: Sendable {
         let iconURL = resolveBundleIcon(bundleURL: bundleURL, iconField: rawPlist["CFBundleIconFile"] as? String, fileManager: fm)
         let saveStates = scanSaveStates(
             gameID: gameID,
-            supportName: supportName,
+            titleKey: titleKey,
             savepointsDirectory: applicationSupportDirectory
-                .appendingPathComponent(supportName, isDirectory: true)
+                .appendingPathComponent(titleKey, isDirectory: true)
                 .appendingPathComponent("savepoints", isDirectory: true),
             fileManager: fm
         )
 
         return GameEntry(
             gameID: gameID,
-            titleId: (rawPlist["Metal360TitleID"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-            supportName: supportName,
+            titleId: titleId,
             displayName: displayName,
             bundleIdentifier: bundleIdentifier,
             version: version,
@@ -123,7 +119,7 @@ public struct LauncherLibraryScanner: Sendable {
     /// Scans a `savepoints/` directory for `.rexsp` snapshots (with optional `.json` sidecar metadata).
     public func scanSaveStates(
         gameID: String,
-        supportName: String,
+        titleKey: String,
         savepointsDirectory: URL,
         fileManager fm: FileManager = .default
     ) -> [SaveStateEntry] {
@@ -146,7 +142,7 @@ public struct LauncherLibraryScanner: Sendable {
 
             results.append(SaveStateEntry(
                 gameID: gameID,
-                supportName: supportName,
+                titleKey: titleKey,
                 name: stem,
                 fileURL: fileURL,
                 sizeBytes: size,
@@ -203,7 +199,7 @@ public struct LauncherLibraryScanner: Sendable {
             let metal360Root = documentsDirectory.appendingPathComponent("Metal360", isDirectory: true)
             let assetsURL = metal360Root
                 .appendingPathComponent("Assets", isDirectory: true)
-                .appendingPathComponent(manifest.id, isDirectory: true)
+                .appendingPathComponent(manifest.titleId, isDirectory: true)
             let bookmarksDir = metal360Root.appendingPathComponent("Bookmarks", isDirectory: true)
 
             // Saved Security-Scoped Bookmark first, then Documents `.m360` archives matched by title_id/game_id, then bundled Data/.
@@ -227,7 +223,7 @@ public struct LauncherLibraryScanner: Sendable {
             }
             let artworkURL = resolveModuleArtwork(in: folder, fileManager: fm)
             DiagnosticLogStore.shared?.log(
-                "scan \(manifest.id) (titleId=\(manifest.titleId ?? "none")): source=\(resolved.source.rawValue) path=\(resolved.url?.path ?? "none") m360=\(m360Meta?.badgeSummary ?? "none") artwork=\(artworkURL?.lastPathComponent ?? "none")",
+                "scan \(manifest.id) (titleId=\(manifest.titleId)): source=\(resolved.source.rawValue) path=\(resolved.url?.path ?? "none") m360=\(m360Meta?.badgeSummary ?? "none") artwork=\(artworkURL?.lastPathComponent ?? "none")",
                 category: "assets"
             )
             let savepointsDir = metal360Root
@@ -236,18 +232,18 @@ public struct LauncherLibraryScanner: Sendable {
             // The engine writes snapshots under <user_data_root>/savepoints.
             let engineSavepointsDir = metal360Root
                 .appendingPathComponent("Support", isDirectory: true)
-                .appendingPathComponent(manifest.supportName, isDirectory: true)
+                .appendingPathComponent(manifest.titleId, isDirectory: true)
                 .appendingPathComponent("savepoints", isDirectory: true)
 
             let saveStates = (
                 scanSaveStates(
                     gameID: manifest.id,
-                    supportName: manifest.supportName,
+                    titleKey: manifest.titleId,
                     savepointsDirectory: savepointsDir,
                     fileManager: fm
                 ) + scanSaveStates(
                     gameID: manifest.id,
-                    supportName: manifest.supportName,
+                    titleKey: manifest.titleId,
                     savepointsDirectory: engineSavepointsDir,
                     fileManager: fm
                 )
@@ -256,7 +252,6 @@ public struct LauncherLibraryScanner: Sendable {
             entries.append(GameEntry(
                 gameID: manifest.id,
                 titleId: manifest.titleId,
-                supportName: manifest.supportName,
                 displayName: manifest.displayName,
                 bundleIdentifier: "io.metal360.ios.\(manifest.id)",
                 version: manifest.version,

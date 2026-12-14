@@ -104,10 +104,8 @@ def choose_package(ident: identify.Identity, root: Path, args: argparse.Namespac
                                 Exit.INPUT_REFUSED)
     else:
         entry = packages.match_title(entries, ident.title_id)
-        if entry is None:
-            raise Metal360Error(
-                f"Title {ident.title_id} has no game package; build it without one with --generic, or run: metal360 packages list",
-                Exit.INPUT_REFUSED)
+        if entry is None:   # no package is needed: modules and optional overrides are discovered from the game
+            return {"id": "generic", "status": "auto-discovered", "manifest_checked": False}
     if entry.repo and getattr(args, "dry_run", False):
         return {"id": entry.id, "status": entry.status, "manifest_checked": False}  # a dry run fetches nothing
     if entry.repo:
@@ -187,7 +185,7 @@ def run(args: argparse.Namespace, root: Path) -> int:
     if manifest:
         print(f"App identity: {app_identity.get('bundle_name', manifest.name)}; bundle id "
               f"{packages.effective_bundle_id(manifest, app_identity)}; support folder "
-              f"{packages.effective_support_name(manifest, app_identity)}")
+              f"{ident.title_id}")
     if preserve_from:
         print(f"Preserve existing update data from app clone: {preserve_from.expanduser().resolve()}")
     for item in media.content:

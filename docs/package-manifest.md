@@ -44,7 +44,6 @@ Unknown top-level sections are refused. Allowed: `schema`, `package`, `title`, `
 | `[app].bundle_name` | no | app name (`<bundle_name>.app`) |
 | `[app].bundle_id_suffix` | no | bundle id becomes `io.metal360.<suffix>`; default is the package id |
 | `[app].bundle_id` | no | full bundle id; wins over the suffix (used to keep an existing app's settings and saves) |
-| `[app].support_name` | no | folder name under `~/Library/Application Support` and `~/Library/Logs`; default is the game id |
 | `[app].microphone` | no | text for `NSMicrophoneUsageDescription`; set only if the game uses voice chat |
 | `[dlc].content_types` | no | extra DLC content types, 8 hex digits each |
 | `[native].entry` | no | `RegisterPackage` |
@@ -55,21 +54,20 @@ Refused anywhere in the file, at any depth (`FORBIDDEN_TUNING_KEYS`): `passes`, 
 `optimisation`, `optimization`, `fast_paths`, `fastpath`, `barriers`, `barrier_set`, `hooks`, `hook_set`,
 `stack_range`, `hot_functions`, `setjmp_address`, `longjmp_address`. The core derives all of those.
 
-Known drift: `schema/game-package.schema.json` lists only `bundle_name`, `bundle_id_suffix` and `microphone` under `[app]`
-with `additionalProperties: false`, while `packages/bo1` uses `bundle_id` and `support_name` and the code
-accepts them. The code is authoritative.
+The support, cache and log folder is never configured: it is always the title id (`~/Library/Application Support/<title_id>/`,
+`~/Library/Logs/<title_id>/`). A manifest is optional altogether: without one, `metal360 build` reads the title id,
+companion executables and DLL modules from the game itself (see "Zero-manifest builds" in `docs/package-interface.md`).
 
 ### Example (a package with a second executable and runtime workaround)
 
-`packages/bo1/metal360-package.toml` is the reference: it has `accepted_executables`, one `launch_modules` entry with its
+`packages/41560855/metal360-package.toml` is the reference: it has `accepted_executables`, one `launch_modules` entry with its
 own overrides file, a `[runtime.cvars]` workaround with a debt comment, and `[app]` identity keys. Packages may define named build-time identities under `[app.identities.<name>]` (every in-repo package defines
-`[app.identities.unified]` with `io.metal360.<id>` and support folder `<id>`); `metal360 build ... --identity <name>`
+`[app.identities.unified]` with `io.metal360.<id>`); `metal360 build ... --identity <name>`
 selects one. The ordinary `[app]` identity remains the default.
 
-Packages that support migrating update payloads or legacy support folders declare `[migrate]` with
-`legacy_support_names = [...]` (and optionally `allow_preserve_update = true` and `preserve_update_identities = ["owner"]`).
-`legacy_support_names` is stamped into `Info.plist` as `Metal360LegacySupportNames` and drives one-time, non-destructive,
-collision-safe support-folder migration via `metal360.migrate`. When `allow_preserve_update = true`,
+Packages that support migrating update payloads declare `[migrate]` with `allow_preserve_update = true` (and optionally
+`preserve_update_identities = [...]`). Old per-game support folders (`bo2-360-nx`, `nfsmw`, ...) move to `<title_id>/` with
+`metal360 migrate-saves` (a dry run; add `--apply`). When `allow_preserve_update = true`,
 `metal360 build ... --preserve-update-from <app-clone>` (with a permitted `--identity`, if restricted) carries the
 existing `Contents/Resources/data/update` payload into the new bundle. Pass an app clone; live Launcher and Application
 Support paths are refused. Missing files are cloned into the package. Identical paths are retained once, while a
@@ -93,7 +91,7 @@ schema = 1
 id = "bo1"                     # unique slug
 title_ids = ["41560855"]       # a title id may be claimed by one package only
 status = "planned"             # planned = reserved, not yet buildable; available = gates passed
-path = "packages/bo1"          # in-repo package: path
+path = "packages/41560855"      # in-repo package: path (folder is the title id; a " [name]" suffix is ignored)
 licence = "0BSD"
 # External package instead of path:
 #   repo = "https://github.com/…/….git"

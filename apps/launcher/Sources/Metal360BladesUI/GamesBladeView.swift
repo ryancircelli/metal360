@@ -138,7 +138,7 @@ public struct GamesBladeView: View {
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundStyle(BladesTheme.textPrimary)
                         .lineLimit(1)
-                    Text(game.m360Metadata?.badgeSummary ?? "v\(game.version) • \(game.supportName)")
+                    Text(game.m360Metadata?.badgeSummary ?? "v\(game.version) • \(game.titleKey)")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(game.m360Metadata != nil ? accent : BladesTheme.textSecondary)
                         .lineLimit(1)
@@ -187,7 +187,7 @@ public struct GamesBladeView: View {
                         Text(game.displayName)
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .foregroundStyle(BladesTheme.textPrimary)
-                        Text("\(game.bundleIdentifier) • Support: \(game.supportName)")
+                        Text("\(game.bundleIdentifier) • Support: \(game.titleKey)")
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(BladesTheme.textSecondary)
                         if let m360 = game.m360Metadata {

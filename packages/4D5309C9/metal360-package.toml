@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: 0BSD
+schema = 1
+
+[package]
+id = "fh1"
+name = "Forza Horizon"
+version = "0.1.0"
+core_api = ">=2,<3"
+licence = "0BSD"
+
+[title]
+title_ids = ["4D5309C9"]
+executable = "default.xex"
+accepted_executables = [
+  { sha256 = "db40df605ade49a612b35a7a24c38f6004bcb17a88ed6b48288de16df9e3987c", label = "USA disc, default.xex" },
+]
+[codegen]
+overrides = "overrides.toml"
+# The disc also carries two facade modules the game loads at run time.
+modules = [
+  { file = "SpeechFacade_default.xex", sha256 = "d54f6aae6ae2fd6da9b8c37d48f0a6bb295caa18ad82d0d9df66026141a41594", overrides = "speech-overrides.toml" },
+  { file = "XMediaFacade_default.xex", sha256 = "ed285beefeafcdc90cf64d6085d19c874e3f1e15072c12cdf9ba2237c88e2ce5", overrides = "xmedia-overrides.toml" },
+]
+
+# Defaults only; the user's settings file wins.
+[runtime.cvars]
+# Debt (presentation clock): the game presents every 2nd vblank, so a 60 Hz guest vblank caps it at 30 fps and
+# 120 Hz gives about 58 fps at correct sim speed. The core fix is a guest vblank clock independent of the host display.
+video_mode_refresh_rate = 120
+# Debt (GPU defaults): without it about 540 draws per session are dropped for an "invalid" vertex fetch constant
+# (missing geometry). Drawing them anyway should be the core's normal behaviour.
+gpu_allow_invalid_fetch_constants = true
+# The motion-blur velocity shader reads c253.w as its threshold; the game leaves it 0, so blur smears everything.
+metal_shader_constants = "ps E68FE55ECD482EC5 253 3 0.5"
+
+[guide]
+[[guide.pages]]
+title = "Forza Horizon"
+description = "Settings for Forza Horizon."
+
+[[guide.pages.settings]]
+label = "Speed Blur Fix"
+cvar = "gpu.metal.shader_constants"
+type = "choice"
+choices = ["ps E68FE55ECD482EC5 253 3 0.5", "ps E68FE55ECD482EC5 253 3 0"]
+labels = ["On", "Off"]
+description = "Keeps the speed blur off the car and the parts of the scene it should not touch."
+
+[[guide.pages.settings]]
+label = "Draw All Geometry"
+cvar = "gpu.metal.gpu_allow_invalid_fetch_constants"
+type = "toggle"
+description = "Draws objects the game marks oddly instead of dropping them. Off leaves holes in the world."
+
+[[guide.pages.settings]]
+label = "Remember Controllers"
+cvar = "hid.remember_slots"
+type = "toggle"
+description = "A controller that drops out gets its player back when it comes back on."
+
+[[guide.pages.settings]]
+label = "Auto Exposure"
+cvar = "gpu.metal.resolve_read_watch"
+type = "toggle"
+description = "Reads GPU resolve data when the game asks for it, keeping exposure and thumbnails current."
+
+[[guide.pages.settings]]
+label = "Refresh Rate"
+cvar = "ui.video_mode_refresh_rate"
+type = "choice"
+choices = ["60", "120"]
+description = "The game draws every second refresh: 120 Hz gives about 60 fps at the right speed. Takes effect after restart."
+
+[app]
+bundle_name = "Forza Horizon"
+# Explicit unified identity: the old fh1-360 profile was written under another user id and the game rejects it,
+# so fh1 uses the unified io.metal360.fh1 / fh1 identity by default.
+bundle_id = "io.metal360.fh1"
+
+[app.identities.unified]
+bundle_id = "io.metal360.fh1"
+
+[app.identities.owner]
+bundle_id = "io.github.ryancircelli.fh1-360"
