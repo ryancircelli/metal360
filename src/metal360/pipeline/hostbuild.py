@@ -75,7 +75,7 @@ def buildq_path() -> str | None:
     return shutil.which("buildq")
 
 
-def ccache_cmake_args(existing_args=(), env=None, which=shutil.which) -> list[str]:
+def ccache_cmake_args(existing_args=(), env=None, which=None) -> list[str]:
     """Return CMake ccache launcher flags when ccache is available and not disabled or already configured."""
     environ = os.environ if env is None else env
     if environ.get("METAL360_NO_CCACHE") == "1":
@@ -87,7 +87,7 @@ def ccache_cmake_args(existing_args=(), env=None, which=shutil.which) -> list[st
         for arg in existing_args
     ):
         return []
-    if not which("ccache"):
+    if not (which or shutil.which)("ccache"):  # resolve at call time so patching shutil.which works
         return []
     return [
         "-DCMAKE_C_COMPILER_LAUNCHER=ccache",

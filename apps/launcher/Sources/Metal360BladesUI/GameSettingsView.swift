@@ -28,8 +28,8 @@ private enum TriStateOverride: Int, CaseIterable, Identifiable {
     init(boolValue: Bool?) {
         switch boolValue {
         case nil: self = .global
-        case true: self = .on
-        case false: self = .off
+        case .some(true): self = .on
+        case .some(false): self = .off
         }
     }
 
