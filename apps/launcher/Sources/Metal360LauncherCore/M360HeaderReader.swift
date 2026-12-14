@@ -130,6 +130,47 @@ public struct M360ArchiveMetadata: Equatable, Hashable, Codable, Sendable {
     }
 }
 
+/// Storage-inspector view of an `.m360` TOC: per-DLC sizes, embedded shader seed / prebuild files and cover art.
+public struct M360ArchiveSummary: Equatable, Sendable {
+    public struct Package: Equatable, Sendable {
+        public let name: String
+        public let size: UInt64
+
+        public init(name: String, size: UInt64) {
+            self.name = name
+            self.size = size
+        }
+    }
+
+    public let totalSize: UInt64
+    public let discCount: Int
+    /// TOC `update_label` (e.g. `"TU2"`), `"TU"` when only an `update` mount exists, else `nil`.
+    public let updateLabel: String?
+    /// TOC `dlc_count` (authoritative), falling back to the number of `content` packages.
+    public let dlcCount: Int
+    /// `content` packages (Xbox 360 `<profile>/<TID>/<type>/<package>/…` folders), largest first.
+    public let dlcs: [Package]
+    public let shaderSeedFileCount: Int
+    public let shaderSeedBytes: UInt64
+    public let shaderPrebuildFileCount: Int
+    public let shaderPrebuildBytes: UInt64
+    public let hasCover: Bool
+
+    public var hasShaderSeed: Bool { shaderSeedFileCount > 0 }
+    public var hasShaderPrebuild: Bool { shaderPrebuildFileCount > 0 }
+
+    /// e.g. `"16.4 GB • TU2 • 8 DLCs • Shader Seed Embedded"`.
+    public var summaryLine: String {
+        var parts = [M360ArchiveMetadata.formatByteCount(totalSize)]
+        if let updateLabel { parts.append(updateLabel) }
+        if dlcCount > 0 { parts.append("\(dlcCount) DLC\(dlcCount == 1 ? "" : "s")") }
+        if discCount > 1 { parts.append("\(discCount) Discs") }
+        if hasShaderSeed { parts.append("Shader Seed Embedded") }
+        if hasShaderPrebuild { parts.append("Shader Prebuild Embedded") }
+        return parts.joined(separator: " • ")
+    }
+}
+
 /// Errors thrown while validating an `.m360` header and TOC.
 public enum M360ReaderError: Error, Equatable, LocalizedError, Sendable {
     case unreadable(String)
@@ -238,6 +279,53 @@ public enum M360HeaderReader {
             payloadAlign: parsed.payloadAlign,
             entryCount: rawTOC.entries.count,
             cover: cover ?? iconFallback
+        )
+    }
+
+    /// Reads the validated TOC (no payload bytes) and tallies DLC packages, shader seed / prebuild files and cover art.
+    public static func readSummary(at url: URL) throws -> M360ArchiveSummary {
+        let parsed = try readValidatedTOC(at: url)
+        let toc = parsed.toc
+        var packageSizes: [String: UInt64] = [:]
+        var seedCount = 0, prebuildCount = 0
+        var seedBytes: UInt64 = 0, prebuildBytes: UInt64 = 0
+        var hasCover = false
+        for entry in toc.entries {
+            let mount = entry.mount.lowercased()
+            let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            if mount == "content", parts.count > 1 {
+                // Xbox 360 layout `<profile>/<TID>/<content type>/<package>/<file>`; flat packs use the top folder.
+                let name = parts.count >= 5 ? parts[3] : parts[0]
+                packageSizes[name, default: 0] &+= entry.size
+            } else if mount == "meta" {
+                let lower = parts.joined(separator: "/").lowercased()
+                if lower.hasPrefix("shader_seed/") {
+                    seedCount += 1
+                    seedBytes &+= entry.size
+                } else if lower.hasPrefix("shader_prebuild/") {
+                    prebuildCount += 1
+                    prebuildBytes &+= entry.size
+                } else if parts.count == 1, entry.size > 0, lower.hasPrefix("cover.") || lower.hasPrefix("icon.") {
+                    hasCover = true
+                }
+            }
+        }
+        let packages = packageSizes
+            .map { M360ArchiveSummary.Package(name: $0.key, size: $0.value) }
+            .sorted { $0.size != $1.size ? $0.size > $1.size : $0.name < $1.name }
+        let mounts = (toc.mounts ?? []).map { $0.lowercased() }
+        let label = toc.update_label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return M360ArchiveSummary(
+            totalSize: parsed.totalSize,
+            discCount: max(1, toc.disc_count ?? 1),
+            updateLabel: (label?.isEmpty == false) ? label : (mounts.contains("update") ? "TU" : nil),
+            dlcCount: toc.dlc_count ?? packages.count,
+            dlcs: packages,
+            shaderSeedFileCount: seedCount,
+            shaderSeedBytes: seedBytes,
+            shaderPrebuildFileCount: prebuildCount,
+            shaderPrebuildBytes: prebuildBytes,
+            hasCover: hasCover
         )
     }
 

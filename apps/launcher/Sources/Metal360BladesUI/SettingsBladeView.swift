@@ -7,6 +7,8 @@ import SwiftUI
 public struct SettingsBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     private let accent = BladesTheme.accent(for: .settings)
+    @State private var storageUsage = GameStorageBreakdown()
+    @State private var freeBytes: UInt64?
 
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
@@ -21,6 +23,34 @@ public struct SettingsBladeView: View {
                 libraryStorageCard
                 diagnosticsCard
             }
+        }
+        .onAppear(perform: refreshStorageOverview)
+    }
+
+    private func refreshStorageOverview() {
+        let overview = viewModel.storageOverview()
+        storageUsage = overview.usage
+        freeBytes = overview.freeBytes
+    }
+
+    /// Compact totals across every title: archives, shader caches, saves, plus device free space.
+    private var storageOverviewRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("Storage Overview", systemImage: "internaldrive.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                Spacer()
+                if let freeBytes {
+                    Text("\(M360ArchiveMetadata.formatByteCount(freeBytes)) free")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(accent)
+                }
+            }
+            Text("Archives \(M360ArchiveMetadata.formatByteCount(storageUsage.archiveBytes)) • Shader caches \(M360ArchiveMetadata.formatByteCount(storageUsage.shaderCacheBytes)) • Saves \(M360ArchiveMetadata.formatByteCount(storageUsage.savesBytes))")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(BladesTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -185,6 +215,7 @@ public struct SettingsBladeView: View {
 
                 BladeActionButton("Rescan Folders", systemImage: "arrow.clockwise", accent: accent, isPrimary: false) {
                     viewModel.refreshLibrary()
+                    refreshStorageOverview()
                 }
                 #else
                 Label("iOS Retail Archive Import (.m360)", systemImage: "opticaldisc.fill")
@@ -195,8 +226,11 @@ public struct SettingsBladeView: View {
                     .foregroundStyle(BladesTheme.textSecondary)
                 BladeActionButton("Refresh Library", systemImage: "arrow.clockwise", accent: accent) {
                     viewModel.refreshLibrary()
+                    refreshStorageOverview()
                 }
                 #endif
+                Divider().overlay(Color.white.opacity(0.08))
+                storageOverviewRow
             }
         }
     }

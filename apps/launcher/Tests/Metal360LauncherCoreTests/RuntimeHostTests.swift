@@ -20,6 +20,33 @@ nonisolated(unsafe) private var fakeShutdownSignal: DispatchSemaphore?
 nonisolated(unsafe) private var fakeIgnoreShutdown = false
 nonisolated(unsafe) private var fakeShaderProgress: (UInt32, UInt32, UInt32, UInt32) = (0, 0, 0, 0)
 nonisolated(unsafe) private var fakeGameRegistrarHistory: [UInt] = []
+nonisolated(unsafe) private var fakePrecompileCalls: [(m360: String?, seed: String?, cache: String, titleID: UInt32)] = []
+nonisolated(unsafe) private var fakePrecompileResult: Int32 = 0
+nonisolated(unsafe) private var fakePrecompileBlocksUntilCancel = false
+nonisolated(unsafe) private var fakePrecompileCancelSignal = DispatchSemaphore(value: 0)
+nonisolated(unsafe) private var fakePrecompileCancelCalls = 0
+
+/// Mirrors the engine's headless precompile ABI: publishes progress, then either returns `fakePrecompileResult` or blocks until
+/// `rex_shader_precompile_cancel()` and returns `1` (progress saved).
+private let fakePrecompile: Metal360RuntimeBridge.MetalPrecompileM360ShadersFunction = { m360, seed, cache, titleID in
+    fakeABILock.lock()
+    fakePrecompileCalls.append((m360.map { String(cString: $0) }, seed.map { String(cString: $0) }, cache.map { String(cString: $0) } ?? "", titleID))
+    fakeShaderProgress = (0, 5888, 4468, 1)
+    let blocks = fakePrecompileBlocksUntilCancel
+    let result = fakePrecompileResult
+    let signal = fakePrecompileCancelSignal
+    fakeABILock.unlock()
+    guard blocks else { return result }
+    return signal.wait(timeout: .now() + 5) == .success ? 1 : -99
+}
+
+private let fakePrecompileCancel: Metal360RuntimeBridge.ShaderPrecompileCancelFunction = {
+    fakeABILock.lock()
+    fakePrecompileCancelCalls += 1
+    let signal = fakePrecompileCancelSignal
+    fakeABILock.unlock()
+    signal.signal()
+}
 
 private let fakeSetGameRegistrar: Metal360RuntimeBridge.IOSSetGameRegistrarFunction = { fn in
     fakeABILock.lock()
@@ -199,6 +226,11 @@ final class RuntimeHostTests: XCTestCase {
         fakeIgnoreShutdown = false
         fakeShaderProgress = (0, 0, 0, 0)
         fakeGameRegistrarHistory = []
+        fakePrecompileCalls = []
+        fakePrecompileResult = 0
+        fakePrecompileBlocksUntilCancel = false
+        fakePrecompileCancelSignal = DispatchSemaphore(value: 0)
+        fakePrecompileCancelCalls = 0
         fakeABILock.unlock()
     }
 
@@ -1802,5 +1834,323 @@ private final class ResultBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return try result?.get()
+    }
+}
+
+// MARK: - Headless shader precompile, storage inspector, save export / import
+
+extension RuntimeHostTests {
+    private func precompileBridge(withPrecompile: Bool = true) -> (Metal360RuntimeBridge, FakeResolver) {
+        let resolver = FakeResolver()
+        resolver.symbols[Metal360RuntimeSymbol.shaderProgressGet] = unsafeBitCast(fakeShaderProgressGet, to: UnsafeMutableRawPointer.self)
+        if withPrecompile {
+            resolver.symbols[Metal360RuntimeSymbol.metalPrecompileM360Shaders] = unsafeBitCast(fakePrecompile, to: UnsafeMutableRawPointer.self)
+            resolver.symbols[Metal360RuntimeSymbol.shaderPrecompileCancel] = unsafeBitCast(fakePrecompileCancel, to: UnsafeMutableRawPointer.self)
+        }
+        return (Metal360RuntimeBridge(resolver: resolver), resolver)
+    }
+
+    private var precompileRequest: ShaderPrecompileRequest {
+        ShaderPrecompileRequest(m360Path: "/a/bo2.m360", fallbackSeedDir: nil, cacheDir: "/s/cache", titleID: 0x4156_08C3)
+    }
+
+    @MainActor
+    private func waitFor(_ session: ShaderPrecompileSession, _ phase: ShaderPrecompileSession.Phase, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<300 where session.phase != phase {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(session.phase, phase, file: file, line: line)
+    }
+
+    @MainActor
+    func testHeadlessPrecompileRunsToCompletionWithProgress() async {
+        let (bridge, _) = precompileBridge()
+        XCTAssertFalse(bridge.supportsHeadlessShaderPrecompile)
+        XCTAssertTrue(bridge.bindShaderPrecompile(candidateLibraries: []))
+        XCTAssertTrue(bridge.supportsHeadlessShaderPrecompile)
+
+        let session = ShaderPrecompileSession(bridge: bridge, request: precompileRequest, pollInterval: 0.01)
+        session.start()
+        await waitFor(session, .completed)
+        XCTAssertEqual(session.lastResultCode, 0)
+        let calls = fakeABILock.withLock { fakePrecompileCalls }
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.m360, "/a/bo2.m360")
+        XCTAssertNil(calls.first?.seed)
+        XCTAssertEqual(calls.first?.cache, "/s/cache")
+        XCTAssertEqual(calls.first?.titleID, 0x4156_08C3)
+        XCTAssertEqual(session.progress.seedQueued, 5888)
+        XCTAssertEqual(session.statusText, "All 5,888 shaders warmed")
+    }
+
+    @MainActor
+    func testHeadlessPrecompilePauseReturnsOneThenResumes() async {
+        let (bridge, _) = precompileBridge()
+        bridge.bindShaderPrecompile(candidateLibraries: [])
+        fakeABILock.withLock { fakePrecompileBlocksUntilCancel = true }
+
+        let session = ShaderPrecompileSession(bridge: bridge, request: precompileRequest, pollInterval: 0.01)
+        session.start()
+        XCTAssertEqual(session.phase, .running)
+        for _ in 0..<300 where session.progress.seedQueued == 0 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(session.statusText, "Warming 1,420 / 5,888 shaders… • 24%")
+
+        session.pause()
+        XCTAssertEqual(session.phase, .pausing)
+        await waitFor(session, .paused)
+        XCTAssertEqual(session.lastResultCode, 1)
+        XCTAssertEqual(session.statusText, "Paused (progress saved) — tap Resume")
+        XCTAssertGreaterThanOrEqual(fakeABILock.withLock { fakePrecompileCancelCalls }, 1)
+
+        fakeABILock.withLock { fakePrecompileBlocksUntilCancel = false }
+        session.resume()
+        await waitFor(session, .completed)
+        XCTAssertEqual(fakeABILock.withLock { fakePrecompileCalls.count }, 2)
+    }
+
+    @MainActor
+    func testHeadlessPrecompileAutoPausesInBackgroundAndResumesOnReturn() async {
+        let (bridge, _) = precompileBridge()
+        bridge.bindShaderPrecompile(candidateLibraries: [])
+        fakeABILock.withLock { fakePrecompileBlocksUntilCancel = true }
+        let session = ShaderPrecompileSession(bridge: bridge, request: precompileRequest, pollInterval: 0.01)
+
+        // A system resume without a system pause does nothing.
+        session.systemResume()
+        XCTAssertEqual(session.phase, .idle)
+
+        session.start()
+        session.systemPause()
+        XCTAssertEqual(session.phase, .pausing)
+        XCTAssertEqual(fakeABILock.withLock { fakePrecompileCancelCalls }, 1)
+        for _ in 0..<300 where fakeABILock.withLock({ fakePrecompileCalls.isEmpty }) {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        // Back in the foreground before the engine returned: resumes as soon as it reports `1`.
+        fakeABILock.withLock { fakePrecompileBlocksUntilCancel = false }
+        session.systemResume()
+        await waitFor(session, .completed)
+        XCTAssertEqual(fakeABILock.withLock { fakePrecompileCalls.count }, 2)
+    }
+
+    @MainActor
+    func testHeadlessPrecompileFallsBackWhenSymbolAbsent() async throws {
+        let (bridge, resolver) = precompileBridge(withPrecompile: false)
+        let lib = tempRoot.appendingPathComponent("Frameworks/librexgpu-xenos-metal.dylib")
+        try write("stub", to: lib)
+
+        XCTAssertFalse(bridge.bindShaderPrecompile(candidateLibraries: [lib, tempRoot.appendingPathComponent("missing.dylib")]))
+        XCTAssertEqual(resolver.openedPaths, [lib.path])
+        XCTAssertFalse(bridge.supportsHeadlessShaderPrecompile)
+        XCTAssertNil(bridge.precompileM360Shaders(m360Path: nil, fallbackSeedDir: nil, cacheDir: "/c", titleID: 0))
+        XCTAssertFalse(bridge.cancelShaderPrecompile())
+
+        let session = ShaderPrecompileSession(bridge: bridge, request: precompileRequest)
+        session.start()
+        XCTAssertEqual(session.phase, .unavailable)
+        XCTAssertEqual(fakeABILock.withLock { fakePrecompileCalls.count }, 0)
+    }
+
+    @MainActor
+    func testHeadlessPrecompileErrorCodeBecomesFailure() async {
+        let (bridge, _) = precompileBridge()
+        bridge.bindShaderPrecompile(candidateLibraries: [])
+        fakeABILock.withLock { fakePrecompileResult = -3 }
+        let session = ShaderPrecompileSession(bridge: bridge, request: precompileRequest, pollInterval: 0.01)
+        session.start()
+        await waitFor(session, .failed(Metal360RuntimeBridge.shaderPrecompileErrorDescription(-3)))
+        XCTAssertTrue(session.statusText.contains("No shader seed"))
+    }
+
+    func testArchiveSummaryReportsDLCsShaderSeedPrebuildAndCover() throws {
+        let m360URL = tempRoot.appendingPathComponent("bo2.m360")
+        let dlcRoot = "0000000000000000/415608C3/00000002"
+        try writeSyntheticM360(
+            to: m360URL,
+            dlcCount: 2,
+            entries: [
+                ("game", "default_mp.xex", Data("XEX2".utf8)),
+                ("update", "default_mp.xexp", Data("TU2".utf8)),
+                ("content", "\(dlcRoot)/PKG_A/a.ff", Data(count: 100)),
+                ("content", "\(dlcRoot)/PKG_A/b.ff", Data(count: 50)),
+                ("content", "\(dlcRoot)/PKG_B/c.ff", Data(count: 20)),
+                ("meta", "shader_seed/415608C3.xsh", Data(count: 30)),
+                ("meta", "shader_seed/415608C3.metal.xpso", Data(count: 12)),
+                ("meta", "shader_prebuild/415608C3.binarchive", Data(count: 64)),
+                ("meta", "cover.png", Data([0x89, 0x50, 0x4E, 0x47])),
+            ]
+        )
+        let summary = try M360HeaderReader.readSummary(at: m360URL)
+        XCTAssertEqual(summary.dlcCount, 2)
+        XCTAssertEqual(summary.dlcs, [.init(name: "PKG_A", size: 150), .init(name: "PKG_B", size: 20)])
+        XCTAssertEqual(summary.updateLabel, "TU2")
+        XCTAssertEqual(summary.shaderSeedFileCount, 2)
+        XCTAssertEqual(summary.shaderSeedBytes, 42)
+        XCTAssertTrue(summary.hasShaderPrebuild)
+        XCTAssertEqual(summary.shaderPrebuildBytes, 64)
+        XCTAssertTrue(summary.hasCover)
+        XCTAssertEqual(summary.totalSize, try M360HeaderReader.readMetadata(at: m360URL).totalSize)
+        XCTAssertTrue(summary.summaryLine.hasSuffix("• TU2 • 2 DLCs • Shader Seed Embedded • Shader Prebuild Embedded"))
+
+        let bare = tempRoot.appendingPathComponent("bare.m360")
+        try writeSyntheticM360(to: bare, updateLabel: nil, entries: [("game", "default.xex", Data("XEX2".utf8))])
+        let bareSummary = try M360HeaderReader.readSummary(at: bare)
+        XCTAssertFalse(bareSummary.hasShaderSeed || bareSummary.hasShaderPrebuild || bareSummary.hasCover)
+        XCTAssertNil(bareSummary.updateLabel)
+        XCTAssertTrue(bareSummary.dlcs.isEmpty)
+    }
+
+    func testStorageBreakdownAndLocalArchiveDeleteKeepsSaves() throws {
+        let assets = tempRoot.appendingPathComponent("Documents/Metal360/Assets", isDirectory: true)
+        let support = tempRoot.appendingPathComponent("Documents/Metal360/Support/bo2", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/Savepoints/bo2", isDirectory: true)
+        let archive = assets.appendingPathComponent("bo2.m360")
+        try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+        try Data(count: 4096).write(to: archive)
+        try fm.createDirectory(at: support.appendingPathComponent("cache"), withIntermediateDirectories: true)
+        try Data(count: 100).write(to: support.appendingPathComponent("cache/shaders.binarchive"))
+        try fm.createDirectory(at: support.appendingPathComponent("saves"), withIntermediateDirectories: true)
+        try Data(count: 10).write(to: support.appendingPathComponent("saves/profile.sav"))
+        try fm.createDirectory(at: savepoints, withIntermediateDirectories: true)
+        try Data(count: 5).write(to: savepoints.appendingPathComponent("slot1.rexsp"))
+
+        let breakdown = GameStorageManager.breakdown(archiveURL: archive, supportURL: support, savepointsURL: savepoints)
+        XCTAssertEqual(breakdown, GameStorageBreakdown(archiveBytes: 4096, shaderCacheBytes: 100, savesBytes: 15))
+        XCTAssertEqual(breakdown.totalBytes, 4211)
+
+        // Files outside Assets (bookmarked iCloud files, bundled data) and symlinks escaping it are refused.
+        let external = tempRoot.appendingPathComponent("iCloud/bo2.m360")
+        try fm.createDirectory(at: external.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: 8).write(to: external)
+        let link = assets.appendingPathComponent("linked.m360")
+        try fm.createSymbolicLink(at: link, withDestinationURL: external)
+        for url in [external, link, support.appendingPathComponent("saves/profile.sav")] {
+            XCTAssertThrowsError(try GameStorageManager.deleteLocalArchive(url, assetsRoot: assets)) { error in
+                XCTAssertEqual(error as? GameStorageManager.StorageError, .notALocalCopy(url.lastPathComponent))
+            }
+        }
+        XCTAssertTrue(fm.fileExists(atPath: external.path))
+
+        XCTAssertTrue(GameStorageManager.isLocalArchiveCopy(archive, assetsRoot: assets))
+        XCTAssertEqual(try GameStorageManager.deleteLocalArchive(archive, assetsRoot: assets), 4096)
+        XCTAssertFalse(fm.fileExists(atPath: archive.path))
+        XCTAssertTrue(fm.fileExists(atPath: support.appendingPathComponent("saves/profile.sav").path))
+        XCTAssertTrue(fm.fileExists(atPath: support.appendingPathComponent("cache/shaders.binarchive").path))
+        XCTAssertTrue(fm.fileExists(atPath: savepoints.appendingPathComponent("slot1.rexsp").path))
+        XCTAssertEqual(
+            GameStorageManager.breakdown(archiveURL: nil, supportURL: support, savepointsURL: savepoints),
+            GameStorageBreakdown(archiveBytes: 0, shaderCacheBytes: 100, savesBytes: 15)
+        )
+        XCTAssertNotNil(GameStorageManager.availableCapacityBytes(at: tempRoot))
+    }
+
+    func testSaveExportImportRoundTripSkipsShaderCache() throws {
+        let support = tempRoot.appendingPathComponent("mac/Support/bo2", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("mac/Savepoints/bo2", isDirectory: true)
+        let profile = Data((0..<4000).map { UInt8($0 % 7) })
+        try fm.createDirectory(at: support.appendingPathComponent("content/0000000000000000"), withIntermediateDirectories: true)
+        try profile.write(to: support.appendingPathComponent("content/0000000000000000/profile.sav"))
+        try fm.createDirectory(at: support.appendingPathComponent("cache"), withIntermediateDirectories: true)
+        try Data(count: 2048).write(to: support.appendingPathComponent("cache/shaders.binarchive"))
+        try fm.createDirectory(at: savepoints, withIntermediateDirectories: true)
+        try Data("snap".utf8).write(to: savepoints.appendingPathComponent("slot1.rexsp"))
+
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.year = 2026; components.month = 12; components.day = 14; components.hour = 12
+        let zip = try SaveArchiveManager.exportSaves(
+            gameID: "bo2", supportName: "bo2", supportURL: support, savepointsURL: savepoints,
+            to: tempRoot.appendingPathComponent("exports"), date: try XCTUnwrap(components.date)
+        )
+        XCTAssertEqual(zip.lastPathComponent, "bo2-saves-20261214.zip")
+
+        // Restore on the "other device", over an older save that must be replaced.
+        let phoneSupport = tempRoot.appendingPathComponent("phone/Support/bo2", isDirectory: true)
+        let phoneSavepoints = tempRoot.appendingPathComponent("phone/Savepoints/bo2", isDirectory: true)
+        try fm.createDirectory(at: phoneSupport.appendingPathComponent("content/0000000000000000"), withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: phoneSupport.appendingPathComponent("content/0000000000000000/profile.sav"))
+        let restored = try SaveArchiveManager.importSaves(
+            from: zip, gameID: "bo2", supportURL: phoneSupport, savepointsURL: phoneSavepoints
+        )
+        XCTAssertEqual(restored, 2)
+        XCTAssertEqual(try Data(contentsOf: phoneSupport.appendingPathComponent("content/0000000000000000/profile.sav")), profile)
+        XCTAssertEqual(try Data(contentsOf: phoneSavepoints.appendingPathComponent("slot1.rexsp")), Data("snap".utf8))
+        XCTAssertFalse(fm.fileExists(atPath: phoneSupport.appendingPathComponent("cache").path))
+
+        XCTAssertThrowsError(try SaveArchiveManager.importSaves(
+            from: zip, gameID: "nfsmw", supportURL: phoneSupport, savepointsURL: phoneSavepoints
+        )) { error in
+            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .wrongGame(expected: "nfsmw", found: "bo2"))
+        }
+
+        let empty = tempRoot.appendingPathComponent("empty/Support/x", isDirectory: true)
+        try fm.createDirectory(at: empty.appendingPathComponent("cache"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try SaveArchiveManager.exportSaves(
+            gameID: "x", supportName: "x", supportURL: empty, savepointsURL: nil, to: tempRoot
+        )) { error in
+            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .nothingToExport)
+        }
+    }
+
+    func testSaveImportRejectsZipSlipAndWritesNothing() throws {
+        XCTAssertEqual(SaveArchiveManager.safeRelativeComponents("./bo2-saves//support/a.sav"), ["bo2-saves", "support", "a.sav"])
+        for bad in ["../evil.sav", "support/../../evil.sav", "/etc/evil", "C:\\evil.sav", "support\\..\\..\\evil"] {
+            XCTAssertNil(SaveArchiveManager.safeRelativeComponents(bad), bad)
+        }
+
+        let support = tempRoot.appendingPathComponent("Support/bo2", isDirectory: true)
+        let zip = tempRoot.appendingPathComponent("evil.zip")
+        try writeStoredZip([
+            ("support/good.sav", Data("good".utf8)),
+            ("support/../../../escaped.sav", Data("evil".utf8)),
+        ], to: zip)
+        XCTAssertThrowsError(try SaveArchiveManager.importSaves(
+            from: zip, gameID: "bo2", supportURL: support, savepointsURL: nil
+        )) { error in
+            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .unsafePath("support/../../../escaped.sav"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: support.appendingPathComponent("good.sav").path))
+        XCTAssertFalse(fm.fileExists(atPath: tempRoot.appendingPathComponent("escaped.sav").path))
+
+        // A clean hand-made (stored, no top folder) archive imports fine.
+        let clean = tempRoot.appendingPathComponent("clean.zip")
+        try writeStoredZip([("support/good.sav", Data("PAYLOAD".utf8)), ("support/cache/skip.bin", Data("x".utf8))], to: clean)
+        XCTAssertEqual(try SaveArchiveManager.importSaves(from: clean, gameID: "bo2", supportURL: support, savepointsURL: nil), 1)
+        XCTAssertEqual(try Data(contentsOf: support.appendingPathComponent("good.sav")), Data("PAYLOAD".utf8))
+
+        // Corrupt data (CRC mismatch) is rejected.
+        var bytes = try Data(contentsOf: clean)
+        let payload = try XCTUnwrap(bytes.range(of: Data("PAYLOAD".utf8)))
+        bytes.replaceSubrange(payload, with: Data("TAMPERD".utf8))
+        try bytes.write(to: clean)
+        XCTAssertThrowsError(try SaveArchiveManager.importSaves(from: clean, gameID: "bo2", supportURL: support, savepointsURL: nil)) { error in
+            XCTAssertEqual(error as? SaveArchiveManager.ArchiveError, .invalidArchive("CRC mismatch for support/good.sav"))
+        }
+    }
+
+    /// Minimal stored-only zip writer so tests can craft hostile entry names.
+    private func writeStoredZip(_ files: [(name: String, data: Data)], to url: URL) throws {
+        func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
+        func le32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
+        var out = Data()
+        var central = Data()
+        for file in files {
+            let name = Data(file.name.utf8)
+            let crc = Int(M360HeaderReader.crc32(file.data))
+            let offset = out.count
+            out += le32(0x0403_4B50) + le16(20) + le16(0) + le16(0) + le16(0) + le16(0)
+            out += le32(crc) + le32(file.data.count) + le32(file.data.count) + le16(name.count) + le16(0) + name + file.data
+            central += le32(0x0201_4B50) + le16(20) + le16(20) + le16(0) + le16(0) + le16(0) + le16(0)
+            central += le32(crc) + le32(file.data.count) + le32(file.data.count) + le16(name.count)
+            central += le16(0) + le16(0) + le16(0) + le16(0) + le32(0) + le32(offset) + name
+        }
+        let cdOffset = out.count
+        out += central
+        out += le32(0x0605_4B50) + le16(0) + le16(0) + le16(files.count) + le16(files.count)
+        out += le32(central.count) + le32(cdOffset) + le16(0)
+        try out.write(to: url)
     }
 }

@@ -36,6 +36,8 @@ public struct Metal360IOSLayout: Equatable, Sendable {
     public var bundledDataRootURL: URL { appBundleURL.appendingPathComponent("Data", isDirectory: true) }
     public var seedSupportRootURL: URL { appBundleURL.appendingPathComponent("SeedSupport", isDirectory: true) }
     public var shaderPrebuildRootURL: URL { appBundleURL.appendingPathComponent("ShaderPrebuild", isDirectory: true) }
+    /// Bundled shader seeds (`<TID>.xsh` + `<TID>.metal.xpso`) packed by `pack_ios_game_ipa.py --shader-seed-dir`.
+    public var bundledShaderSeedURL: URL { appBundleURL.appendingPathComponent("shader_seed", isDirectory: true) }
 
     public var metal360RootURL: URL { documentsURL.appendingPathComponent("Metal360", isDirectory: true) }
     public var assetsRootURL: URL { metal360RootURL.appendingPathComponent("Assets", isDirectory: true) }

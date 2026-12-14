@@ -2,6 +2,7 @@
 
 import Metal360LauncherCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 #if os(macOS)
 import AppKit
@@ -87,6 +88,16 @@ public struct GameSettingsView: View {
     @State private var shaderCacheBytes: UInt64 = 0
     @State private var shaderCacheStatusText: String = "Not yet compiled"
     @State private var showClearCacheConfirmation: Bool = false
+    @State private var precompileSession: ShaderPrecompileSession?
+    @State private var archiveSummary: M360ArchiveSummary?
+    @State private var storage = GameStorageBreakdown()
+    @State private var localArchiveURL: URL?
+    @State private var showDeleteArchiveConfirmation = false
+    @State private var showSaveImporter = false
+    @State private var pendingSaveImportURL: URL?
+    #if os(iOS)
+    @State private var sharedSavesURL: URL?
+    #endif
 
     private let accent = BladesTheme.accent(for: .games)
 
@@ -109,6 +120,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     gameHeaderCard
                     videoAndShadersCard
+                    storageCard
                     #if os(iOS)
                     controlsCard
                     gameArchiveCard
@@ -136,6 +148,65 @@ public struct GameSettingsView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             refreshShaderCacheStatus()
+            refreshStorage()
+        }
+        .sheet(isPresented: Binding(
+            get: { precompileSession != nil },
+            set: { if !$0 { closePrecompileSheet() } }
+        )) {
+            if let session = precompileSession {
+                ShaderPrecompileSheet(
+                    session: session,
+                    gameName: liveGame.displayName,
+                    onFallbackLaunch: {
+                        precompileSession = nil
+                        launchAndPrecompile()
+                    },
+                    onClose: closePrecompileSheet
+                )
+            }
+        }
+        #if os(iOS)
+        .sheet(isPresented: Binding(get: { sharedSavesURL != nil }, set: { if !$0 { sharedSavesURL = nil } })) {
+            if let url = sharedSavesURL {
+                ActivityShareSheet(url: url)
+            }
+        }
+        #endif
+        .fileImporter(isPresented: $showSaveImporter, allowedContentTypes: [.zip]) { result in
+            switch result {
+            case .success(let url): pendingSaveImportURL = url
+            case .failure(let error): viewModel.errorMessage = "Save import failed: \(error.localizedDescription)"
+            }
+        }
+        .confirmationDialog(
+            "Import saves into \(liveGame.displayName)?",
+            isPresented: Binding(get: { pendingSaveImportURL != nil }, set: { if !$0 { pendingSaveImportURL = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Import & Replace", role: .destructive) {
+                if let url = pendingSaveImportURL {
+                    viewModel.importSaves(from: url, for: liveGame)
+                    refreshStorage()
+                }
+                pendingSaveImportURL = nil
+            }
+            Button("Cancel", role: .cancel) { pendingSaveImportURL = nil }
+        } message: {
+            Text("Save files with the same name on this device are replaced. Export first if you want a backup.")
+        }
+        .confirmationDialog(
+            "Delete local copy of \(localArchiveURL?.lastPathComponent ?? "the .m360")?",
+            isPresented: $showDeleteArchiveConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete \(M360ArchiveMetadata.formatByteCount(storage.archiveBytes))", role: .destructive) {
+                viewModel.deleteLocalArchive(for: liveGame)
+                refreshStorage()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes only the .m360 inside Metal360/Assets. Saves, savepoints and the shader cache stay; re-import the archive to play again.")
         }
         .confirmationDialog(
             "Clear Shader Cache for \(liveGame.displayName)?",
@@ -145,6 +216,7 @@ public struct GameSettingsView: View {
             Button("Clear Shader Cache", role: .destructive) {
                 viewModel.clearShaderCache(for: liveGame)
                 refreshShaderCacheStatus()
+                refreshStorage()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -353,17 +425,148 @@ public struct GameSettingsView: View {
 
     private var launchPrecompileButton: some View {
         BladeActionButton(
-            "Launch & Precompile Shaders",
+            "Precompile Shaders",
             systemImage: "bolt.fill",
             accent: accent,
             isPrimary: true,
             isDisabled: !liveGame.source.isReadyToLaunch
         ) {
-            let target = liveGame
-            viewModel.gameSettingsTarget = nil
-            dismiss()
-            viewModel.launchGame(target, saveState: nil, forcePrecompileShaders: true)
+            // No-boot sheet when the engine exports the headless precompile ABI; otherwise the one-shot launch path.
+            if let request = viewModel.headlessShaderPrecompileRequest(for: liveGame) {
+                precompileSession = ShaderPrecompileSession(bridge: viewModel.runtimeBridge, request: request)
+            } else {
+                launchAndPrecompile()
+            }
         }
+    }
+
+    private func launchAndPrecompile() {
+        let target = liveGame
+        viewModel.gameSettingsTarget = nil
+        dismiss()
+        viewModel.launchGame(target, saveState: nil, forcePrecompileShaders: true)
+    }
+
+    private func closePrecompileSheet() {
+        precompileSession?.pause()
+        precompileSession = nil
+        refreshShaderCacheStatus()
+        refreshStorage()
+    }
+
+    // MARK: - Storage & Contents
+
+    private var storageCard: some View {
+        BladeCard(accent: BladesTheme.accent(for: .settings)) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Storage & Contents", systemImage: "internaldrive.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+
+                if let summary = archiveSummary {
+                    storageRow("Archive", value: summary.summaryLine)
+                    if !summary.dlcs.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(summary.dlcs, id: \.name) { dlc in
+                                Text("\(dlc.name) • \(M360ArchiveMetadata.formatByteCount(dlc.size))")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(BladesTheme.textSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.leading, 8)
+                    }
+                    if summary.hasShaderSeed {
+                        storageRow("Shader Seed", value: "\(summary.shaderSeedFileCount) files • \(M360ArchiveMetadata.formatByteCount(summary.shaderSeedBytes))")
+                    }
+                    if summary.hasShaderPrebuild {
+                        storageRow("Shader Prebuild", value: "\(summary.shaderPrebuildFileCount) files • \(M360ArchiveMetadata.formatByteCount(summary.shaderPrebuildBytes))")
+                    }
+                    storageRow("Cover Art", value: summary.hasCover ? "Embedded" : "None")
+                }
+                storageRow("Shader Cache", value: M360ArchiveMetadata.formatByteCount(storage.shaderCacheBytes))
+                storageRow("Saves & Savepoints", value: M360ArchiveMetadata.formatByteCount(storage.savesBytes))
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { saveButtons }
+                    VStack(alignment: .leading, spacing: 8) { saveButtons }
+                }
+
+                if localArchiveURL != nil {
+                    BladeActionButton(
+                        "Delete Local .m360 Copy",
+                        systemImage: "trash.fill",
+                        accent: .red,
+                        isPrimary: false,
+                        isDisabled: viewModel.isImporting
+                    ) {
+                        showDeleteArchiveConfirmation = true
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var saveButtons: some View {
+        BladeActionButton(
+            "Export Saves",
+            systemImage: "square.and.arrow.up",
+            accent: BladesTheme.accent(for: .saveStates),
+            isPrimary: false,
+            isDisabled: storage.savesBytes == 0
+        ) {
+            exportSaves()
+        }
+        BladeActionButton(
+            "Import Saves",
+            systemImage: "square.and.arrow.down",
+            accent: BladesTheme.accent(for: .saveStates),
+            isPrimary: false
+        ) {
+            showSaveImporter = true
+        }
+    }
+
+    private func storageRow(_ title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(BladesTheme.textPrimary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(BladesTheme.textSecondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func exportSaves() {
+        guard let url = viewModel.exportSaves(for: liveGame) else { return }
+        #if os(iOS)
+        sharedSavesURL = url
+        #else
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = url.lastPathComponent
+        panel.allowedContentTypes = [.zip]
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+            viewModel.statusMessage = "Saved \(destination.lastPathComponent)"
+        } catch {
+            viewModel.errorMessage = "Save export failed: \(error.localizedDescription)"
+        }
+        #endif
+    }
+
+    private func refreshStorage() {
+        let game = liveGame
+        archiveSummary = viewModel.archiveSummary(for: game)
+        localArchiveURL = viewModel.localArchiveURL(for: game)
+        storage = viewModel.storageBreakdown(for: game, archiveSize: archiveSummary?.totalSize)
     }
 
     private var clearCacheButton: some View {
@@ -633,3 +836,16 @@ public struct GameSettingsView: View {
         return nil
     }
 }
+
+#if os(iOS)
+/// iOS share sheet for an exported file.
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif

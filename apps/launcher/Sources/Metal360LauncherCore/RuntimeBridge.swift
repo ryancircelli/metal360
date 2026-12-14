@@ -24,6 +24,9 @@ public enum Metal360RuntimeSymbol {
     public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
     public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
     public static let iosRunTitle = "rex_ios_run_title"
+    /// Headless shader precompile + cancel (`rex/ui/shader_progress_c.h`, exported by `librexgpu-xenos-metal.dylib`).
+    public static let metalPrecompileM360Shaders = "rex_metal_precompile_m360_shaders"
+    public static let shaderPrecompileCancel = "rex_shader_precompile_cancel"
 }
 
 /// Resolves C symbols and opens dynamic libraries. Abstracted so tests can inject fakes.
@@ -130,12 +133,17 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public typealias IOSRequestShutdownFunction = @convention(c) () -> Void
     public typealias IOSTakePendingRelaunchFunction = @convention(c) (UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, Int) -> UInt8
     public typealias IOSSetGameRegistrarFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    /// `int rex_metal_precompile_m360_shaders(const char* m360_path, const char* fallback_seed_dir, const char* cache_dir, uint32_t title_id)`.
+    public typealias MetalPrecompileM360ShadersFunction = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UInt32) -> Int32
+    public typealias ShaderPrecompileCancelFunction = @convention(c) () -> Void
 
     /// Process-wide bridge used by the app UI.
     public static let shared = Metal360RuntimeBridge()
 
     /// Library basename that exports the touch ABI.
     public static let engineBaseLibraryName = "librexbase.dylib"
+    /// Library basename that exports `rex_metal_precompile_m360_shaders`.
+    public static let engineMetalLibraryName = "librexgpu-xenos-metal.dylib"
 
     private struct CachedHostSurface {
         var layer: UnsafeMutableRawPointer
@@ -158,6 +166,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var requestShutdownFn: IOSRequestShutdownFunction?
     private var takePendingRelaunchFn: IOSTakePendingRelaunchFunction?
     private var setGameRegistrarFn: IOSSetGameRegistrarFunction?
+    private var precompileFn: MetalPrecompileM360ShadersFunction?
+    private var precompileCancelFn: ShaderPrecompileCancelFunction?
     private var cachedHostSurface: CachedHostSurface?
     private var desiredTouchConnected: Bool?
     private var lastSent: EncodedTouchState?
@@ -222,6 +232,94 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
             seedPending: Int(raw.2),
             isActive: raw.3 != 0
         )
+    }
+
+    /// `true` once the headless `rex_metal_precompile_m360_shaders` + `rex_shader_precompile_cancel` pair is bound.
+    public var supportsHeadlessShaderPrecompile: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return precompileFn != nil && precompileCancelFn != nil
+    }
+
+    /// Binds the headless precompile ABI (plus `rex_shader_progress_get`) from resident images, else opens each
+    /// candidate library on disk and retries. Returns `supportsHeadlessShaderPrecompile`; older engines without
+    /// the export return `false` so callers fall back to "Launch & Precompile Shaders".
+    @discardableResult
+    public func bindShaderPrecompile(
+        candidateLibraries: [URL] = Metal360RuntimeBridge.defaultShaderPrecompileLibraries()
+    ) -> Bool {
+        if bindShaderPrecompileSymbols() {
+            return true
+        }
+        for url in candidateLibraries where FileManager.default.fileExists(atPath: url.path) {
+            if resolver.openLibrary(atPath: url.path), bindShaderPrecompileSymbols() {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func bindShaderPrecompileSymbols() -> Bool {
+        let precompilePtr = resolver.resolve(Metal360RuntimeSymbol.metalPrecompileM360Shaders)
+        let cancelPtr = resolver.resolve(Metal360RuntimeSymbol.shaderPrecompileCancel)
+        let progressPtr = resolver.resolve(Metal360RuntimeSymbol.shaderProgressGet)
+        lock.lock()
+        if let precompilePtr, let cancelPtr {
+            precompileFn = unsafeBitCast(precompilePtr, to: MetalPrecompileM360ShadersFunction.self)
+            precompileCancelFn = unsafeBitCast(cancelPtr, to: ShaderPrecompileCancelFunction.self)
+        }
+        if let progressPtr {
+            shaderProgressGetFn = unsafeBitCast(progressPtr, to: ShaderProgressGetFunction.self)
+        }
+        let ok = precompileFn != nil && precompileCancelFn != nil
+        lock.unlock()
+        return ok
+    }
+
+    /// Runs `rex_metal_precompile_m360_shaders` synchronously; call it off the main thread.
+    /// Returns `nil` when unbound, else `0` done, `1` cancelled (progress saved), `< 0` error.
+    public func precompileM360Shaders(
+        m360Path: String?,
+        fallbackSeedDir: String?,
+        cacheDir: String,
+        titleID: UInt32
+    ) -> Int32? {
+        lock.lock()
+        let fn = precompileFn
+        lock.unlock()
+        guard let fn else { return nil }
+        func withOptionalCString<R>(_ value: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
+            guard let value else { return body(nil) }
+            return value.withCString { body($0) }
+        }
+        return withOptionalCString(m360Path) { m360 in
+            withOptionalCString(fallbackSeedDir) { seed in
+                cacheDir.withCString { cache in fn(m360, seed, cache, titleID) }
+            }
+        }
+    }
+
+    /// Asks a running headless precompile to stop via `rex_shader_precompile_cancel()` (it saves progress and returns `1`).
+    @discardableResult
+    public func cancelShaderPrecompile() -> Bool {
+        lock.lock()
+        let fn = precompileCancelFn
+        lock.unlock()
+        guard let fn else { return false }
+        fn()
+        return true
+    }
+
+    /// User-facing text for `rex_metal_precompile_m360_shaders` error codes.
+    public static func shaderPrecompileErrorDescription(_ code: Int32) -> String {
+        switch code {
+        case -1: return "Invalid precompile arguments."
+        case -2: return "No Title ID found for this game."
+        case -3: return "No shader seed found in the .m360 or bundled seed folder."
+        case -4: return "The shader seed is unreadable or from another engine version."
+        case -5: return "No Metal device available."
+        case -6: return "Shader translation or cache storage failed to initialize."
+        default: return "Shader precompile failed (code \(code))."
+        }
     }
 
     /// Signals the running title to exit cleanly via `rex_ios_request_shutdown()`.
@@ -382,6 +480,14 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
             urls.append(frameworks.appendingPathComponent(engineBaseLibraryName, isDirectory: false))
         }
         return urls
+    }
+
+    /// Default candidates for the headless precompile ABI (`<App>.app/Frameworks/`).
+    public static func defaultShaderPrecompileLibraries(bundle: Bundle = .main) -> [URL] {
+        guard let frameworks = bundle.privateFrameworksURL else { return [] }
+        return [engineBaseLibraryName, engineMetalLibraryName].map {
+            frameworks.appendingPathComponent($0, isDirectory: false)
+        }
     }
 
     /// Converts a SwiftUI snapshot into the clamped C ABI payload.
