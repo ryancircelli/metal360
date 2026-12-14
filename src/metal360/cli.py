@@ -14,7 +14,7 @@ from pathlib import Path
 
 from metal360 import PACKAGE_API, __version__, build, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
 from metal360.errors import Exit, Metal360Error
-from metal360 import split_screen
+from metal360 import ios_build, split_screen
 
 
 def repo_root() -> Path:
@@ -91,6 +91,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="opt in to stage 8b: launch the packed app headless once and bundle a shader prebuild")
     pre.add_argument("--no-shader-prebuild", dest="shader_prebuild", action="store_false",
                      help="skip stage 8b (the default; kept for existing scripts)")
+
+    b.add_argument("--target", choices=["macos", "ios"], default="macos",
+                   help="macos: a Mac .app (default). ios: a standalone per-game unsigned .ipa (--out is the .ipa path)")
+    b.add_argument("--ios-sdk-dir", type=Path, help="with --target ios: iPhoneOS SDK folder (default: Xcode's)")
+    ios_build.add_pack_options(b, build=True)
 
     sp = sub.add_parser("shader-prebuild", help="stage 8b alone: prebuild the shaders of a built app")
     sp.add_argument("app", type=Path)
@@ -174,6 +179,8 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--display-name", default="", help="human-readable title name")
     pm.add_argument("--update-label", default="", help="optional title update label (e.g. TU2)")
     pm.add_argument("-o", "--out", required=True, type=Path, help="output .m360 file path")
+
+    ios_build.add_pack_ipa_parser(sub, _Parser)
 
     im = sub.add_parser("inspect-m360", help="inspect header and TOC metadata of an .m360 archive")
     im.add_argument("archive", type=Path)
@@ -434,6 +441,7 @@ HANDLERS = {
     "gate": cmd_gate,
     "split-screen": cmd_split_screen,
     "pack-m360": cmd_pack_m360,
+    "pack-ipa": lambda args: ios_build.cmd_pack_ipa(args, repo_root()),
     "inspect-m360": cmd_inspect_m360,
     "verify-m360": cmd_verify_m360,
     "merge-m360": cmd_merge_m360,

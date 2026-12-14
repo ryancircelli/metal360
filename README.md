@@ -153,6 +153,17 @@ python3 apps/launcher/scripts/pack_ios_game_ipa.py \
   ...
 ```
 
+To give one game its own Home Screen icon, name and bundle id (a standalone app that starts straight into the game):
+
+```sh
+# Recompile for iOS and pack in one step ...
+metal360 build "Need for Speed Most Wanted.iso" --target ios --embed-m360 nfsmw.m360 --base-ipa ./out/Metal360Launcher.ipa
+
+# ... or pack dylibs you already built
+metal360 pack-ipa --standalone --base-ipa ./out/Metal360Launcher.ipa --engine-dylib-dir ./out/ios-arm64/Release \
+  --game-module ./out/games/nfsmw --embed-m360 nfsmw.m360 --output "Need for Speed Most Wanted.ipa"
+```
+
 Sign and install the resulting `.ipa` on your iOS 17+ device with Xcode, AltStore, or Feather, then import your `.m360` files via the Files app or AirDrop. See [docs/IOS-PIPELINE.md](docs/IOS-PIPELINE.md) for full cross-compilation, entitlements, multi-game switching, and self-hosted AltStore/Feather feed instructions.
 
 ---

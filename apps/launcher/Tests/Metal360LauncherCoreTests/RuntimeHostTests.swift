@@ -477,6 +477,60 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(docsURL?.standardizedFileURL, docsM360.standardizedFileURL)
     }
 
+    // MARK: Standalone (single-game) mode
+
+    func testStandaloneTitleIDParsesInfoPlistValue() {
+        XCTAssertEqual(StandaloneMode.titleID(rawValue: "454107d9"), "454107D9")
+        XCTAssertEqual(StandaloneMode.titleID(rawValue: "454107D9 [Most Wanted]"), "454107D9")
+        XCTAssertNil(StandaloneMode.titleID(rawValue: "not-a-title"))
+        XCTAssertNil(StandaloneMode.titleID(rawValue: nil))
+        // The multi-game launcher's bundle (and this test bundle) carries no such key.
+        XCTAssertNil(StandaloneMode.titleID(bundle: Bundle(for: RuntimeHostTests.self)))
+    }
+
+    func testEmbeddedGameDataM360ResolvesAsBundledSourceAndDocumentsWin() throws {
+        let layout = try makeLayout(marker: nil, titleId: "454107D9")
+        func resolve() -> (url: URL?, source: IOSAssetSource) {
+            IOSAssetResolver.resolve(
+                gameID: "nfsmw", titleID: "454107D9", requiredMarker: nil,
+                documentsAssetsURL: layout.assetsURL(for: "454107D9"), documentsDirectory: layout.documentsURL,
+                bundledAssetsURL: nil, gameDataDirectory: layout.gameDataURL, bookmarksDirectory: layout.bookmarksRootURL
+            )
+        }
+        XCTAssertEqual(resolve().source, .missing)
+
+        let embedded = layout.gameDataURL.appendingPathComponent("454107D9.m360")
+        try writeSyntheticM360(to: embedded, gameID: "nfsmw", titleID: "454107D9", displayName: "NFSMW",
+                               entries: [("game", "default.xex", Data("XEX2".utf8))])
+        XCTAssertEqual(resolve().url?.standardizedFileURL, embedded.standardizedFileURL)
+        XCTAssertEqual(resolve().source, .bundled)
+
+        // A `<TITLE_ID> [name].m360` name is found by header too; an import in Documents takes priority.
+        let imported = layout.assetsRootURL.appendingPathComponent("454107D9.m360")
+        try writeSyntheticM360(to: imported, gameID: "nfsmw", titleID: "454107D9", displayName: "NFSMW",
+                               entries: [("game", "default.xex", Data("XEX2".utf8))])
+        XCTAssertEqual(resolve().url?.standardizedFileURL, imported.standardizedFileURL)
+        XCTAssertEqual(resolve().source, .documents)
+    }
+
+    func testStandaloneAutoLaunchDecision() throws {
+        let layout = try makeLayout()
+        let missing = try XCTUnwrap(scan(layout).first)
+        try write("x", to: layout.bundledDataURL(for: "nfsmw").appendingPathComponent("GAME.DAT"))
+        let ready = try XCTUnwrap(scan(layout).first)
+
+        func decide(_ id: String?, _ game: GameEntry?, launched: Bool = false, hosted: Bool = false) -> Bool {
+            StandaloneMode.shouldAutoLaunch(standaloneTitleID: id, game: game, alreadyAutoLaunched: launched, hostPresented: hosted)
+        }
+        XCTAssertTrue(decide("454107D9", ready))
+        XCTAssertFalse(decide("454107D9", missing), "thin standalone app without a .m360 shows the Home screen")
+        XCTAssertFalse(decide("454107D9", ready, launched: true), "after returning to the menu, stay on Home")
+        XCTAssertFalse(decide("454107D9", ready, hosted: true))
+        XCTAssertFalse(decide("415608C3", ready), "another title is never auto-launched")
+        XCTAssertFalse(decide(nil, ready), "the multi-game launcher never auto-launches")
+        XCTAssertFalse(decide("454107D9", nil))
+    }
+
     func testScannerMergesImportedAndEngineSavepoints() throws {
         let layout = try makeLayout()
         try write("a", to: layout.savepointsURL(for: "nfsmw").appendingPathComponent("imported.rexsp"))

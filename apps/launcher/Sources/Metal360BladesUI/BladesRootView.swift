@@ -12,6 +12,59 @@ public struct BladesRootView: View {
     }
 
     public var body: some View {
+        content
+            .sheet(isPresented: $viewModel.showDiagnosticsSheet) {
+                DiagnosticsSheet(viewModel: viewModel)
+                    .preferredColorScheme(.dark)
+                    #if os(macOS)
+                    .frame(minWidth: 620, minHeight: 480)
+                    #endif
+            }
+            .sheet(item: $viewModel.gameSettingsTarget) { game in
+                GameSettingsView(viewModel: viewModel, game: game)
+                    .preferredColorScheme(.dark)
+                    #if os(macOS)
+                    .frame(minWidth: 560, minHeight: 540)
+                    #endif
+            }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $viewModel.showTouchGamepadEditor) {
+                TouchGamepadOverlayView(
+                    layout: $viewModel.settings.touchPad,
+                    hardwareControllerConnected: viewModel.isControllerConnected,
+                    onSnapshotChange: { viewModel.forwardTouchSnapshot($0) },
+                    onDismiss: { viewModel.showTouchGamepadEditor = false }
+                )
+                .preferredColorScheme(.dark)
+            }
+            .fullScreenCover(isPresented: $viewModel.isGameHostPresented) {
+                GameHostView(viewModel: viewModel)
+                    .preferredColorScheme(.dark)
+            }
+            #else
+            .sheet(isPresented: $viewModel.showTouchGamepadEditor) {
+                TouchGamepadOverlayView(
+                    layout: $viewModel.settings.touchPad,
+                    hardwareControllerConnected: viewModel.isControllerConnected,
+                    onDismiss: { viewModel.showTouchGamepadEditor = false }
+                )
+                .frame(minWidth: 680, minHeight: 420)
+            }
+            #endif
+            .task {
+                viewModel.autoLaunchStandaloneIfReady()
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if viewModel.isStandalone {
+            StandaloneHomeView(viewModel: viewModel)
+        } else {
+            multiGameHome
+        }
+    }
+
+    private var multiGameHome: some View {
         NXEConsoleHomeView(viewModel: viewModel)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 28, coordinateSpace: .local)
@@ -72,43 +125,5 @@ public struct BladesRootView: View {
                 }
                 return .handled
             }
-            .sheet(isPresented: $viewModel.showDiagnosticsSheet) {
-                DiagnosticsSheet(viewModel: viewModel)
-                    .preferredColorScheme(.dark)
-                    #if os(macOS)
-                    .frame(minWidth: 620, minHeight: 480)
-                    #endif
-            }
-            .sheet(item: $viewModel.gameSettingsTarget) { game in
-                GameSettingsView(viewModel: viewModel, game: game)
-                    .preferredColorScheme(.dark)
-                    #if os(macOS)
-                    .frame(minWidth: 560, minHeight: 540)
-                    #endif
-            }
-            #if os(iOS)
-            .fullScreenCover(isPresented: $viewModel.showTouchGamepadEditor) {
-                TouchGamepadOverlayView(
-                    layout: $viewModel.settings.touchPad,
-                    hardwareControllerConnected: viewModel.isControllerConnected,
-                    onSnapshotChange: { viewModel.forwardTouchSnapshot($0) },
-                    onDismiss: { viewModel.showTouchGamepadEditor = false }
-                )
-                .preferredColorScheme(.dark)
-            }
-            .fullScreenCover(isPresented: $viewModel.isGameHostPresented) {
-                GameHostView(viewModel: viewModel)
-                    .preferredColorScheme(.dark)
-            }
-            #else
-            .sheet(isPresented: $viewModel.showTouchGamepadEditor) {
-                TouchGamepadOverlayView(
-                    layout: $viewModel.settings.touchPad,
-                    hardwareControllerConnected: viewModel.isControllerConnected,
-                    onDismiss: { viewModel.showTouchGamepadEditor = false }
-                )
-                .frame(minWidth: 680, minHeight: 420)
-            }
-            #endif
     }
 }

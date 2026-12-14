@@ -159,7 +159,8 @@ public struct LauncherLibraryScanner: Sendable {
         modulesDirectory: URL,
         frameworksDirectory: URL,
         documentsDirectory: URL,
-        bundledDataDirectory: URL? = nil
+        bundledDataDirectory: URL? = nil,
+        gameDataDirectory: URL? = nil
     ) -> [GameEntry] {
         let fm = FileManager.default
         let docsSummary = IOSAssetResolver.summarizeDocumentsDirectory(documentsDirectory, fileManager: fm)
@@ -210,6 +211,7 @@ public struct LauncherLibraryScanner: Sendable {
                 documentsAssetsURL: assetsURL,
                 documentsDirectory: documentsDirectory,
                 bundledAssetsURL: bundledDataDirectory?.appendingPathComponent(manifest.id, isDirectory: true),
+                gameDataDirectory: gameDataDirectory,
                 bookmarksDirectory: bookmarksDir,
                 useUserDefaultsBookmarkFallback: true,
                 fileManager: fm

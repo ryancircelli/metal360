@@ -11,7 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from metal360 import doctor, identify, layout, packages, discs
+from metal360 import doctor, identify, ios_build, layout, packages, discs
 from metal360.errors import Exit, Metal360Error
 
 
@@ -145,6 +145,7 @@ def run(args: argparse.Namespace, root: Path) -> int:
         raise Metal360Error("Use either --package or --generic, not both.", Exit.USAGE)
     if args.jobs is not None and args.jobs < 1:
         raise Metal360Error("--jobs must be 1 or more.", Exit.USAGE)
+    ios_build.check_build_options(args)
     if not args.input.exists():
         raise Metal360Error(f"{args.input} does not exist.", Exit.INPUT_REFUSED)
     for flag, paths in (("--dlc", args.dlc), ("--title-update", args.title_update)):

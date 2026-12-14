@@ -9,6 +9,7 @@ import Foundation
 ///   Frameworks/lib*.dylib, libgame_<id>.dylib   (engine + signed game modules)
 ///   GameModules/<id>/GameModule.json
 ///   Data/<id>/                                  (optional read-only pre-packed assets)
+///   GameData/<TITLE_ID>.m360                    (standalone apps: the embedded, read-only game archive)
 ///   SeedSupport/<support_name>/                 (optional first-launch support/save seed)
 ///   ShaderPrebuild/<id>/                        (optional prebuilt shader cache)
 /// Documents/Metal360/
@@ -34,6 +35,8 @@ public struct Metal360IOSLayout: Equatable, Sendable {
     public var frameworksURL: URL { appBundleURL.appendingPathComponent("Frameworks", isDirectory: true) }
     public var gameModulesURL: URL { appBundleURL.appendingPathComponent("GameModules", isDirectory: true) }
     public var bundledDataRootURL: URL { appBundleURL.appendingPathComponent("Data", isDirectory: true) }
+    /// `GameData/`: the `.m360` embedded by `pack_ios_game_ipa.py --standalone --embed-m360`.
+    public var gameDataURL: URL { appBundleURL.appendingPathComponent("GameData", isDirectory: true) }
     public var seedSupportRootURL: URL { appBundleURL.appendingPathComponent("SeedSupport", isDirectory: true) }
     public var shaderPrebuildRootURL: URL { appBundleURL.appendingPathComponent("ShaderPrebuild", isDirectory: true) }
     /// Bundled shader seeds (`<TID>.xsh` + `<TID>.metal.xpso`) packed by `pack_ios_game_ipa.py --shader-seed-dir`.
@@ -514,6 +517,7 @@ public enum IOSAssetResolver {
         documentsAssetsURL: URL,
         documentsDirectory: URL? = nil,
         bundledAssetsURL: URL?,
+        gameDataDirectory: URL? = nil,
         bookmarksDirectory: URL? = nil,
         useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
@@ -526,6 +530,7 @@ public enum IOSAssetResolver {
             documentsAssetsURL: documentsAssetsURL,
             documentsDirectory: documentsDirectory,
             bundledAssetsURL: bundledAssetsURL,
+            gameDataDirectory: gameDataDirectory,
             bookmarksDirectory: bookmarksDirectory,
             useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
             diagnostics: diagnostics,
@@ -541,6 +546,7 @@ public enum IOSAssetResolver {
         documentsAssetsURL: URL,
         documentsDirectory: URL? = nil,
         bundledAssetsURL: URL?,
+        gameDataDirectory: URL? = nil,
         bookmarksDirectory: URL? = nil,
         useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
@@ -587,6 +593,22 @@ public enum IOSAssetResolver {
         ) {
             if let matched = findMatchingM360File(in: dir, gameID: gameID, titleID: titleID, fileManager: fm) {
                 return (matched, .documents, nil)
+            }
+        }
+
+        // 2b. Standalone apps: the read-only `.m360` embedded as `<App>.app/GameData/<TITLE_ID>.m360`
+        //     (an import into Documents above wins, so the player can swap in a newer archive).
+        if let gameDataDirectory {
+            for stem in preferredM360Stems(for: gameID, titleID: titleID) {
+                let embedded = gameDataDirectory.appendingPathComponent("\(stem).m360", isDirectory: false)
+                checkedCandidates.append("gamedata:\(embedded.path)")
+                if let existing = existingRegularFile(at: embedded, fileManager: fm),
+                   isUsableM360(existing, gameID: gameID, titleID: titleID, fileManager: fm) {
+                    return (existing, .bundled, nil)
+                }
+            }
+            if let matched = findMatchingM360File(in: gameDataDirectory, gameID: gameID, titleID: titleID, fileManager: fm) {
+                return (matched, .bundled, nil)
             }
         }
 

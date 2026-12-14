@@ -50,6 +50,11 @@ public final class BladesLauncherViewModel: ObservableObject {
     /// Per-game settings sheet target (`nil` when dismissed).
     @Published public var gameSettingsTarget: GameEntry?
 
+    /// Title id this app is dedicated to (`Metal360StandaloneTitleID`), or `nil` for the multi-game launcher.
+    public let standaloneTitleID: String?
+    /// The standalone game was already auto-launched (or the player returned to the menu); never auto-launch twice.
+    @Published public private(set) var hasAutoLaunchedStandalone: Bool = false
+
     /// Per-launch diagnostic log store (`Documents/Metal360/Logs/`), when configured.
     public let diagnostics: DiagnosticLogStore?
 
@@ -75,8 +80,10 @@ public final class BladesLauncherViewModel: ObservableObject {
         runtimeBridge: Metal360RuntimeBridge = .shared,
         gameSession: IOSGameSessionController? = nil,
         iosLayout: Metal360IOSLayout? = nil,
+        standaloneTitleID: String? = StandaloneMode.titleID(),
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared
     ) {
+        self.standaloneTitleID = standaloneTitleID
         self.scanner = scanner
         self.specBuilder = specBuilder
         self.runtimeBridge = runtimeBridge
@@ -104,6 +111,29 @@ public final class BladesLauncherViewModel: ObservableObject {
             self?.closeGameHost()
         }
         setupControllerObservers()
+    }
+
+    public var isStandalone: Bool { standaloneTitleID != nil }
+
+    /// The one game of a standalone app (`nil` in the multi-game launcher or while its module is missing).
+    public var standaloneGame: GameEntry? {
+        guard let standaloneTitleID else { return nil }
+        return games.first { $0.titleId?.uppercased() == standaloneTitleID }
+    }
+
+    /// Starts the standalone game once when its `.m360` is ready; otherwise the single-game Home screen stays up.
+    public func autoLaunchStandaloneIfReady() {
+        guard isStandalone else { return }
+        refreshLibrary()
+        guard StandaloneMode.shouldAutoLaunch(
+            standaloneTitleID: standaloneTitleID,
+            game: standaloneGame,
+            alreadyAutoLaunched: hasAutoLaunchedStandalone,
+            hostPresented: isGameHostPresented
+        ), let game = standaloneGame else { return }
+        hasAutoLaunchedStandalone = true
+        diagnostics?.log("standalone auto-launch \(game.gameID)", category: "session")
+        launchGame(game, saveState: nil)
     }
 
     public var selectedGame: GameEntry? {
@@ -349,13 +379,17 @@ public final class BladesLauncherViewModel: ObservableObject {
                 modulesDirectory: layout.gameModulesURL,
                 frameworksDirectory: layout.frameworksURL,
                 documentsDirectory: layout.documentsURL,
-                bundledDataDirectory: layout.bundledDataRootURL
+                bundledDataDirectory: layout.bundledDataRootURL,
+                gameDataDirectory: standaloneTitleID == nil ? nil : layout.gameDataURL
             )
         } else {
             games = []
         }
         #endif
 
+        if let standaloneTitleID {
+            games = games.filter { $0.titleId?.uppercased() == standaloneTitleID }
+        }
         clampSelections()
         #if os(iOS)
         statusMessage = games.isEmpty
@@ -904,6 +938,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             break
         }
         gameSession.dismiss()
+        hasAutoLaunchedStandalone = true
         isGameHostPresented = false
         touchOverlayOverride = nil
         hasLoggedFirstTouchInput = false

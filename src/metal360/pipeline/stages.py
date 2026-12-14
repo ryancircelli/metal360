@@ -11,7 +11,7 @@ from pathlib import Path
 from .. import packages, pins
 from ..analysis import derive, run as analysis_run
 from ..errors import Exit, Metal360Error
-from .. import bundle
+from .. import bundle, ios_build
 from .. import discover
 from . import apply, codegen, compile as compile_stage, hostbuild
 
@@ -117,6 +117,12 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
                                     binary_manifest(module["binary"], module["file"]), game_api, jobs))
     analysis_dir = work / "analysis"
 
+    if getattr(args, "target", "macos") == "ios":
+        print("stage 8: packing the iOS .ipa")
+        app_cfg = (getattr(args, "app_identity_config", None) or (packages.resolve_app_identity(manifest) if manifest else {}))
+        return _pack_ios(args, root, work, game_id, ident, app_cfg.get("bundle_name", title), executable, exe, extras,
+                         launch, sdk_dir)
+
     print("stage 8: packing")
     app_cfg = (getattr(args, "app_identity_config", None) or (packages.resolve_app_identity(manifest) if manifest else {}))
     # The launcher and recompiled game are separate executables in the bundle.
@@ -147,6 +153,30 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
                                                       spec.sign, spec.name)
     (work / "metal360-build.json").write_text(json.dumps(record, sort_keys=True, indent=1))
     return app
+
+
+def _pack_ios(args, root: Path, work: Path, game_id: str, ident, name: str, executable: str, exe: Path,
+              extras: list[Path], launch: list[dict], sdk_dir: Path) -> Path:
+    """Stage 8 for --target ios: stage the game module (dylibs + GameModule.json) and pack the unsigned .ipa."""
+    build_dir = work / "build-ios"
+    companions = [(m["file"], lib) for m, lib in zip(launch, extras)]
+    extra = [p for p in sorted(build_dir.rglob(f"lib{game_id}_*.dylib")) if not p.name.startswith("libgame_")]
+    icon = getattr(args, "icon", None)
+    if icon is None and getattr(args, "embed_m360", None) is None:   # the title's own icon, unless a .m360 cover supplies one
+        icon = _title_icon(work / "data" / "game" / executable, work, sdk_dir)
+        args.icon = icon
+    module = ios_build.stage_module(work / "ios-module" / game_id, game_id=game_id, display_name=name,
+                                    title_id=ident.title_id, executable=executable, dylib=exe,
+                                    companions=companions, extra_dylibs=extra, cover=None)
+    engine_dir = args.engine_dylib_dir or ios_build.find_engine_dylib_dir(build_dir)
+    safe = ios_build_safe_name(name)
+    out = args.out or Path.cwd() / (f"Metal360Launcher-{game_id}.ipa" if getattr(args, "multi_game", False) else f"{safe}.ipa")
+    args.display_name = None
+    return ios_build.pack_game(args, root, module, engine_dir, out)
+
+
+def ios_build_safe_name(name: str) -> str:
+    return re.sub(r"[^\w .()+-]+", "", name).strip(" .") or "Metal360Game"
 
 
 def shader_prebuild_stage(args, app: Path, work: Path, support_name: str, sign: str, name: str) -> bool | str:
@@ -261,11 +291,15 @@ def _build_binary(args, work: Path, game_id: str, executable: str, overrides, mo
             n += apply.apply(m, analysis_dir / "modules" / m.name)
         print(f"metal360: {n} compiler barrier(s) kept active; the rest are no-ops.")
 
-    print(f"stage 7: compiling {game_id}")
+    ios = getattr(args, "target", "macos") == "ios"
+    print(f"stage 7: compiling {game_id}" + (" for iOS (arm64-iphoneos)" if ios else ""))
     project = work / "codegen"  # the manifest folder: the generated rexglue.cmake needs it as the source dir
     compile_stage.write_project(project, game_id, executable, gen, sdk_dir, analysis_dir, unopt, native,
-                                manifest_text=manifest_text, game_api=game_api)
-    built = compile_stage.build(project, work / "build", game_id, jobs, log)
+                                manifest_text=manifest_text, game_api=game_api, ios=ios)
+    if ios:
+        built = compile_stage.build_ios(project, work / "build-ios", game_id, ios_build.ios_sdk_root(args), jobs, log)
+    else:
+        built = compile_stage.build(project, work / "build", game_id, jobs, log)
     lost = [] if unopt else apply.check(gen, analysis_dir)
     if lost:
         raise Metal360Error(f"The build of {executable} lost derived facts: {'; '.join(lost)}.", Exit.ANALYSIS)

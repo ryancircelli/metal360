@@ -131,6 +131,59 @@ python3 apps/launcher/scripts/pack_ios_game_ipa.py \
 
 Run `python3 apps/launcher/scripts/pack_ios_game_ipa.py --help` for the full set of `--game` / `--sdk-lib-dir` / `--framework` flags.
 
+### 6.3 Standalone per-game `.ipa` (own icon, name and bundle id)
+
+A standalone app is the launcher reduced to one game: its own Home Screen icon and name, bundle id
+`io.metal360.game.<title_id_lower>`, only that game's dylib(s) plus the engine dylibs, and no game carousel. The
+multi-game `Metal360Launcher.ipa` is unchanged.
+
+**From a disc image or game folder** (recompiles the game for `arm64-iphoneos`, then packs):
+
+```sh
+metal360 build "Need for Speed Most Wanted.iso" --target ios \
+  --embed-m360 nfsmw.m360 \
+  --base-ipa ./out/Metal360Launcher.ipa \
+  --out "Need for Speed Most Wanted.ipa"
+```
+
+`--target ios` compiles `libgame_<id>.dylib` (and the engine dylibs) with the iPhoneOS SDK from Xcode (`--ios-sdk-dir`
+overrides it) and writes the unsigned `.ipa` to `--out` (default: `<Name>.ipa` in the current folder). Without
+`--base-ipa` the launcher is built with `build_ios_ipa.sh`. Use `--engine-dylib-dir` to pack prebuilt engine dylibs
+instead of the ones built beside the game, `--shader-seed-dir` / `--shader-prebuild-dir` to bundle shader caches,
+`--icon` for a custom icon, and `--multi-game` to pack into the multi-game launcher instead.
+
+**From dylibs you already built:**
+
+```sh
+metal360 pack-ipa --standalone \
+  --base-ipa ./out/Metal360Launcher.ipa \
+  --engine-dylib-dir ./out/ios-arm64/Release \
+  --game-module ./out/games/nfsmw \
+  --embed-m360 nfsmw.m360 \
+  --output "Need for Speed Most Wanted.ipa"
+```
+
+`metal360 pack-ipa` wraps `apps/launcher/scripts/pack_ios_game_ipa.py`; without `--standalone` it packs any number of
+`--game-module`s into the multi-game launcher.
+
+Standalone options:
+
+| Option | Meaning |
+|---|---|
+| `--bundle-id` | default `io.metal360.game.<title_id_lower>` (e.g. `io.metal360.game.454107d9`) |
+| `--display-name` | Home Screen name; default is the game's `displayName` from `GameModule.json` |
+| `--icon` | PNG/JPEG, center-cropped square, resized to every iOS icon size with `sips` |
+| `--embed-m360` | ships the `.m360` as `GameData/<TITLE_ID>.m360`, stored uncompressed so the app can `pread()` it; its `meta/cover` becomes the icon unless `--icon` is given |
+
+The Info.plist gets `CFBundleDisplayName`, `CFBundleName`, `CFBundleIdentifier` and
+`Metal360StandaloneTitleID = <TITLE_ID>`.
+
+**On the device:** with a `.m360` embedded (or already imported into `Documents/Metal360/Assets/`) the app starts
+straight into the game. Without one (a thin `.ipa`, roughly 40 to 60 MB) it opens a single-game Home screen: cover art,
+**Import .m360** / **Download from URL**, then **Play**, **Precompile Shaders** and **Game Settings**. Returning from
+gameplay lands on that Home screen and does not relaunch the game. An `.m360` imported into Documents takes priority
+over the embedded one.
+
 ---
 
 ## 7. LGPL-2.1 Compliance on iOS (`FFmpeg` & `libmspack`)

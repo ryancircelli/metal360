@@ -13,7 +13,7 @@ typealias NXEPlatformImage = UIImage
 
 /// In-memory artwork cache so 120 Hz carousel scrolling performs zero disk I/O per frame.
 @MainActor
-private final class NXEArtworkCache {
+final class NXEArtworkCache {
     static let shared = NXEArtworkCache()
     private var images: [String: NXEPlatformImage] = [:]
     private var misses: Set<String> = []
