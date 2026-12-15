@@ -6,8 +6,8 @@ schema = 1
 [rexglue-sdk]
 repo = "https://github.com/ryancircelli/rexglue-sdk-ai.git"
 branch = "metal360"
-# Public engine build (v0.4.0): everything in v0.3.0 plus a threaded PowerPC interpreter VM with an iOS entry point, a native CoreAudio output driver, 2x frame generation with MetalFX spatial upscaling and render scale, title shader archives in the pixel pipeline set, live FPS telemetry, JSON achievements with an unlock callback, System Link through a relay tunnel, a savepoint capture C API, seekable block-compressed .m360 v2 entries, ARM64 FMA/NEON FPU fast paths, exact single-precision loads and stores under denormal flushing, codegen restrict pointers and inline millicode, and a differential fuzzer against the VM.
-commit = "ce6a7928e894bc6da8ca23c12e343097c61e3128"
+# Public engine build (v0.4.0): everything in v0.3.0 plus a threaded PowerPC interpreter VM with an iOS entry point, a native CoreAudio output driver, 2x frame generation with MetalFX spatial upscaling and render scale, title shader archives in the pixel pipeline set, live FPS telemetry, JSON achievements with an unlock callback, System Link through a relay tunnel, a savepoint capture C API, seekable block-compressed .m360 v2 entries, ARM64 FMA/NEON FPU fast paths, exact single-precision loads and stores under denormal flushing, codegen restrict pointers and inline millicode, and a differential fuzzer against the VM; since then a faster zero-JIT VM, faster Metal shader translation and a VM floating-point store forwarding fix.
+commit = "9e11aea2909aa737bf932dd7c885b25668d73480"
 status = "ready"
 game_api = 2
 licence = "BSD-3-Clause"
