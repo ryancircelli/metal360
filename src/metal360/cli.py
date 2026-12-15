@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from metal360 import PACKAGE_API, __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
@@ -144,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     count.add_argument("--copies", type=int, help="fixed number of copies (2..8)")
     count.add_argument("--ask", action="store_true", help="ask for the number of copies when launched")
 
-    pm = sub.add_parser("pack-m360", help="pack game/update/content assets into an uncompressed seekable .m360 container")
+    pm = sub.add_parser("pack-m360", help="pack game/update/content assets into an seekable .m360 container (optionally block-compressed)")
     pm.add_argument("--data-dir", type=Path, help="data directory containing game/, optional update/, content/, disc2/, disc3/")
     pm.add_argument("--game-dir", type=Path, help="extracted game directory (mount 'game')")
     pm.add_argument("--iso", type=Path, help="GDFX/XISO disc image (streamed into mount 'game')")
@@ -178,6 +179,11 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--title-id", default="", help="8-hex-digit Xbox 360 Title ID (auto-detected from XEX if omitted)")
     pm.add_argument("--display-name", default="", help="human-readable title name")
     pm.add_argument("--update-label", default="", help="optional title update label (e.g. TU2)")
+    pm.add_argument("--compress", choices=m360.CODECS, default="none",
+                    help="block-compress payloads (writes M360 v2; meta/* and tiny files stay raw); default none")
+    pm.add_argument("--block-size", type=int, default=m360.DEFAULT_BLOCK_SIZE,
+                    help="logical bytes per compressed block, power of two 4 KiB..16 MiB (default 65536)")
+    pm.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="threads for block compression")
     pm.add_argument("-o", "--out", required=True, type=Path, help="output .m360 file path")
 
     ios_build.add_pack_ipa_parser(sub, _Parser)
@@ -193,9 +199,18 @@ def build_parser() -> argparse.ArgumentParser:
     cc.add_argument("--online", action="store_true", help="also query XboxUnity update metadata (no downloads)")
     cc.add_argument("--json", action="store_true")
 
-    vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, and entry bounds of an .m360 archive")
+    vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, entry bounds, and compressed blocks of an .m360 archive")
     vm.add_argument("archive", type=Path)
     vm.add_argument("--json", action="store_true")
+
+    cm = sub.add_parser("compress-m360", help="re-pack an existing .m360 with lz4/zlib/none block compression (meta/* kept raw)")
+    cm.add_argument("input", type=Path)
+    cmo = cm.add_mutually_exclusive_group(required=True)
+    cmo.add_argument("-o", "--out", type=Path, help="output .m360 path")
+    cmo.add_argument("--in-place", action="store_true", help="replace the input atomically after verification")
+    cm.add_argument("--compress", choices=m360.CODECS, default="lz4", help="target codec (default lz4; none writes v1)")
+    cm.add_argument("--block-size", type=int, default=m360.DEFAULT_BLOCK_SIZE, help="logical bytes per block (default 65536)")
+    cm.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="threads for block compression")
 
     mm = sub.add_parser(
         "merge-m360",
@@ -375,6 +390,9 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
         title_id=titleid.parse(args.title_id) or args.title_id,
         display_name=args.display_name,
         update_label=args.update_label,
+        compress=args.compress,
+        block_size=args.block_size,
+        jobs=args.jobs,
         progress=lambda msg: print(msg, flush=True),
     )
     print(m360.format_info(info, args.out))
@@ -401,6 +419,9 @@ def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: b
             "shader_prebuild_files": info.toc.shader_prebuild_files,
             "meta": info.meta_summary(),
             "mount_stats": {k: {"files": v[0], "bytes": v[1]} for k, v in info.mount_stats().items()},
+            "logical_bytes": info.logical_total,
+            "stored_bytes": info.stored_total,
+            "codecs": info.codec_stats(),
         }
         if check is not None:
             payload["catalog_check"] = check
@@ -447,6 +468,18 @@ def cmd_merge_m360(args: argparse.Namespace) -> int:
     return Exit.OK
 
 
+def cmd_compress_m360(args: argparse.Namespace) -> int:
+    t0 = time.monotonic()
+    before, after = m360.compress_m360(
+        args.input, args.out, compress=args.compress, block_size=args.block_size, jobs=args.jobs,
+        in_place=args.in_place, progress=lambda msg: print(msg, flush=True))
+    dt = max(time.monotonic() - t0, 1e-9)
+    b, a = before.file_size, after.file_size
+    print(f"Before: {m360.format_size(b)}  After: {m360.format_size(a)}  "
+          f"Saved: {(b - a) / b * 100:.1f}%  Time: {dt:.1f}s  Throughput: {b / dt / 1e6:.0f} MB/s (input)")
+    return Exit.OK
+
+
 HANDLERS = {
     "doctor": cmd_doctor,
     "identify": cmd_identify,
@@ -466,6 +499,7 @@ HANDLERS = {
     "catalog": cmd_catalog,
     "verify-m360": cmd_verify_m360,
     "merge-m360": cmd_merge_m360,
+    "compress-m360": cmd_compress_m360,
 }
 
 

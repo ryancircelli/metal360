@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: 0BSD -->
 
-# `.m360` Single-File Game Container Format (v1)
+# `.m360` Single-File Game Container Format (v1, v2)
 
 The `.m360` format is a clean-room, uncompressed, 4096-byte-aligned, seekable binary archive designed for Xbox 360 titles packaged for **Metal360** (macOS and iOS).
 
@@ -38,7 +38,7 @@ All multi-byte integer fields are **little-endian**.
 | Offset | Size | Type       | Field           | Description |
 |-------:|-----:|------------|-----------------|-------------|
 | `0`    | 4    | `char[4]`  | `magic`         | ASCII `"M360"` (`0x4D 0x33 0x36 0x30`) |
-| `4`    | 2    | `uint16`   | `version`       | Format version: `1` (`0x01 0x00`) |
+| `4`    | 2    | `uint16`   | `version`       | Format version: `1` (no compressed entries) or `2` (any compressed entry); must equal TOC `version` |
 | `6`    | 2    | `uint16`   | `flags`         | Reserved bitflags: `0` (`0x00 0x00`) |
 | `8`    | 8    | `uint64`   | `toc_offset`    | Byte offset to UTF-8 JSON TOC |
 | `16`   | 8    | `uint64`   | `toc_size`      | Byte length of UTF-8 JSON TOC |
@@ -97,7 +97,7 @@ Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty U
 
 | Key            | Type       | Required | Description |
 |----------------|------------|----------|-------------|
-| `version`      | integer    | Yes      | Must equal `1` |
+| `version`      | integer    | Yes      | `1` or `2`; must equal the header `version` |
 | `game_id`      | string     | Yes      | Short launcher/package identifier (e.g. `"bo2"`, `"nfsmw"`) |
 | `title_id`     | string     | Yes      | 8-character uppercase hex Xbox 360 Title ID (e.g. `"415608C3"`), or `""` if unknown |
 | `display_name` | string     | Yes      | Human-readable title name |
@@ -120,6 +120,46 @@ Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty U
 | `offset` | integer | Yes      | Byte offset from start of `.m360` file (`0 <= offset <= toc_offset`) |
 | `size`   | integer | Yes      | File length in bytes (`offset + size <= toc_offset`) |
 | `disc`   | integer | No       | Optional 1-based disc number (`1`, `2`, `3`, ...) for multi-disc titles |
+| `compression` | string | No (v2)  | `"none"` (default), `"lz4"`, or `"zlib"`; any other value is rejected |
+| `stored_size` | integer | Compressed only | On-disk bytes at `offset`; bounds are `offset + stored_size <= toc_offset`. If present on a `"none"` entry it must equal `size` |
+| `block_size` | integer | No (v2)   | Logical bytes per block: power of two in `[4096, 16777216]`, default `65536`; ignored for `"none"` |
+
+For compressed entries `size` stays the **logical (decoded)** length.
+
+---
+
+## Version 2: Seekable Block Compression
+
+A v2 archive is a v1 archive in which individual entries may be block-compressed. The header, TOC location, CRC32, alignment and `total_size` rules are unchanged. A writer emits version `2` if and only if at least one entry is compressed; a v1 archive containing a compressed entry is invalid, and a v2 archive with no compressed entries reads exactly like v1.
+
+### On-disk layout of a compressed entry (`stored_size` bytes at `offset`)
+
+```
+u32 LE  block_count            == ceil(size / block_size)   (0 for an empty entry)
+u32 LE  word[block_count]
+bytes   block[0] || block[1] || ... || block[block_count-1]   (packed, no padding)
+```
+
+- Block `i` has logical length `min(block_size, size - i*block_size)`; only the last block may be short.
+- `word & 0x80000000` set: the block is stored **raw**, and the low 31 bits equal its logical length.
+- Otherwise `word` is the compressed length and `0 < word < logical length`. A block that does not strictly shrink is stored raw.
+- `4 + 4*block_count + sum(word & 0x7FFFFFFF)` must equal `stored_size`.
+- Every block decodes on its own (no dictionary or window carries across blocks), so any 64 KiB window can be read without touching the rest of the file.
+
+### Codecs
+
+- `"zlib"`: raw RFC 1951 DEFLATE (no zlib header, no Adler-32). Apple `COMPRESSION_ZLIB` decodes it.
+- `"lz4"`: a bare LZ4 block (no frame, size prefix or checksum). Apple `COMPRESSION_LZ4_RAW` decodes it. Prefer it for streamed game data; zlib decodes roughly 8x slower.
+
+### Writer policy (`pack-m360 --compress none|lz4|zlib`)
+
+`meta/*` entries (cover, shader seeds, shader prebuilds) and files under 4096 bytes are always written as `"none"` so they stay directly readable. `--block-size` and `--jobs` tune block size and compression threads. On macOS, `lz4` uses the system `libcompression` through `ctypes` (no pip packages); elsewhere it needs the `lz4` Python package. `zlib` uses the Python standard library at level 9.
+
+`inspect-m360` reports the format version, per-codec totals, and stored versus logical size. `verify-m360` additionally checks every block table, the `stored_size` sums, and decodes every compressed block. `merge-m360` copies compressed entries verbatim (by `stored_size`) and writes version `2` if the merged result has any compressed entry.
+
+### Re-packing existing archives (`compress-m360`)
+
+`metal360 compress-m360 <in.m360> (-o <out.m360> | --in-place) [--compress lz4|zlib|none] [--block-size N] [--jobs N]` streams an archive entry by entry (flat RAM) and rewrites it with the chosen codec. The TOC (`title_id`, `display_name`, `mounts`, `payload_align`, update label, shader lists) and every `meta/*` entry (cover art, shader seeds and prebuilds) are carried over verbatim and uncompressed; DLC and title-update entries are re-encoded like any other payload. `--compress none` writes a v1 archive; v2 to v2 with a different codec decodes blocks on the fly, and entries already using the target codec and block size are copied verbatim. Output goes to `<out>.tmp`, is fully verified (`verify-m360` rules), then atomically `os.replace()`d, so `--in-place` never damages the original on error or Ctrl-C. It prints before/after size, percent saved, time, and throughput.
 
 ---
 
@@ -153,12 +193,12 @@ Located at `[toc_offset, toc_offset + toc_size)`. Encoded as compact or pretty U
 A compliant reader **MUST** verify all of the following before exposing any mount:
 
 1. Host file size `>= 64`.
-2. `magic == "M360"`, `version == 1`, `flags == 0`.
+2. `magic == "M360"`, `version` is `1` or `2`, `flags == 0`.
 3. `actual_file_size >= total_size` (immediately rejects truncated or incomplete iCloud downloads while tolerating unreferenced trailing bytes left behind if a crash occurred mid tail-append merge before the header swap).
 4. `toc_offset >= 64`, `toc_size > 0`, `toc_size <= 67108864` (64 MiB safety cap), and `toc_offset + toc_size == total_size` (checked without integer overflow).
 5. `payload_align` is a non-zero power of two.
 6. `crc32(toc_bytes) == toc_crc32`.
-7. TOC JSON parses cleanly, `toc.version == 1`, and every entry satisfies `offset <= toc_offset` and `size <= toc_offset - offset`.
+7. TOC JSON parses cleanly, `toc.version` equals the header version, and every entry satisfies `offset <= toc_offset` and `(stored_size if compressed else size) <= toc_offset - offset`. Compressed entries are rejected in v1 archives, and their block tables must satisfy the v2 rules above.
 
 ---
 
