@@ -5,7 +5,7 @@ import Metal360LauncherCore
 
 /// Storage inspector, local `.m360` delete, save export/import and headless shader precompile wiring.
 extension BladesLauncherViewModel {
-    /// `<support>` for `game` (`Documents/Metal360/Support/<name>` on iOS, `<Application Support>/<name>` on macOS).
+    /// `<support>` for `game` (`Documents/Metal360/Saves/<name>` on iOS, `<Application Support>/<name>` on macOS).
     public func supportURL(for game: GameEntry) -> URL? {
         #if os(iOS)
         return iosLayout?.supportURL(for: game.titleKey)
@@ -14,7 +14,7 @@ extension BladesLauncherViewModel {
         #endif
     }
 
-    /// Launcher-side savepoints folder. iOS keeps `Documents/Metal360/Savepoints/<id>`; macOS keeps them in `<support>/savepoints`.
+    /// Launcher-side savepoints folder. iOS keeps `Documents/Metal360/SaveStates/<id>`; macOS keeps them in `<support>/savepoints`.
     public func savepointsURL(for game: GameEntry) -> URL? {
         #if os(iOS)
         return iosLayout?.savepointsURL(for: game.gameID)
@@ -36,7 +36,7 @@ extension BladesLauncherViewModel {
         return nil
     }
 
-    /// The `.m360` when it is a local copy inside `Documents/Metal360/Assets` (never a bookmarked or bundled file).
+    /// The `.m360` when it is a local copy inside `Documents/Metal360/Games` (never a bookmarked or bundled file).
     public func localArchiveURL(for game: GameEntry) -> URL? {
         guard let layout = iosLayout, let url = archiveLocation(for: game)?.url,
               GameStorageManager.isLocalArchiveCopy(url, assetsRoot: layout.assetsRootURL)
@@ -134,7 +134,7 @@ extension BladesLauncherViewModel {
         }
     }
 
-    /// iOS: zips every game's saves (`Documents/Metal360/{Support,Savepoints}`, caches skipped) into a temporary
+    /// iOS: zips every game's saves (`Documents/Metal360/{Saves,SaveStates}`, caches skipped) into a temporary
     /// `Metal360-Saves-<stamp>.zip` for the share sheet. `nil` on macOS, whose support root is shared with other apps.
     public func exportAllSavesBackup() -> URL? {
         guard let layout = iosLayout else { return nil }

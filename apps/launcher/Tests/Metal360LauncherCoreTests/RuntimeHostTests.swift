@@ -419,7 +419,7 @@ final class RuntimeHostTests: XCTestCase {
 
     func testSeedSupportFirstLaunchCopiesMissingAndNeverOverwritesProgress() throws {
         let seedRoot = tempRoot.appendingPathComponent("SeedSupport")
-        let supportRoot = tempRoot.appendingPathComponent("Documents/Metal360/Support")
+        let supportRoot = tempRoot.appendingPathComponent("Documents/Metal360/Saves")
         try write("career-41", to: seedRoot.appendingPathComponent("nfsmw/content/profile.sav"))
         try write("seed-other", to: seedRoot.appendingPathComponent("arena/save.bin"))
         try write("device-progress-77", to: supportRoot.appendingPathComponent("arena/save.bin"))
@@ -863,7 +863,7 @@ final class RuntimeHostTests: XCTestCase {
         let incoming = tempRoot.appendingPathComponent("Incoming", isDirectory: true)
 
         // 1. User is on BO2 (`context: .games(gameID: "bo2")`) and imports `nfsmw.m360` ->
-        //    MUST route automatically to NFSMW (`Documents/Metal360/Assets/nfsmw.m360`), NEVER mis-link to BO2!
+        //    MUST route automatically to NFSMW (`Documents/Metal360/Games/nfsmw.m360`), NEVER mis-link to BO2!
         let nfsmwArchive = incoming.appendingPathComponent("my_racer_backup.m360")
         try writeSyntheticM360(
             to: nfsmwArchive,
@@ -875,8 +875,7 @@ final class RuntimeHostTests: XCTestCase {
         let nfsmwRes = try importer.importItem(
             at: nfsmwArchive,
             context: .games(gameID: "bo2"),
-            folderMode: .copyToLocal,
-            useUserDefaultsBookmarkFallback: false
+            folderMode: .copyToLocal
         )
         XCTAssertEqual(nfsmwRes.matchedGameIDs, ["nfsmw"])
         XCTAssertEqual(nfsmwRes.statusMessage, "Imported Need for Speed: Most Wanted (.m360)!")
@@ -902,8 +901,7 @@ final class RuntimeHostTests: XCTestCase {
         let bo2Res = try importer.importItem(
             at: bo2Archive,
             context: .games(gameID: "nfsmw"),
-            folderMode: .linkInPlace,
-            useUserDefaultsBookmarkFallback: false
+            folderMode: .linkInPlace
         )
         XCTAssertEqual(Set(bo2Res.matchedGameIDs), ["bo2", "bo2mp"])
         XCTAssertTrue(bo2Res.linkedInPlace)
@@ -925,8 +923,7 @@ final class RuntimeHostTests: XCTestCase {
             try importer.importItem(
                 at: unknownArchive,
                 context: .games(gameID: "nfsmw"),
-                folderMode: .copyToLocal,
-                useUserDefaultsBookmarkFallback: false
+                folderMode: .copyToLocal
             )
         ) { error in
             XCTAssertEqual(
@@ -1213,10 +1210,30 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(IOSGameModuleManifest.self, from: json(", \"titleId\": \"halo3\"")))
     }
 
+    func testCleanFilesLayoutKeepsInternalFoldersOutOfDocuments() throws {
+        let layout = Metal360IOSLayout(
+            appBundleURL: tempRoot.appendingPathComponent("App.app"),
+            documentsURL: tempRoot.appendingPathComponent("Documents")
+        )
+        try layout.ensureDocumentDirectories()
+        let visible = try FileManager.default.contentsOfDirectory(atPath: layout.metal360RootURL.path).sorted()
+        XCTAssertEqual(visible, ["Games", "SaveStates", "Saves"])
+        XCTAssertEqual(
+            layout.logsRootURL.path,
+            tempRoot.appendingPathComponent("Library/Application Support/Metal360/Logs").path
+        )
+        XCTAssertEqual(
+            layout.bookmarkURL(for: "x").deletingLastPathComponent().path,
+            layout.bookmarksRootURL.path
+        )
+        XCTAssertTrue(layout.bookmarksRootURL.path.hasSuffix("Library/Application Support/Metal360/Bookmarks"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: layout.logsRootURL.path))
+    }
+
     func testSupportFolderAndSettingsKeyAreTheTitleID() throws {
         let layout = try makeLayout(titleId: "454107D9")
         XCTAssertEqual(layout.supportURL(for: "454107D9").lastPathComponent, "454107D9")
-        XCTAssertEqual(layout.supportURL(for: "454107D9").deletingLastPathComponent().lastPathComponent, "Support")
+        XCTAssertEqual(layout.supportURL(for: "454107D9").deletingLastPathComponent().lastPathComponent, "Saves")
         XCTAssertEqual(layout.assetsURL(for: "454107D9").lastPathComponent, "454107D9")
 
         let game = GameEntry(
@@ -1289,7 +1306,7 @@ final class RuntimeHostTests: XCTestCase {
         )
         let importer = Metal360DocumentImporter(layout: layout)
 
-        // 1. Inbox .m360 routed by title_id 454107D9 -> Documents/Metal360/Assets/nfsmw.m360 (ignores fallbackGameID: "bo2"!)
+        // 1. Inbox .m360 routed by title_id 454107D9 -> Documents/Metal360/Games/nfsmw.m360 (ignores fallbackGameID: "bo2"!)
         let inboxDir = layout.documentsURL.appendingPathComponent("Inbox", isDirectory: true)
         let nfsmwInbox = inboxDir.appendingPathComponent("Need for Speed - Most Wanted (USA).m360", isDirectory: false)
         try writeSyntheticM360(
@@ -1345,7 +1362,7 @@ final class RuntimeHostTests: XCTestCase {
 
         let summary = IOSAssetResolver.summarizeDocumentsDirectory(layout.documentsURL, maxDepth: 3, maxItems: 50)
         XCTAssertTrue(summary.contains("Metal360/"))
-        XCTAssertTrue(summary.contains("Metal360/Assets/nfsmw.m360 (2.5 MB)"), "unexpected summary: \(summary)")
+        XCTAssertTrue(summary.contains("Metal360/Games/nfsmw.m360 (2.5 MB)"), "unexpected summary: \(summary)")
         XCTAssertFalse(summary.contains("too_deep.txt"), "depth > 3 must be omitted: \(summary)")
     }
 
@@ -1418,13 +1435,11 @@ final class RuntimeHostTests: XCTestCase {
             at: m360URL,
             context: .games(gameID: "nfsmw"),
             folderMode: .linkInPlace,
-            requiredMarker: "default.xex",
-            useUserDefaultsBookmarkFallback: false
+            requiredMarker: "default.xex"
         )
 
         let store = IOSAssetBookmarkStore(
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsFallback: false
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         XCTAssertTrue(store.hasBookmark(for: "nfsmw"))
         XCTAssertNotNil(store.resolveBookmark(for: "nfsmw", requiredMarker: "default.xex"))
@@ -1442,8 +1457,7 @@ final class RuntimeHostTests: XCTestCase {
             documentsAssetsURL: layout.assetsURL(for: "nfsmw"),
             documentsDirectory: layout.documentsURL,
             bundledAssetsURL: nil,
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsBookmarkFallback: false
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         XCTAssertEqual(resolved.source, .missing)
     }
@@ -2254,9 +2268,9 @@ extension RuntimeHostTests {
     }
 
     func testStorageBreakdownAndLocalArchiveDeleteKeepsSaves() throws {
-        let assets = tempRoot.appendingPathComponent("Documents/Metal360/Assets", isDirectory: true)
-        let support = tempRoot.appendingPathComponent("Documents/Metal360/Support/bo2", isDirectory: true)
-        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/Savepoints/bo2", isDirectory: true)
+        let assets = tempRoot.appendingPathComponent("Documents/Metal360/Games", isDirectory: true)
+        let support = tempRoot.appendingPathComponent("Documents/Metal360/Saves/bo2", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/SaveStates/bo2", isDirectory: true)
         let archive = assets.appendingPathComponent("bo2.m360")
         try fm.createDirectory(at: assets, withIntermediateDirectories: true)
         try Data(count: 4096).write(to: archive)
@@ -2382,8 +2396,8 @@ extension RuntimeHostTests {
     }
 
     func testAllSavesBackupRoundTripSkipsCachesAndKeepsUnrelatedFiles() throws {
-        let support = tempRoot.appendingPathComponent("Documents/Metal360/Support", isDirectory: true)
-        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/Savepoints", isDirectory: true)
+        let support = tempRoot.appendingPathComponent("Documents/Metal360/Saves", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/SaveStates", isDirectory: true)
         let files: [String: Data] = [
             "415608C3/content/0000000000000000/profile.sav": Data((0..<5000).map { UInt8($0 % 251) }),
             "415608C3/achievements/415608C3.json": Data(#"{"unlocked":[1,2]}"#.utf8),

@@ -316,7 +316,7 @@ final class LauncherCoreTests: XCTestCase {
         try fm.createDirectory(at: modulesDir.appendingPathComponent("rally"), withIntermediateDirectories: true)
         try fm.createDirectory(at: modulesDir.appendingPathComponent("arena"), withIntermediateDirectories: true)
         try fm.createDirectory(at: frameworksDir, withIntermediateDirectories: true)
-        try fm.createDirectory(at: docsDir.appendingPathComponent("Metal360/Assets"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: docsDir.appendingPathComponent("Metal360/Games"), withIntermediateDirectories: true)
 
         let encoder = JSONEncoder()
         let rallyManifest = IOSGameModuleManifest(
@@ -341,7 +341,7 @@ final class LauncherCoreTests: XCTestCase {
         try Data("stub-dylib".utf8).write(to: frameworksDir.appendingPathComponent("libgame_rally.dylib"))
         try Data("stub-dylib".utf8).write(to: frameworksDir.appendingPathComponent("libgame_arena.dylib"))
 
-        let rallyM360 = docsDir.appendingPathComponent("Metal360/Assets/rally.m360")
+        let rallyM360 = docsDir.appendingPathComponent("Metal360/Games/rally.m360")
         try writeMinimalM360(to: rallyM360, gameID: "rally", titleID: "52414C31", displayName: "Alpine Rally iOS")
 
         let games = LauncherLibraryScanner().scanIOSModules(
@@ -419,7 +419,7 @@ final class LauncherCoreTests: XCTestCase {
 
     func testDiagnosticLogStoreWritesRotatesAndLinksLatest() throws {
         let fm = FileManager.default
-        let logsDir = tempRoot.appendingPathComponent("Documents/Metal360/Logs", isDirectory: true)
+        let logsDir = tempRoot.appendingPathComponent("Library/Application Support/Metal360/Logs", isDirectory: true)
         let (now, clock) = diagnosticClock(start: Date(timeIntervalSince1970: 1_800_000_000))
         let store = DiagnosticLogStore(logsDirectory: logsDir, maxLogFiles: 3, clock: now)
 

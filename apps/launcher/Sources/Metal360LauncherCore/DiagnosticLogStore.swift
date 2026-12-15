@@ -130,7 +130,7 @@ public struct DiagnosticFailureReport: Equatable, Sendable {
     }
 }
 
-/// Structured per-launch diagnostic logs in `Documents/Metal360/Logs/`.
+/// Structured per-launch diagnostic logs in `Library/Application Support/Metal360/Logs/`.
 ///
 /// - `metal360-<YYYYMMDD-HHMMSS>.log` per launch (rotated to `maxLogFiles`), `latest.log` symlink.
 /// - Optional stdout/stderr capture (pipe + `dup2`) mirrored to the console and the log.

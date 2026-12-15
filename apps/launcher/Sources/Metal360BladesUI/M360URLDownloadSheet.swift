@@ -6,7 +6,7 @@ import SwiftUI
 import UIKit
 
 /// "Download from URL": streams a `.m360` from any http(s) server straight into
-/// `Documents/Metal360/Assets/`, bypassing the Files picker. Routing happens in the normal importer by `title_id`.
+/// `Documents/Metal360/Games/`, bypassing the Files picker. Routing happens in the normal importer by `title_id`.
 @MainActor
 final class M360URLDownloadModel: ObservableObject {
     enum Phase: Equatable {
@@ -141,7 +141,7 @@ struct M360URLDownloadSheet: View {
                     Button(model.phase == .inspecting ? "Checking…" : "Continue") { model.go() }
                         .disabled(model.isBusy || model.urlText.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("Paste a link to a .m360 file, or to a server page that lists .m360 files. The file streams straight to On My iPhone › Metal360 and is matched to its game automatically.")
+                    Text("Paste a link to a .m360 file, or to a server page that lists .m360 files. The file streams straight to On My iPhone › Metal360 › Games and is matched to its game automatically.")
                 }
 
                 switch model.phase {

@@ -67,7 +67,7 @@ struct Metal360LauncherApp: App {
         }
     }
 
-    /// Creates `Metal360/{Assets,Support,Savepoints}` in Documents (visible in Files), copies
+    /// Creates `Metal360/{Games,Saves,SaveStates}` in Documents (visible in Files), copies
     /// bundled `SeedSupport/<title_id>/` and shader caches only where nothing exists yet.
     private static func prepareDocuments() {
         guard let layout = Metal360IOSLayout.current() else { return }

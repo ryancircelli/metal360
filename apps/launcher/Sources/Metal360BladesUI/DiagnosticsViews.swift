@@ -183,7 +183,7 @@ public struct DiagnosticsSheet: View {
                     }
                 }
                 if let store = viewModel.diagnostics {
-                    Text("Logs: Files › On My iPhone › Metal360 › Logs › \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName)")
+                    Text("Current log: \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName). Use Save or Share below to get a copy.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(BladesTheme.textSecondary)
                 } else {

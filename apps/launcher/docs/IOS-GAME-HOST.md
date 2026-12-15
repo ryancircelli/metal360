@@ -16,8 +16,8 @@ Touch buttons use the XInput bitmask (`A = 0x1000`, `START = 0x0010`, `GUIDE = 0
 The title runs on a dedicated 16 MiB-stack thread (set `"runOnMainThread": true` in the manifest to run it on the main thread instead) with:
 
 ```
-argv = [<id>, --game_data_root=<assets>, --user_data_root=Documents/Metal360/Support/<title_id>,
-        --cache_root=Documents/Metal360/Support/<title_id>/cache,
+argv = [<id>, --game_data_root=<assets>, --user_data_root=Documents/Metal360/Saves/<title_id>,
+        --cache_root=Documents/Metal360/Saves/<title_id>/cache,
         --gpu.driver=metal, <extraArguments...>]
 env  = METAL360_IOS_{MODULE_DYLIB,ASSETS_DIR,SUPPORT_DIR,SAVEPOINTS_DIR,ASSET_SOURCE,SHADER_PREBUILD_DIR},
        REX_KERNEL_LOAD_SAVEPOINT (when resuming a .rexsp), REX_GPU_VSYNC, REX_RENDER_SCALE
@@ -31,14 +31,16 @@ The runtime keeps process-wide state, so only one title can run per app process.
 Metal360Launcher.app/
   Frameworks/lib*.dylib, libgame_<id>.dylib
   GameModules/<id>/GameModule.json
-  SeedSupport/<title_id>/     first launch: copied to Documents/Metal360/Support/<title_id>/ only if that folder is absent/empty
-  ShaderPrebuild/<id>/            first launch: copied to Support/<title_id>/cache/ only if absent
+  SeedSupport/<title_id>/     first launch: copied to Documents/Metal360/Saves/<title_id>/ only if that folder is absent/empty
+  ShaderPrebuild/<id>/            first launch: copied to Saves/<title_id>/cache/ only if absent
   Data/<id>/                      optional read-only assets (personal sideload builds)
 Documents/Metal360/               visible in Files > On My iPhone > Metal360
-  Assets/<title_id>.m360 (or Assets/<title_id>/)  Support/<title_id>/  Savepoints/<id>/
+  Games/<title_id>.m360 (or Games/<title_id>/)  Saves/<title_id>/  SaveStates/<id>/
+Library/Application Support/Metal360/   app-internal, not shown in Files
+  Bookmarks/  Logs/
 ```
 
-Assets are looked up in this order: `Documents/Metal360/Assets/<title_id>/` (it must contain `requiredAssetMarker`, or any file when there is no marker), then bundled `Data/<id>/`.
+Assets are looked up in this order: `Documents/Metal360/Games/<title_id>/` (it must contain `requiredAssetMarker`, or any file when there is no marker), then bundled `Data/<id>/`.
 
 `GameModule.json`:
 
@@ -78,7 +80,7 @@ With several game modules, use `NAME=DIR` for the per-game flags.
 
 ## Diagnostics and on-device logs
 
-`DiagnosticLogStore` (Core) starts when the app launches, before any engine code loads. It writes to `Documents/Metal360/Logs/`, which you can see in Files › On My iPhone › Metal360 › Logs:
+`DiagnosticLogStore` (Core) starts when the app launches, before any engine code loads. It writes to `Library/Application Support/Metal360/Logs/`, which is not shown in Files. Use the Export button below to get a copy:
 
 - **Per-launch log:** `metal360-<YYYYMMDD-HHMMSS>.log`. The newest 20 are kept, and the `latest.log` symlink points to the current one. Each log records:
   - device model, iOS version, physical and available memory (`os_proc_available_memory`), and the `Frameworks/` list

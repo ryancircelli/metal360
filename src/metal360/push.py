@@ -2,7 +2,7 @@
 """`metal360 push`: send an .m360 to an iPhone over Wi-Fi.
 
 The iOS app's Wi-Fi Local Diagnostics server (Settings > Diagnostics) takes `PUT /assets/<name>`, streams it
-to Documents/Metal360/Assets and answers with the SHA-256 it saw. Nothing here buffers the whole file."""
+to Documents/Metal360/Games and answers with the SHA-256 it saw. Nothing here buffers the whole file."""
 
 from __future__ import annotations
 

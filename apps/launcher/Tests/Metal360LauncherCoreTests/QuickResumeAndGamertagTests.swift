@@ -14,7 +14,7 @@ final class QuickResumeAndGamertagTests: XCTestCase {
 
     override func tearDownWithError() throws { try? fm.removeItem(at: root) }
 
-    private var supportRoot: URL { root.appendingPathComponent("Documents/Metal360/Support", isDirectory: true) }
+    private var supportRoot: URL { root.appendingPathComponent("Documents/Metal360/Saves", isDirectory: true) }
     private var store: QuickResumeStore { QuickResumeStore(supportRoot: supportRoot) }
 
     private func writeBytes(_ url: URL) -> Result<Void, SavepointError> {

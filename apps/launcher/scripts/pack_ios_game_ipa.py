@@ -10,7 +10,7 @@ The result is ready for on-device signing with Feather (no Apple account or key 
     GameModules/<id>/GameModule.json      manifest scanned by the launcher
     ShaderPrebuild/<id>/                  optional prebuilt shader cache
     SeedSupport/<title_id>/               optional first-launch support/save seed (copied into
-                                          Documents/Metal360/Support/<title_id>/ only if absent)
+                                          Documents/Metal360/Saves/<title_id>/ only if absent)
     Data/<id>/                            optional read-only pre-packed assets (personal builds)
     manifest.ios.json                     packing manifest (sha256 of every embedded dylib)
 
@@ -265,7 +265,7 @@ class GameModule:
 
     @property
     def title_id(self) -> str:
-        """The canonical title id; also the support folder name (Documents/Metal360/Support/<title_id>/)."""
+        """The canonical title id; also the support folder name (Documents/Metal360/Saves/<title_id>/)."""
         return TITLE_ID_RE.match(self.manifest["titleId"]).group(1).upper()
 
     @property

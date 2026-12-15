@@ -200,9 +200,10 @@ public struct LauncherLibraryScanner: Sendable {
 
             let metal360Root = documentsDirectory.appendingPathComponent("Metal360", isDirectory: true)
             let assetsURL = metal360Root
-                .appendingPathComponent("Assets", isDirectory: true)
+                .appendingPathComponent("Games", isDirectory: true)
                 .appendingPathComponent(manifest.titleId, isDirectory: true)
-            let bookmarksDir = metal360Root.appendingPathComponent("Bookmarks", isDirectory: true)
+            let bookmarksDir = Metal360IOSLayout.internalRootURL(documentsURL: documentsDirectory)
+                .appendingPathComponent("Bookmarks", isDirectory: true)
 
             // Saved Security-Scoped Bookmark first, then Documents `.m360` archives matched by title_id/game_id, then bundled Data/.
             let resolved = IOSAssetResolver.resolveDetailed(
@@ -214,7 +215,6 @@ public struct LauncherLibraryScanner: Sendable {
                 bundledAssetsURL: bundledDataDirectory?.appendingPathComponent(manifest.id, isDirectory: true),
                 gameDataDirectory: gameDataDirectory,
                 bookmarksDirectory: bookmarksDir,
-                useUserDefaultsBookmarkFallback: true,
                 fileManager: fm
             )
             let assetsImported = resolved.url != nil
@@ -230,11 +230,11 @@ public struct LauncherLibraryScanner: Sendable {
                 category: "assets"
             )
             let savepointsDir = metal360Root
-                .appendingPathComponent("Savepoints", isDirectory: true)
+                .appendingPathComponent("SaveStates", isDirectory: true)
                 .appendingPathComponent(manifest.id, isDirectory: true)
             // The engine writes snapshots under <user_data_root>/savepoints.
             let engineSavepointsDir = metal360Root
-                .appendingPathComponent("Support", isDirectory: true)
+                .appendingPathComponent("Saves", isDirectory: true)
                 .appendingPathComponent(manifest.titleId, isDirectory: true)
                 .appendingPathComponent("savepoints", isDirectory: true)
 
@@ -249,7 +249,7 @@ public struct LauncherLibraryScanner: Sendable {
                     titleKey: manifest.titleId,
                     savepointsDirectory: engineSavepointsDir,
                     fileManager: fm
-                ) + SavepointStore(supportRoot: metal360Root.appendingPathComponent("Support", isDirectory: true))
+                ) + SavepointStore(supportRoot: metal360Root.appendingPathComponent("Saves", isDirectory: true))
                     .list(gameID: manifest.id, titleKey: manifest.titleId)
             ).sorted { $0.modifiedAt > $1.modifiedAt }
 
@@ -275,7 +275,7 @@ public struct LauncherLibraryScanner: Sendable {
             entries += scanUniversalVMArchives(
                 assetsDirectory: documentsDirectory
                     .appendingPathComponent("Metal360", isDirectory: true)
-                    .appendingPathComponent("Assets", isDirectory: true),
+                    .appendingPathComponent("Games", isDirectory: true),
                 modulesDirectory: modulesDirectory,
                 frameworksDirectory: frameworksDirectory,
                 knownTitleIDs: Set(entries.compactMap { $0.titleId }),
@@ -288,7 +288,7 @@ public struct LauncherLibraryScanner: Sendable {
         }
     }
 
-    /// `Assets/*.m360` archives whose title id has no bundled game module. They run on the Universal Zero-JIT VM.
+    /// `Games/*.m360` archives whose title id has no bundled game module. They run on the Universal Zero-JIT VM.
     func scanUniversalVMArchives(
         assetsDirectory: URL,
         modulesDirectory: URL,
@@ -307,7 +307,7 @@ public struct LauncherLibraryScanner: Sendable {
                   let titleID = TitleID.parse(meta.titleID),
                   seen.insert(titleID).inserted else { continue }
             let supportRoot = assetsDirectory.deletingLastPathComponent()
-                .appendingPathComponent("Support", isDirectory: true)
+                .appendingPathComponent("Saves", isDirectory: true)
             let saveStates = (scanSaveStates(
                 gameID: titleID, titleKey: titleID,
                 savepointsDirectory: supportRoot
@@ -399,8 +399,7 @@ public struct LauncherLibraryScanner: Sendable {
 public enum GameArtworkLoader {
     public static func loadArtworkData(
         for game: GameEntry,
-        bookmarksDirectory: URL? = nil,
-        useUserDefaultsBookmarkFallback: Bool = true
+        bookmarksDirectory: URL? = nil
     ) -> Data? {
         if let custom = LibraryMetadataStore.shared.loadCustomCoverData(for: game.titleKey) {
             return custom
@@ -411,8 +410,7 @@ public enum GameArtworkLoader {
             var scopedURL: URL?
             if let bookmarksDirectory {
                 let store = IOSAssetBookmarkStore(
-                    bookmarksDirectory: bookmarksDirectory,
-                    useUserDefaultsFallback: useUserDefaultsBookmarkFallback
+                    bookmarksDirectory: bookmarksDirectory
                 )
                 if let resolved = store.resolveBookmark(for: game.gameID) {
                     if resolved.securityScopedRootURL.startAccessingSecurityScopedResource() {

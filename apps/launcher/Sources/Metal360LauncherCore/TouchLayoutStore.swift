@@ -340,9 +340,6 @@ public struct TouchLayoutStore {
     public func load(titleKey: String? = nil, fallback: TouchLayoutProfile = TouchLayoutProfile()) -> TouchLayoutProfile {
         if let canonical = Self.canonicalTitleKey(titleKey) {
             if let profile = decode(Self.titleKey(canonical)) { return profile }
-            if let raw = titleKey, raw != canonical, let legacy = decode("\(Self.titleKeyPrefix)\(raw)") {
-                return legacy
-            }
         }
         return loadGlobal(fallback: fallback)
     }
@@ -360,9 +357,6 @@ public struct TouchLayoutStore {
         guard let data = try? JSONEncoder().encode(profile) else { return }
         if let canonical = Self.canonicalTitleKey(titleKey) {
             defaults.set(data, forKey: Self.titleKey(canonical))
-            if let raw = titleKey, raw != canonical {
-                defaults.removeObject(forKey: "\(Self.titleKeyPrefix)\(raw)")
-            }
         } else {
             defaults.set(data, forKey: Self.globalKey)
         }
@@ -370,16 +364,12 @@ public struct TouchLayoutStore {
 
     public func hasOverride(titleKey: String) -> Bool {
         guard let canonical = Self.canonicalTitleKey(titleKey) else { return false }
-        if defaults.data(forKey: Self.titleKey(canonical)) != nil { return true }
-        return titleKey != canonical && defaults.data(forKey: "\(Self.titleKeyPrefix)\(titleKey)") != nil
+        return defaults.data(forKey: Self.titleKey(canonical)) != nil
     }
 
     public func removeOverride(titleKey: String) {
         guard let canonical = Self.canonicalTitleKey(titleKey) else { return }
         defaults.removeObject(forKey: Self.titleKey(canonical))
-        if titleKey != canonical {
-            defaults.removeObject(forKey: "\(Self.titleKeyPrefix)\(titleKey)")
-        }
     }
 
     /// Removes the per-game override for `titleKey` and returns the effective global/fallback layout.

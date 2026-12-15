@@ -34,7 +34,7 @@ public enum GameStorageManager {
         public var errorDescription: String? {
             switch self {
             case .notALocalCopy(let name):
-                return "Refusing to delete \(name): only .m360 copies inside Metal360/Assets can be deleted here."
+                return "Refusing to delete \(name): only .m360 copies inside Metal360/Games can be deleted here."
             }
         }
     }

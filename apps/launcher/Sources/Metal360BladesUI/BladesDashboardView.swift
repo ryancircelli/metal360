@@ -25,8 +25,7 @@ final class BladesArtworkCache {
 
         if let data = GameArtworkLoader.loadArtworkData(
             for: game,
-            bookmarksDirectory: bookmarksDirectory,
-            useUserDefaultsBookmarkFallback: true
+            bookmarksDirectory: bookmarksDirectory
         ), let decoded = BladesPlatformImage(data: data) {
             images[key] = decoded
             return decoded

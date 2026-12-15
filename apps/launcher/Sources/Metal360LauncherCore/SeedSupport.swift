@@ -3,7 +3,7 @@
 import Foundation
 
 /// First-launch, non-destructive installer for `<App>.app/SeedSupport/<title_id>/`
-/// (and `ShaderPrebuild/<id>/`) into `Documents/Metal360/Support/`.
+/// (and `ShaderPrebuild/<id>/`) into `Documents/Metal360/Saves/`.
 ///
 /// A seed is copied only when the destination folder is absent or has no visible content,
 /// so on-device progress made after the first boot is never overwritten or merged into.
@@ -85,7 +85,7 @@ public struct SeedSupportInstaller: Sendable {
 
 /// One-call bootstrap the iOS app runs on launch / foreground.
 public enum Metal360IOSBootstrap {
-    /// Starts the per-launch diagnostic log (`Documents/Metal360/Logs/`), records the device
+    /// Starts the per-launch diagnostic log (`Library/Application Support/Metal360/Logs/`), records the device
     /// environment, installs crash breadcrumbs, mirrors to iCloud when entitled, and publishes
     /// the store as `DiagnosticLogStore.shared`.
     @discardableResult
@@ -113,7 +113,7 @@ public enum Metal360IOSBootstrap {
     }
 
     /// Creates the Documents tree, seeds support/save data and shader caches non-destructively,
-    /// and creates per-title `Assets/<id>/` + `Savepoints/<id>/` folders so they show up in Files.
+    /// and creates per-title `Games/<id>/` + `SaveStates/<id>/` folders so they show up in Files.
     @discardableResult
     public static func prepare(layout: Metal360IOSLayout, fileManager fm: FileManager = .default) -> Result {
         var result = Result(seededSupport: [], seededShaderCaches: [])
@@ -166,7 +166,7 @@ public enum Metal360ImportContext: Equatable, Sendable {
 public enum Metal360FolderImportMode: Equatable, Sendable {
     /// Save a persistent iOS Security-Scoped Bookmark in-place (instant, zero duplication); falls back to copy if bookmarking fails.
     case linkInPlace
-    /// Copy the folder into `Documents/Metal360/Assets/<gameID>/`.
+    /// Copy the folder into `Documents/Metal360/Games/<gameID>/`.
     case copyToLocal
 }
 
@@ -236,7 +236,6 @@ public struct Metal360DocumentImporter: Sendable {
         context: Metal360ImportContext,
         folderMode: Metal360FolderImportMode = .copyToLocal,
         requiredMarker: String? = "default.xex",
-        useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
         fileManager fm: FileManager = .default
     ) throws -> Metal360ImportResult {
@@ -258,7 +257,6 @@ public struct Metal360DocumentImporter: Sendable {
                 existsOnDisk: existsOnDisk,
                 folderMode: folderMode,
                 preferMove: folderMode == .copyToLocal,
-                useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
                 diagnostics: diagnostics,
                 fileManager: fm
             )
@@ -306,7 +304,6 @@ public struct Metal360DocumentImporter: Sendable {
     public func importIncomingOpenURL(
         _ url: URL,
         fallbackGameID: String?,
-        useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
         fileManager fm: FileManager = .default
     ) throws -> (gameIDs: [String], result: Metal360ImportResult) {
@@ -319,7 +316,6 @@ public struct Metal360DocumentImporter: Sendable {
                 at: url,
                 context: .saveStates(gameID: fallbackGameID, titleKey: nil),
                 folderMode: .copyToLocal,
-                useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
                 diagnostics: diagnostics,
                 fileManager: fm
             )
@@ -343,7 +339,6 @@ public struct Metal360DocumentImporter: Sendable {
             existsOnDisk: existsOnDisk,
             folderMode: isInInbox ? .copyToLocal : .linkInPlace,
             preferMove: isInInbox,
-            useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
             diagnostics: diagnostics,
             fileManager: fm
         )
@@ -357,7 +352,6 @@ public struct Metal360DocumentImporter: Sendable {
         existsOnDisk: Bool,
         folderMode: Metal360FolderImportMode,
         preferMove: Bool,
-        useUserDefaultsBookmarkFallback: Bool,
         diagnostics: DiagnosticLogStore?,
         fileManager fm: FileManager
     ) throws -> Metal360ImportResult {
@@ -374,7 +368,7 @@ public struct Metal360DocumentImporter: Sendable {
             diagnostics?.log("m360 access denied (not visible after security scope): \(source.path)", category: "import")
             throw Metal360ImportError.invalidM360Archive(
                 fileName: name,
-                reason: "iOS did not give Metal360 access to this file. Use Import Game (copy), move the file to Files › On My iPhone › Metal360, or use Download from URL."
+                reason: "iOS did not give Metal360 access to this file. Use Import Game (copy), move the file to Files › On My iPhone › Metal360 › Games, or use Download from URL."
             )
         }
 
@@ -440,7 +434,6 @@ public struct Metal360DocumentImporter: Sendable {
                 fileStemOverride: canonicalStem,
                 extensionName: "m360",
                 preferMove: preferMove,
-                useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
                 diagnostics: diagnostics,
                 fileManager: fm
             )
@@ -459,8 +452,7 @@ public struct Metal360DocumentImporter: Sendable {
 
         // In-place link mode: save a persistent Security-Scoped Bookmark for every matched module.
         let store = IOSAssetBookmarkStore(
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsFallback: useUserDefaultsBookmarkFallback
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         var savedBookmarks = 0
         for id in matchedIDs {
@@ -485,14 +477,13 @@ public struct Metal360DocumentImporter: Sendable {
             )
         }
 
-        // Fallback if bookmark creation fails on a restricted provider: copy once into Documents/Metal360/Assets/.
+        // Fallback if bookmark creation fails on a restricted provider: copy once into Documents/Metal360/Games/.
         let dest = try installSingleFileArchive(
             from: source,
             gameIDs: matchedIDs,
             fileStemOverride: canonicalStem,
             extensionName: "m360",
             preferMove: false,
-            useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
             diagnostics: diagnostics,
             fileManager: fm
         )
@@ -509,14 +500,13 @@ public struct Metal360DocumentImporter: Sendable {
         )
     }
 
-    /// Moves (or copies) a single `.m360`/`.iso` file into `Documents/Metal360/Assets/<stem>.<ext>` and clears stale bookmarks.
+    /// Moves (or copies) a single `.m360`/`.iso` file into `Documents/Metal360/Games/<stem>.<ext>` and clears stale bookmarks.
     private func installSingleFileArchive(
         from source: URL,
         gameIDs: [String],
         fileStemOverride: String? = nil,
         extensionName: String,
         preferMove: Bool,
-        useUserDefaultsBookmarkFallback: Bool,
         diagnostics: DiagnosticLogStore?,
         fileManager fm: FileManager
     ) throws -> URL {
@@ -538,8 +528,7 @@ public struct Metal360DocumentImporter: Sendable {
             }
         }
         let store = IOSAssetBookmarkStore(
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsFallback: useUserDefaultsBookmarkFallback
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         for id in gameIDs {
             store.removeBookmark(for: id, fileManager: fm)

@@ -145,17 +145,17 @@ final class TouchLayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.hasOverride(titleKey: "   "))
     }
 
-    func testLegacyLowercaseRawKeyReadsAndCleansUpOnSaveOrRemove() throws {
-        let legacyOverride = TouchLayoutProfile.preset(.minimal)
-        let data = try JSONEncoder().encode(legacyOverride)
-        defaults.set(data, forKey: "\(TouchLayoutStore.titleKeyPrefix)415608c3")
+    func testLowercaseTitleKeyUsesTheCanonicalSlot() {
+        let profile = TouchLayoutProfile.preset(.minimal)
+        store.save(profile, titleKey: "415608c3")
 
-        XCTAssertTrue(store.hasOverride(titleKey: "415608c3"))
-        XCTAssertEqual(store.load(titleKey: "415608c3"), legacyOverride)
+        XCTAssertNotNil(defaults.data(forKey: TouchLayoutStore.titleKey("415608C3")))
+        XCTAssertNil(defaults.data(forKey: "\(TouchLayoutStore.titleKeyPrefix)415608c3"))
+        XCTAssertTrue(store.hasOverride(titleKey: "415608C3"))
+        XCTAssertEqual(store.load(titleKey: "415608C3"), profile)
 
         store.removeOverride(titleKey: "415608c3")
-        XCTAssertFalse(store.hasOverride(titleKey: "415608c3"))
-        XCTAssertNil(defaults.data(forKey: "\(TouchLayoutStore.titleKeyPrefix)415608c3"))
+        XCTAssertFalse(store.hasOverride(titleKey: "415608C3"))
     }
 
     // MARK: - Resetting & switching games

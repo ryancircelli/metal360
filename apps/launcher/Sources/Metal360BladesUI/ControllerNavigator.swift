@@ -55,7 +55,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     /// The standalone game was already auto-launched (or the player returned to the menu); never auto-launch twice.
     @Published public private(set) var hasAutoLaunchedStandalone: Bool = false
 
-    /// Per-launch diagnostic log store (`Documents/Metal360/Logs/`), when configured.
+    /// Per-launch diagnostic log store (`Library/Application Support/Metal360/Logs/`), when configured.
     public let diagnostics: DiagnosticLogStore?
 
     /// Weak/dynamic `rexhid` touch bridge (no-op without embedded engine dylibs).
@@ -239,13 +239,12 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func hasBookmarkedAsset(for game: GameEntry) -> Bool {
         guard let layout = iosLayout else { return false }
         let store = IOSAssetBookmarkStore(
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsFallback: true
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         return store.hasBookmark(for: game.gameID)
     }
 
-    /// Returns a locally copied `.m360` archive under `Documents/Metal360/Assets/`, if present.
+    /// Returns a locally copied `.m360` archive under `Documents/Metal360/Games/`, if present.
     public func localCopiedAssetURL(for game: GameEntry) -> URL? {
         guard let layout = iosLayout else { return nil }
         let fm = FileManager.default
@@ -262,8 +261,7 @@ public final class BladesLauncherViewModel: ObservableObject {
     public func unlinkAsset(for game: GameEntry) {
         guard let layout = iosLayout else { return }
         let store = IOSAssetBookmarkStore(
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsFallback: true
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         let hadBookmark = store.hasBookmark(for: game.gameID)
         store.removeBookmark(for: game.gameID)
@@ -275,11 +273,11 @@ public final class BladesLauncherViewModel: ObservableObject {
         refreshLibrary()
         errorMessage = nil
         if hadBookmark, let localCopy {
-            statusMessage = "Unlinked \(game.displayName). Local copy remains at Files › Metal360/Assets/\(localCopy.lastPathComponent)."
+            statusMessage = "Unlinked \(game.displayName). Local copy remains at Files › Metal360/Games/\(localCopy.lastPathComponent)."
         } else if hadBookmark {
             statusMessage = "Unlinked \(game.displayName) (your iCloud Drive file was not deleted)."
         } else if let localCopy {
-            statusMessage = "No bookmark to clear for \(game.displayName). Local copy is at Files › Metal360/Assets/\(localCopy.lastPathComponent)."
+            statusMessage = "No bookmark to clear for \(game.displayName). Local copy is at Files › Metal360/Games/\(localCopy.lastPathComponent)."
         } else {
             statusMessage = "No linked file to clear for \(game.displayName)."
         }
@@ -381,7 +379,6 @@ public final class BladesLauncherViewModel: ObservableObject {
         )
         #else
         if let layout = iosLayout {
-            for line in LegacySupportMigration.migrateSupportFolders(in: layout.supportRootURL) { NSLog("[migrate] %@", line) }
             games = scanner.scanIOSModules(
                 modulesDirectory: layout.gameModulesURL,
                 frameworksDirectory: layout.frameworksURL,
@@ -1047,7 +1044,6 @@ public final class BladesLauncherViewModel: ObservableObject {
                             context: context,
                             folderMode: folderMode,
                             requiredMarker: requiredMarker,
-                            useUserDefaultsBookmarkFallback: true,
                             diagnostics: diag
                         )
                         imported.append(res)
@@ -1111,7 +1107,6 @@ public final class BladesLauncherViewModel: ObservableObject {
                     let res = try importer.importIncomingOpenURL(
                         url,
                         fallbackGameID: fallbackGameID,
-                        useUserDefaultsBookmarkFallback: true,
                         diagnostics: diag
                     )
                     return .success(res.result)
@@ -1151,8 +1146,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             documentsAssetsURL: layout.assetsURL(for: gameID),
             documentsDirectory: layout.documentsURL,
             bundledAssetsURL: layout.bundledDataURL(for: gameID),
-            bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsBookmarkFallback: true
+            bookmarksDirectory: layout.bookmarksRootURL
         )
         guard let baseURL = resolvedBase.url, IOSAssetResolver.isM360File(baseURL) else {
             errorMessage = "Game '\(gameID)' is not linked to an .m360 archive yet."

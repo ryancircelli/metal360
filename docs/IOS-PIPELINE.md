@@ -28,13 +28,17 @@ Metal360Launcher.app (iOS, arm64)
     ├── libgame_bo2mp.dylib           # Recompiled BO2 MP/Zombies companion XEX (RTLD_LOCAL)
     └── libgame_<id>.dylib            # Additional embedded signed game modules
 
-<App Sandbox>/Documents/Metal360/
-├── Library/
+<App Sandbox>/Documents/Metal360/       # Shown in the Files app
+├── Games/
 │   ├── bo2.m360                      # User-imported single-file .m360 container (base + TU + DLC + meta/)
 │   ├── nfsmw.m360                    # Auto-routed by Title ID read from the .m360 header/TOC
 │   └── ...
-├── Saves/<game_id>/                  # Per-title saves, profiles, and shader caches
-└── Savepoints/<game_id>/*.rexsp      # Save states
+├── Saves/<title_id>/                 # Per-title saves, profiles, and shader caches
+└── SaveStates/<game_id>/*.rexsp      # Save states
+
+<App Sandbox>/Library/Application Support/Metal360/   # App-internal, hidden from Files
+├── Bookmarks/                        # Security-scoped links to games kept in place
+└── Logs/                             # Diagnostic logs and crash breadcrumbs
 ```
 
 ---
@@ -183,7 +187,7 @@ Standalone options:
 The Info.plist gets `CFBundleDisplayName`, `CFBundleName`, `CFBundleIdentifier` and
 `Metal360StandaloneTitleID = <TITLE_ID>`.
 
-**On the device:** with a `.m360` embedded (or already imported into `Documents/Metal360/Assets/`) the app starts
+**On the device:** with a `.m360` embedded (or already imported into `Documents/Metal360/Games/`) the app starts
 straight into the game. Without one (a thin `.ipa`, roughly 40 to 60 MB) it opens a single-game Home screen: cover art,
 **Import .m360** / **Download from URL**, then **Play**, **Precompile Shaders** and **Game Settings**. Returning from
 gameplay lands on that Home screen and does not relaunch the game. An `.m360` imported into Documents takes priority

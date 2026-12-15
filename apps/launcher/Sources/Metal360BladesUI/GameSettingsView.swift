@@ -231,7 +231,7 @@ public struct GameSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes only the .m360 inside Metal360/Assets. Saves, savepoints and the shader cache stay; re-import the archive to play again.")
+            Text("Removes only the .m360 inside Metal360/Games. Saves, savepoints and the shader cache stay; re-import the archive to play again.")
         }
         .confirmationDialog(
             "Clear Shader Cache for \(liveGame.displayName)?",
@@ -998,8 +998,7 @@ public struct GameSettingsView: View {
     private func loadCoverImage(for game: GameEntry) -> Image? {
         if let data = GameArtworkLoader.loadArtworkData(
             for: game,
-            bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL,
-            useUserDefaultsBookmarkFallback: true
+            bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL
         ) {
             #if os(macOS)
             if let nsImg = NSImage(data: data) {

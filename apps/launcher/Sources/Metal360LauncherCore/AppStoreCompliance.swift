@@ -20,8 +20,6 @@ public enum AppStoreCompliance {
 
     /// Bundled commercial title catalog and cover art are shown only outside the App Store build.
     public static var allowsBundledCatalogAndCoverArt: Bool { !isAppStoreBuild }
-    /// `<App>.app/SeedSupport/` first-launch save seeds.
-    public static var allowsSeedSupport: Bool { !isAppStoreBuild }
     /// `dlopen` of `libgame_*.dylib`; the App Store build runs only the Universal Zero-JIT VM.
     public static var allowsExternalGameModules: Bool { !isAppStoreBuild }
     /// `REX_CVAR_GPU_METAL_ALLOW_EXTERNAL_PREBUILD`: false means shaders are compiled on the device.

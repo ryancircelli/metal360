@@ -12,8 +12,10 @@ import Foundation
 ///   GameData/<TITLE_ID>.m360                    (standalone apps: the embedded, read-only game archive)
 ///   SeedSupport/<support_name>/                 (optional first-launch support/save seed)
 ///   ShaderPrebuild/<id>/                        (optional prebuilt shader cache)
-/// Documents/Metal360/
-///   Assets/<id>/  Support/<support_name>/  Savepoints/<id>/
+/// Documents/Metal360/                          (user-visible in Files)
+///   Games/<id>.m360  Saves/<title_id>/  SaveStates/<id>/
+/// Library/Application Support/Metal360/        (app-internal, hidden from Files)
+///   Bookmarks/  Logs/
 /// ```
 public struct Metal360IOSLayout: Equatable, Sendable {
     public let appBundleURL: URL
@@ -43,24 +45,34 @@ public struct Metal360IOSLayout: Equatable, Sendable {
     public var bundledShaderSeedURL: URL { appBundleURL.appendingPathComponent("shader_seed", isDirectory: true) }
 
     public var metal360RootURL: URL { documentsURL.appendingPathComponent("Metal360", isDirectory: true) }
-    public var assetsRootURL: URL { metal360RootURL.appendingPathComponent("Assets", isDirectory: true) }
-    public var supportRootURL: URL { metal360RootURL.appendingPathComponent("Support", isDirectory: true) }
-    public var savepointsRootURL: URL { metal360RootURL.appendingPathComponent("Savepoints", isDirectory: true) }
-    public var bookmarksRootURL: URL { metal360RootURL.appendingPathComponent("Bookmarks", isDirectory: true) }
-    public var logsRootURL: URL { metal360RootURL.appendingPathComponent("Logs", isDirectory: true) }
+    /// `Library/Application Support/Metal360/`: app-internal files kept out of the Files app.
+    public var internalRootURL: URL { Self.internalRootURL(documentsURL: documentsURL) }
+    public var assetsRootURL: URL { metal360RootURL.appendingPathComponent("Games", isDirectory: true) }
+    public var supportRootURL: URL { metal360RootURL.appendingPathComponent("Saves", isDirectory: true) }
+    public var savepointsRootURL: URL { metal360RootURL.appendingPathComponent("SaveStates", isDirectory: true) }
+    public var bookmarksRootURL: URL { internalRootURL.appendingPathComponent("Bookmarks", isDirectory: true) }
+    public var logsRootURL: URL { internalRootURL.appendingPathComponent("Logs", isDirectory: true) }
 
-    /// `Assets/<title_id>/` (a folder import); an archive sits beside it as `Assets/<title_id>.m360`.
+    /// The app-internal root for a Documents directory: its sibling `Library/Application Support/Metal360`.
+    public static func internalRootURL(documentsURL: URL) -> URL {
+        documentsURL.deletingLastPathComponent()
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+            .appendingPathComponent("Metal360", isDirectory: true)
+    }
+
+    /// `Games/<title_id>/` (a folder import); an archive sits beside it as `Games/<title_id>.m360`.
     public func assetsURL(for titleID: String) -> URL { assetsRootURL.appendingPathComponent(titleID, isDirectory: true) }
-    /// `Support/<title_id>/`: saves, settings and caches for one title.
+    /// `Saves/<title_id>/`: saves, settings and caches for one title.
     public func supportURL(for titleID: String) -> URL { supportRootURL.appendingPathComponent(titleID, isDirectory: true) }
     public func savepointsURL(for gameID: String) -> URL { savepointsRootURL.appendingPathComponent(gameID, isDirectory: true) }
     public func bookmarkURL(for gameID: String) -> URL { bookmarksRootURL.appendingPathComponent("\(gameID).bookmark", isDirectory: false) }
     public func bundledDataURL(for gameID: String) -> URL { bundledDataRootURL.appendingPathComponent(gameID, isDirectory: true) }
     public func shaderPrebuildURL(for gameID: String) -> URL { shaderPrebuildRootURL.appendingPathComponent(gameID, isDirectory: true) }
 
-    /// Creates `Documents/Metal360/{Assets,Support,Savepoints,Bookmarks}` so they show up in Files.
+    /// Creates `Documents/Metal360/{Games,Saves,SaveStates}` (shown in Files) and the internal `Bookmarks`/`Logs`.
     public func ensureDocumentDirectories(fileManager fm: FileManager = .default) throws {
-        for dir in [assetsRootURL, supportRootURL, savepointsRootURL, bookmarksRootURL] {
+        for dir in [assetsRootURL, supportRootURL, savepointsRootURL, bookmarksRootURL, logsRootURL] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }
@@ -68,7 +80,7 @@ public struct Metal360IOSLayout: Equatable, Sendable {
 
 /// Where a title's retail assets were found.
 public enum IOSAssetSource: String, Equatable, Codable, Sendable {
-    /// User-imported `Documents/Metal360/Assets/<id>/` (writable, preferred).
+    /// User-imported `Documents/Metal360/Games/<id>/` (writable, preferred).
     case documents
     /// Linked in-place via a persistent iOS Security-Scoped Bookmark (e.g. iCloud Drive).
     case bookmarked
@@ -101,7 +113,7 @@ public struct IOSResolvedGameFolder: Equatable, Sendable {
     }
 }
 
-/// Persistent storage for iOS Security-Scoped Bookmarks (`Documents/Metal360/Bookmarks/<gameID>.bookmark`).
+/// Persistent storage for iOS Security-Scoped Bookmarks (`Library/Application Support/Metal360/Bookmarks/<gameID>.bookmark`).
 public struct IOSAssetBookmarkStore: Sendable {
     private struct Metadata: Codable {
         let relativeSubpath: String
@@ -118,19 +130,9 @@ public struct IOSAssetBookmarkStore: Sendable {
     }
 
     public let bookmarksDirectory: URL
-    private let userDefaultsSuiteName: String?
 
-    public init(bookmarksDirectory: URL, useUserDefaultsFallback: Bool = false) {
+    public init(bookmarksDirectory: URL) {
         self.bookmarksDirectory = bookmarksDirectory
-        self.userDefaultsSuiteName = useUserDefaultsFallback ? "" : nil
-    }
-
-    private func defaultsKey(for gameID: String) -> String {
-        "io.metal360.ios.assetBookmark.v1.\(gameID)"
-    }
-
-    private func metaKey(for gameID: String) -> String {
-        "io.metal360.ios.assetBookmarkMeta.v1.\(gameID)"
     }
 
     public func bookmarkFileURL(for gameID: String) -> URL {
@@ -158,12 +160,6 @@ public struct IOSAssetBookmarkStore: Sendable {
         let meta = Metadata(relativeSubpath: relativeSubpath, lastKnownPath: pickedRootURL.path)
         if let metaData = try? JSONEncoder().encode(meta) {
             try? metaData.write(to: metadataFileURL(for: gameID), options: .atomic)
-            if userDefaultsSuiteName != nil {
-                UserDefaults.standard.set(metaData, forKey: metaKey(for: gameID))
-            }
-        }
-        if userDefaultsSuiteName != nil {
-            UserDefaults.standard.set(data, forKey: defaultsKey(for: gameID))
         }
     }
 
@@ -174,14 +170,7 @@ public struct IOSAssetBookmarkStore: Sendable {
         requiredMarker: String? = "default.xex",
         fileManager fm: FileManager = .default
     ) -> ResolvedBookmark? {
-        let data: Data
-        if let fileData = try? Data(contentsOf: bookmarkFileURL(for: gameID)) {
-            data = fileData
-        } else if userDefaultsSuiteName != nil, let udData = UserDefaults.standard.data(forKey: defaultsKey(for: gameID)) {
-            data = udData
-        } else {
-            return nil
-        }
+        guard let data = try? Data(contentsOf: bookmarkFileURL(for: gameID)) else { return nil }
 
         var isStale = false
         guard let rootURL = try? URL(
@@ -196,10 +185,6 @@ public struct IOSAssetBookmarkStore: Sendable {
         var savedSubpath = ""
         if let metaData = try? Data(contentsOf: metadataFileURL(for: gameID)),
            let meta = try? JSONDecoder().decode(Metadata.self, from: metaData) {
-            savedSubpath = meta.relativeSubpath
-        } else if userDefaultsSuiteName != nil,
-                  let metaData = UserDefaults.standard.data(forKey: metaKey(for: gameID)),
-                  let meta = try? JSONDecoder().decode(Metadata.self, from: metaData) {
             savedSubpath = meta.relativeSubpath
         }
 
@@ -223,22 +208,12 @@ public struct IOSAssetBookmarkStore: Sendable {
     }
 
     public func hasBookmark(for gameID: String, fileManager fm: FileManager = .default) -> Bool {
-        if fm.fileExists(atPath: bookmarkFileURL(for: gameID).path) {
-            return true
-        }
-        if userDefaultsSuiteName != nil, UserDefaults.standard.data(forKey: defaultsKey(for: gameID)) != nil {
-            return true
-        }
-        return false
+        fm.fileExists(atPath: bookmarkFileURL(for: gameID).path)
     }
 
     public func removeBookmark(for gameID: String, fileManager fm: FileManager = .default) {
         try? fm.removeItem(at: bookmarkFileURL(for: gameID))
         try? fm.removeItem(at: metadataFileURL(for: gameID))
-        if userDefaultsSuiteName != nil {
-            UserDefaults.standard.removeObject(forKey: defaultsKey(for: gameID))
-            UserDefaults.standard.removeObject(forKey: metaKey(for: gameID))
-        }
     }
 }
 
@@ -335,7 +310,7 @@ public enum IOSAssetResolver {
     }
 
     /// Candidate directories searched for local `.m360` archives under Documents:
-    /// `Documents/Metal360/Assets/`, `Documents/Metal360/`, `Documents/Assets/`, `Documents/`, `Documents/Inbox/`
+    /// `Documents/Metal360/Games/`, `Documents/Metal360/`, `Documents/`, `Documents/Inbox/`
     /// (where iOS drops "Open in Metal360" copies).
     public static func candidateDocumentArchiveDirectories(
         documentsDirectory: URL?,
@@ -344,7 +319,6 @@ public enum IOSAssetResolver {
         var dirs: [URL] = [documentsAssetsURL.deletingLastPathComponent()]
         if let documentsDirectory {
             dirs.append(documentsDirectory.appendingPathComponent("Metal360", isDirectory: true))
-            dirs.append(documentsDirectory.appendingPathComponent("Assets", isDirectory: true))
             dirs.append(documentsDirectory)
             dirs.append(documentsDirectory.appendingPathComponent("Inbox", isDirectory: true))
         }
@@ -519,7 +493,6 @@ public enum IOSAssetResolver {
         bundledAssetsURL: URL?,
         gameDataDirectory: URL? = nil,
         bookmarksDirectory: URL? = nil,
-        useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
         fileManager fm: FileManager = .default
     ) -> (url: URL?, source: IOSAssetSource) {
@@ -532,7 +505,6 @@ public enum IOSAssetResolver {
             bundledAssetsURL: bundledAssetsURL,
             gameDataDirectory: gameDataDirectory,
             bookmarksDirectory: bookmarksDirectory,
-            useUserDefaultsBookmarkFallback: useUserDefaultsBookmarkFallback,
             diagnostics: diagnostics,
             fileManager: fm
         )
@@ -548,7 +520,6 @@ public enum IOSAssetResolver {
         bundledAssetsURL: URL?,
         gameDataDirectory: URL? = nil,
         bookmarksDirectory: URL? = nil,
-        useUserDefaultsBookmarkFallback: Bool = false,
         diagnostics: DiagnosticLogStore? = DiagnosticLogStore.shared,
         fileManager fm: FileManager = .default
     ) -> (url: URL?, source: IOSAssetSource, securityScopedRootURL: URL?) {
@@ -557,8 +528,7 @@ public enum IOSAssetResolver {
         // 1. Persistent Security-Scoped Bookmark pointing to a valid `.m360` archive.
         if let bookmarksDirectory {
             let store = IOSAssetBookmarkStore(
-                bookmarksDirectory: bookmarksDirectory,
-                useUserDefaultsFallback: useUserDefaultsBookmarkFallback
+                bookmarksDirectory: bookmarksDirectory
             )
             let bookmarkFile = store.bookmarkFileURL(for: gameID)
             if let bookmark = store.resolveBookmark(for: gameID, requiredMarker: requiredMarker, fileManager: fm) {
@@ -776,7 +746,7 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
     /// Status banner text for the host when assets still need to be imported.
     public var missingAssetsMessage: String? {
         guard !isReady else { return nil }
-        return "Import a \(displayName) .m360 archive (or place \(gameID).m360 in Files › On My iPhone › Metal360 › Assets)."
+        return "Import a \(displayName) .m360 archive (or place \(gameID).m360 in Files › On My iPhone › Metal360 › Games)."
     }
 }
 
@@ -801,7 +771,7 @@ public enum IOSGameSessionError: Error, Equatable, LocalizedError, Sendable {
         case .missingDylib(let url):
             return "Embedded game module is missing: Frameworks/\(url.lastPathComponent)"
         case .missingAssets(let id):
-            return "Import a .m360 game archive for '\(id)' (or place \(id).m360 in Files › Metal360/Assets/) before playing."
+            return "Import a .m360 game archive for '\(id)' (or place \(id).m360 in Files › Metal360/Games/) before playing."
         case .dylibLoadFailed(let path, let reason):
             return "Could not load \((path as NSString).lastPathComponent): \(reason)"
         case .entrySymbolMissing(let symbol, let path):
@@ -899,7 +869,6 @@ public struct IOSGameLaunchPlanner: Sendable {
             documentsDirectory: layout.documentsURL,
             bundledAssetsURL: layout.bundledDataURL(for: manifest.id),
             bookmarksDirectory: layout.bookmarksRootURL,
-            useUserDefaultsBookmarkFallback: true,
             fileManager: fm
         )
         if detailed.url != nil {

@@ -183,11 +183,11 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
         stop()
     }
 
-    /// `Documents/Metal360/Assets`, where the library scanner looks for `.m360` archives.
+    /// `Documents/Metal360/Games`, where the library scanner looks for `.m360` archives.
     public static func defaultAssetsDirectory() -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return docs.appendingPathComponent("Metal360/Assets", isDirectory: true)
+        return docs.appendingPathComponent("Metal360/Games", isDirectory: true)
     }
 
     /// Current server status snapshot.

@@ -994,7 +994,7 @@ public final class GamePatchStore: ObservableObject {
         if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
             return docs
                 .appendingPathComponent("Metal360", isDirectory: true)
-                .appendingPathComponent("Support", isDirectory: true)
+                .appendingPathComponent("Saves", isDirectory: true)
         }
         #endif
         if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {

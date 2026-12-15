@@ -124,7 +124,7 @@ valid patch files.
 ## SHA-256 Safety Gate & Launch Export
 
 1. **Storage:** Imported and user-dropped files are stored at `<Support>/Patches/<TITLE_ID>/*.patch.toml`:
-   - **iOS:** `Documents/Metal360/Support/Patches/<TITLE_ID>/` (accessible in the Files app)
+   - **iOS:** `Documents/Metal360/Saves/Patches/<TITLE_ID>/` (accessible in the Files app)
    - **macOS:** `~/Library/Application Support/Metal360/Patches/<TITLE_ID>/`
 2. **Toggle Persistence:** Per-patch toggles are stored in `UserDefaults` keyed by `(titleKey, xexSha256, patchName)`.
 3. **Safety Gate:** When launching a title with a verified `xexSha256`, `GamePatchStore` **only** exports enabled

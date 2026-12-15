@@ -105,7 +105,7 @@ public final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelegat
         picker.allowsMultipleSelection = allowsMultipleSelection
         picker.shouldShowFileExtensions = true
         // Intentionally leave picker.directoryURL = nil so iOS opens the user's last browsed
-        // location (e.g. iCloud Drive -> Metal360 -> Assets) without confusing the XPC picker.
+        // location (e.g. iCloud Drive -> Metal360 -> Games) without confusing the XPC picker.
         picker.delegate = presenter
         picker.presentationController?.delegate = presenter
         presenter.picker = picker
