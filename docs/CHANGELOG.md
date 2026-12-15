@@ -5,7 +5,33 @@ All notable changes to **Metal360** are documented in this file.
 
 ---
 
-## Unreleased
+## v0.5.0 (2026-12-15)
+
+### Speed
+- **Zero-JIT Universal VM near AOT speed:** Frameless calls, combined link-and-jump dispatch and general loop fusions bring the PowerPC VM to under 2x the speed cost of native AOT builds, and all 13 supported games boot on it.
+- **Faster shader compiles on device:** Translated Metal shaders declare only what each one uses, cutting full shader-set compile time by 41.6% (771 s to 450 s for 8,089 shaders).
+- **Peggle idle CPU from 608% to about 20-25%:** Waits that poll an already-set event now back off, and the GPU fence spin no longer burns the main thread. Same 60 FPS.
+- **Lighter engine:** Slimmer ARM64 codegen, faster guest fiber switching, cached M360 blocks and archive tables, XMA decode kicks that no longer wait, and fewer background threads and flash writes on iOS.
+
+### Fixes
+- **Minecraft online worlds:** Live players get every privilege, so creating an online world no longer fails; sessions end cleanly on exit and the System Link relay reconnects.
+- **iOS audio:** The CoreAudio feeder rides out short stalls with a jitter cushion instead of crackling.
+- **Three VM mismatches** found by the differential fuzzer are fixed, and XEX header parsing is bounds-checked.
+
+### iPhone and iPad
+- **Save points and Quick Resume:** Save points work on iOS, and the app offers to resume where you left off.
+- **Memory trim:** The engine frees caches when iOS warns about memory, and frames are paced to VSync.
+- **Sharper Guide:** The Guide uses the system font through CoreText at full Retina resolution, with your gamertag and an achievement chime.
+- **Save Backup and Restore:** Export and import all saves as one ZIP.
+- **60 / 120 Hz setting** for ProMotion screens.
+- **Per-game touch layouts:** Each game gets an automatic touch preset, including a new racing preset, editable in game.
+- **Wireless push:** `metal360 push` sends a packed game from the Mac to the iOS app over the local network, and the Mac app has a Pack & Send companion.
+
+### App Store
+- **Submission ready:** Engine libraries ship as `.framework` bundles, the app has a privacy manifest and no private APIs, and the repo includes listing copy, a privacy policy, review notes, an audit tool and a clean-room screenshot generator.
+
+### New Icon
+- **Anodized-chrome app icon** on iOS and macOS, rendered by a reproducible script.
 
 ### No More Game Packages
 - **`packages/` is gone:** The per-game package registry, manifests, native-hook interface and every related command and flag are removed (`metal360 packages ...`, `build --package`, `build --identity`, `metal360 version` no longer prints a package API). Every title builds through the same generic path. `compat/compat.toml`, `patches/<TitleID>/`, `--patches`, `--bundle-id` and `--bundle-name` are unchanged; `--generic` is still accepted and does nothing. `--preserve-update-from` no longer needs a package to allow it.
