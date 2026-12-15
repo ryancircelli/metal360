@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from metal360 import build, discover, identify
+from metal360 import discover, identify
 from tests.fixtures.formats import synth
 
 TID = 0x415608C3
@@ -100,7 +100,7 @@ class DiscoverTests(unittest.TestCase):
         (self.root / "overrides" / "415608C3 [Black Ops II].toml").write_text("")
         self.assertEqual(discover.find_overrides(self.root, "415608C3").name, "415608C3 [Black Ops II].toml")
         (self.root / "overrides" / "415608C3 [Black Ops II].toml").unlink()
-        pkg = self.root / "packages" / "415608C3 - Black Ops II"
+        pkg = self.root / "overrides" / "415608C3 - Black Ops II"
         pkg.mkdir(parents=True)
         (pkg / "overrides.toml").write_text("")
         (pkg / "default_mp-overrides.toml").write_text("")
@@ -111,26 +111,18 @@ class DiscoverTests(unittest.TestCase):
         self.assertEqual(found.launch_modules[0]["overrides"], str(pkg / "default_mp-overrides.toml"))
         self.assertIsNone(discover.find_overrides(self.root, "454107D9"))
 
-    def test_every_repo_game_builds_without_a_package(self):
-        import argparse
+    def test_every_repo_game_gets_a_slug(self):
         from metal360 import compat
         root = Path(__file__).resolve().parents[2]
-        args = argparse.Namespace(generic=False, package=None, dry_run=True)
         for e in compat.load(root / "compat" / "compat.toml"):
             (self.game / "default.xex").write_bytes(synth.make_xex(int(e.title_id, 16)))
             ident = identify.annotate(identify.read_identity(self.game), root)
             with self.subTest(e.name):
                 self.assertEqual(ident.slug, e.slug)
                 self.assertTrue(ident.slug)
-                self.assertEqual(build.choose_package(ident, root, args)["id"], "generic")
 
-    def test_unindexed_title_builds_without_a_package(self):
-        (self.game / "default.xex").write_bytes(synth.make_xex(0x12345678))
-        ident = identify.read_identity(self.game)
-        import argparse
-        pkg = build.choose_package(ident, Path(__file__).resolve().parents[2],
-                                   argparse.Namespace(generic=False, package=None, dry_run=True))
-        self.assertEqual((pkg["id"], pkg["manifest_checked"]), ("generic", False))
+    def test_no_per_game_package_folder(self):
+        self.assertFalse((Path(__file__).resolve().parents[2] / "packages").exists())
 
 
 if __name__ == "__main__":

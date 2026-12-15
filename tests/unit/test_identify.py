@@ -87,17 +87,17 @@ class IdentifyTests(Base):
         self.assertEqual((a.title_id, a.executable_sha256), (b.title_id, b.executable_sha256))
         self.assertEqual((a.kind, b.kind), ("folder", "image"))
 
-    def test_cli_prints_package_and_level(self):
+    def test_cli_prints_title_and_level(self):
         code, out, _ = run("identify", str(self.iso()))
         self.assertEqual(code, 0)
         self.assertIn("415608C3", out)
         self.assertIn("Call of Duty: Black Ops II", out)
-        self.assertIn("none needed", out)
+        self.assertNotIn("Package", out)
 
-    def test_unknown_title_names_generic(self):
+    def test_unknown_title_is_untested(self):
         code, out, _ = run("identify", str(self.folder(0x12345678)))
         self.assertEqual(code, 0)
-        self.assertIn("discovered from the game", out)
+        self.assertIn("not in the compatibility list", out)
 
     def test_refusals_are_one_sentence_exit_4(self):
         empty = self.tmp / "empty"
@@ -231,86 +231,31 @@ class BuildTests(Base):
         work = self.tmp / "dw"
         code, out, _ = run("build", str(self.iso()), "--generic", "--dry-run", "--work", str(work))
         self.assertEqual(code, 0)
-        self.assertIn("Plan: package generic", out)
+        self.assertIn("Plan: 0 DLC package(s)", out)
         self.assertFalse(work.exists())
 
     def test_dry_run_builds_black_ops_2_generically(self):
         work = self.tmp / "dw_bo2"
         code, out, _ = run("build", str(self.iso()), "--dry-run", "--work", str(work))
         self.assertEqual(code, 0)
-        self.assertIn("Plan: package generic", out)
+        self.assertIn("Plan: 0 DLC package(s)", out)
         self.assertFalse(work.exists())
-
-    def test_dry_run_selects_named_package_identity_without_changing_default(self):
-        game = self.folder()
-        xex_hash = hashlib.sha256((game / "Default.XEX").read_bytes()).hexdigest()
-        pkg = self.tmp / "plain-package"
-        pkg.mkdir()
-        manifest = pkg / "metal360-package.toml"
-        manifest.write_text(f'''schema = 1
-[package]
-id = "plain"
-name = "Plain"
-version = "1.0.0"
-core_api = ">=2,<3"
-licence = "0BSD"
-[title]
-title_ids = ["{TID:08X}"]
-executable = "default.xex"
-[[title.accepted_executables]]
-sha256 = "{xex_hash}"
-[app]
-bundle_name = "Plain"
-bundle_id = "io.example.plain"
-[app.identities.owner]
-bundle_name = "Owner App"
-bundle_id = "io.example.owner"
-''')
-        code, out, err = run("build", str(game), "--package", str(manifest), "--dry-run")
-        self.assertEqual(code, 0, err)
-        self.assertIn("App identity: Plain; bundle id io.example.plain; support folder %08X" % TID + "", out)
-        code, out, err = run("build", str(game), "--package", str(manifest), "--identity", "owner", "--dry-run")
-        self.assertEqual(code, 0, err)
-        self.assertIn("App identity: Owner App; bundle id io.example.owner; support folder %08X" % TID + "", out)
 
     def test_no_package_needed(self):
         game = self.folder(0x12345678)
         code, out, _ = run("build", str(game), "--dry-run", "--work", str(self.tmp / "w"))
         self.assertEqual(code, 0)
-        self.assertIn("generic", out)
-        code, out, _ = run("build", str(game), "--dry-run", "--generic", "--work", str(self.tmp / "w"))
+        self.assertIn("Plan:", out)
+        code, out, _ = run("build", str(game), "--dry-run", "--generic", "--work", str(self.tmp / "w"))   # old no-op flag still accepted
         self.assertEqual(code, 0)
-        self.assertIn("generic", out)
 
-    def test_unknown_package_and_dlc_missing(self):
+    def test_package_flags_are_gone_and_dlc_missing(self):
         game = self.folder()
-        code, _, err = run("build", str(game), "--dry-run", "--package", "nope")
-        self.assertEqual(code, Exit.USAGE)
+        for flag in (("--package", "nope"), ("--identity", "owner")):
+            code, _, err = run("build", str(game), "--dry-run", *flag)
+            self.assertEqual(code, Exit.USAGE)
         code, _, err = run("build", str(game), "--dry-run", "--dlc", str(self.tmp / "missing"))
         self.assertEqual(code, Exit.INPUT_REFUSED)
-
-    def test_executable_hash_checked_against_manifest(self):
-        pkgdir = self.tmp / "pkg"
-        pkgdir.mkdir()
-        (pkgdir / "metal360-package.toml").write_text(f'''schema = 1
-[package]
-id = "t"
-name = "T"
-version = "1.0.0"
-core_api = ">=2,<3"
-licence = "0BSD"
-[title]
-title_ids = ["{TID:08X}"]
-executable = "default.xex"
-[[title.accepted_executables]]
-sha256 = "{'a' * 64}"
-label = "retail"
-''')
-        game = self.folder()
-        code, _, err = run("build", str(game), "--dry-run", "--package", str(pkgdir))
-        self.assertEqual(code, Exit.INPUT_REFUSED, err)
-        self.assertIn("is not a version the t package knows", err)
-        self.assertIn("retail", err)
 
 
 if __name__ == "__main__":

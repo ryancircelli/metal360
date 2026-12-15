@@ -123,15 +123,32 @@ public enum LocalDiagnosticsServerError: Error, LocalizedError, Sendable {
 
 // MARK: - LocalDiagnosticsServer
 
-/// Opt-in, read-only local Wi-Fi HTTP server built on `Network.framework` (`NWListener`).
+/// Progress of one `.m360` being pushed to this device over Wi-Fi.
+public struct AssetTransferStatus: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable { case receiving, completed, failed(String) }
+    public let filename: String
+    public let bytesReceived: UInt64
+    public let totalBytes: UInt64
+    public let phase: Phase
+}
+
+/// Opt-in local Wi-Fi HTTP server built on `Network.framework` (`NWListener`).
 ///
 /// Serves a live dark-mode headroom dashboard, JSON telemetry, and downloadable diagnostics
-/// bundles authenticated by a per-session 6-digit PIN (`?token=` or `X-Metal360-Token`).
+/// bundles, plus a streaming `.m360` upload receiver (`PUT /assets/<name>`, `GET /assets/list`) for
+/// `metal360 push`. Every request is authenticated by a per-session 6-digit PIN
+/// (`?token=` or `X-Metal360-Token`). Advertised over Bonjour as `_metal360-diag._tcp`.
 /// Always OFF by default; callers must explicitly invoke `start(...)`.
 public final class LocalDiagnosticsServer: @unchecked Sendable {
     public static let defaultPreferredPort: UInt16 = 8765
     public static let tokenHeaderName = "X-Metal360-Token"
+    public static let bonjourServiceType = "_metal360-diag._tcp"
 
+    /// Called (on the server queue) as an upload starts, advances, completes or fails.
+    public var onTransferUpdate: (@Sendable (AssetTransferStatus) -> Void)?
+
+    private let assetsDirectoryProvider: @Sendable () -> URL
+    private var activeUploads: Set<String> = []
     private let diagnosticsProvider: @Sendable () -> DiagnosticLogStore?
     private let sampleProvider: @Sendable () -> HeadroomSample?
     private let fpsProvider: @Sendable () -> LiveFpsTelemetry?
@@ -152,8 +169,10 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
         fpsProvider: @escaping @Sendable () -> LiveFpsTelemetry? = { Metal360RuntimeBridge.shared.liveFpsTelemetry() },
         versionProvider: @escaping @Sendable () -> String = {
             (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
-        }
+        },
+        assetsDirectoryProvider: @escaping @Sendable () -> URL = { LocalDiagnosticsServer.defaultAssetsDirectory() }
     ) {
+        self.assetsDirectoryProvider = assetsDirectoryProvider
         self.diagnosticsProvider = diagnosticsProvider
         self.sampleProvider = sampleProvider
         self.fpsProvider = fpsProvider
@@ -162,6 +181,13 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
 
     deinit {
         stop()
+    }
+
+    /// `Documents/Metal360/Assets`, where the library scanner looks for `.m360` archives.
+    public static func defaultAssetsDirectory() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return docs.appendingPathComponent("Metal360/Assets", isDirectory: true)
     }
 
     /// Current server status snapshot.
@@ -313,6 +339,12 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
             }
         }
 
+        if !loopbackOnly {
+            let host = ProcessInfo.processInfo.hostName
+            let name = host.hasSuffix(".local") ? String(host.dropLast(6)) : host
+            nwListener.service = NWListener.Service(name: "Metal360-\(name)", type: Self.bonjourServiceType)
+        }
+
         nwListener.newConnectionHandler = { [weak self] connection in
             self?.handleNewConnection(connection, expectedToken: token)
         }
@@ -392,7 +424,11 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
             }
 
             let terminator = Data([0x0D, 0x0A, 0x0D, 0x0A]) // \r\n\r\n
-            if accumulated.range(of: terminator) != nil || isComplete {
+            if let end = accumulated.range(of: terminator),
+               let request = Self.parseRequest(Data(accumulated[..<end.lowerBound])),
+               Self.isUploadRequest(request) {
+                self.handleUpload(request, bodyPrefix: Data(accumulated[end.upperBound...]), on: connection, expectedToken: expectedToken)
+            } else if accumulated.range(of: terminator) != nil || isComplete {
                 let response = self.routeRequest(rawData: accumulated, expectedToken: expectedToken)
                 self.sendAndClose(response, on: connection)
             } else {
@@ -473,13 +509,13 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
             )
         }
 
-        // Strictly read-only: reject all non-GET methods.
+        // Only GET is routed here; uploads (PUT/POST /assets/...) are streamed by `handleUpload`.
         guard request.method == "GET" else {
             return Self.httpResponse(
                 statusCode: 405,
                 reason: "Method Not Allowed",
                 contentType: "application/json; charset=utf-8",
-                extraHeaders: ["Allow": "GET"],
+                extraHeaders: ["Allow": "GET, PUT, POST"],
                 body: Data(#"{"error":"method_not_allowed"}"#.utf8)
             )
         }
@@ -493,6 +529,9 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
                 contentType: "text/html; charset=utf-8",
                 body: Data(html.utf8)
             )
+
+        case "/assets/list":
+            return Self.jsonResponse(buildAssetList())
 
         case "/api/health":
             let payload = DiagnosticsHealthResponse(status: "ok", version: versionProvider())
@@ -519,6 +558,165 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
                 contentType: "application/json; charset=utf-8",
                 body: Data(#"{"error":"not_found"}"#.utf8)
             )
+        }
+    }
+
+    // MARK: - Asset Upload (streaming)
+
+    struct AssetListEntry: Codable, Equatable { let name: String; let bytes: UInt64 }
+    struct AssetListResponse: Codable, Equatable { let ok: Bool; let files: [AssetListEntry] }
+
+    static func isUploadRequest(_ r: ParsedHTTPRequest) -> Bool {
+        (r.method == "PUT" || r.method == "POST") && r.path.hasPrefix("/assets/")
+    }
+
+    func buildAssetList() -> AssetListResponse {
+        let dir = assetsDirectoryProvider()
+        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        let files = urls.filter { AssetUploadWriter.isValidFilename($0.lastPathComponent) }
+            .map { AssetListEntry(name: $0.lastPathComponent, bytes: GameStorageManager.fileSize(at: $0)) }
+            .sorted { $0.name < $1.name }
+        return AssetListResponse(ok: true, files: files)
+    }
+
+    private final class UploadSession {
+        let writer: AssetUploadWriter
+        let total: UInt64
+        var received: UInt64 = 0
+        var lastReported: UInt64 = 0
+        var finished = false
+        init(writer: AssetUploadWriter, total: UInt64) { self.writer = writer; self.total = total }
+    }
+
+    private func jsonError(_ code: Int, _ reason: String, _ error: String) -> Data {
+        Self.httpResponse(
+            statusCode: code,
+            reason: reason,
+            contentType: "application/json; charset=utf-8",
+            body: Data(#"{"ok":false,"error":"\#(error)"}"#.utf8)
+        )
+    }
+
+    /// Authenticates, validates the name, then streams the body to `<name>.part` one chunk at a time.
+    private func handleUpload(_ request: ParsedHTTPRequest, bodyPrefix: Data, on connection: NWConnection, expectedToken: String) {
+        let candidate = request.queryItems["token"] ?? request.headers[Self.tokenHeaderName.lowercased()] ?? ""
+        guard Self.constantTimeEquals(candidate, expectedToken) else {
+            return sendAndClose(jsonError(401, "Unauthorized", "unauthorized"), on: connection)
+        }
+        let name = request.method == "PUT"
+            ? String(request.path.dropFirst("/assets/".count))
+            : (request.path == "/assets/upload" ? request.queryItems["name"] ?? "" : "")
+        guard AssetUploadWriter.isValidFilename(name) else {
+            return sendAndClose(jsonError(400, "Bad Request", "invalid_filename"), on: connection)
+        }
+        // Chunked bodies are not supported: the sender must declare the size up front.
+        guard let total = request.headers["content-length"].flatMap({ UInt64($0) }) else {
+            return sendAndClose(jsonError(411, "Length Required", "length_required"), on: connection)
+        }
+        stateLock.lock()
+        let isNew = activeUploads.insert(name).inserted
+        stateLock.unlock()
+        guard isNew else {
+            return sendAndClose(jsonError(409, "Conflict", "upload_in_progress"), on: connection)
+        }
+        let dir = assetsDirectoryProvider()
+        let session: UploadSession
+        do {
+            session = UploadSession(writer: try AssetUploadWriter(directory: dir, filename: name), total: total)
+        } catch {
+            endUpload(name)
+            return sendAndClose(jsonError(500, "Internal Server Error", "cannot_write"), on: connection)
+        }
+        let free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        if let free, free < Int64(clamping: total) {
+            session.writer.abort()
+            endUpload(name)
+            return sendAndClose(jsonError(507, "Insufficient Storage", "insufficient_storage"), on: connection)
+        }
+        if request.headers["expect"]?.lowercased() == "100-continue" {
+            connection.send(content: Data("HTTP/1.1 100 Continue\r\n\r\n".utf8), completion: .contentProcessed { _ in })
+        }
+        diagnosticsProvider()?.log("wireless push started: \(name) (\(total) bytes)", category: "wifi-diag")
+        report(session, name, .receiving)
+        watchForStall(session, name, connection, lastSeen: 0)
+        ingest(bodyPrefix.prefix(Int(clamping: total)), session, name, connection)
+    }
+
+    private func endUpload(_ name: String) {
+        stateLock.lock(); activeUploads.remove(name); stateLock.unlock()
+    }
+
+    private func report(_ s: UploadSession, _ name: String, _ phase: AssetTransferStatus.Phase) {
+        s.lastReported = s.received
+        onTransferUpdate?(AssetTransferStatus(filename: name, bytesReceived: s.received, totalBytes: s.total, phase: phase))
+    }
+
+    private func fail(_ s: UploadSession, _ name: String, _ connection: NWConnection, code: Int, reason: String, error: String?) {
+        guard !s.finished else { return }
+        s.finished = true
+        s.writer.abort()
+        endUpload(name)
+        report(s, name, .failed(error ?? "connection_lost"))
+        if let error {
+            sendAndClose(jsonError(code, reason, error), on: connection)
+        } else {
+            connection.cancel()
+        }
+    }
+
+    /// A sender that goes silent for 30 s is dropped so its `.part` and name lock are released.
+    private func watchForStall(_ s: UploadSession, _ name: String, _ connection: NWConnection, lastSeen: UInt64) {
+        queue.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self, !s.finished else { return }
+            if s.received == lastSeen {
+                self.fail(s, name, connection, code: 408, reason: "Request Timeout", error: "stalled")
+            } else {
+                self.watchForStall(s, name, connection, lastSeen: s.received)
+            }
+        }
+    }
+
+    private func ingest(_ chunk: Data, _ s: UploadSession, _ name: String, _ connection: NWConnection) {
+        guard !s.finished else { return }
+        do {
+            if !chunk.isEmpty { try s.writer.append(chunk) }
+        } catch AssetUploadWriter.UploadError.badMagic {
+            return fail(s, name, connection, code: 400, reason: "Bad Request", error: "invalid_m360")
+        } catch {
+            return fail(s, name, connection, code: 500, reason: "Internal Server Error", error: "write_failed")
+        }
+        s.received += UInt64(chunk.count)
+        if s.received - s.lastReported >= 4 << 20 { report(s, name, .receiving) }
+
+        if s.received >= s.total {
+            do {
+                let result = try s.writer.finish()
+                s.finished = true
+                endUpload(name)
+                report(s, name, .completed)
+                diagnosticsProvider()?.log("wireless push complete: \(name) (\(result.bytes) bytes)", category: "wifi-diag")
+                NotificationCenter.default.post(name: AssetUploadWriter.notificationName, object: nil, userInfo: ["filename": name])
+                let body = #"{"ok":true,"filename":"\#(result.filename)","bytes":\#(result.bytes),"sha256":"\#(result.sha256)"}"#
+                sendAndClose(Self.httpResponse(
+                    statusCode: 200, reason: "OK", contentType: "application/json; charset=utf-8", body: Data(body.utf8)
+                ), on: connection)
+            } catch AssetUploadWriter.UploadError.io {
+                fail(s, name, connection, code: 500, reason: "Internal Server Error", error: "write_failed")
+            } catch {
+                fail(s, name, connection, code: 400, reason: "Bad Request", error: "invalid_m360")
+            }
+            return
+        }
+        // Ask for the next chunk only now: the socket buffer applies backpressure, so RAM stays at one chunk.
+        let want = Int(min(1 << 20, s.total - s.received))
+        connection.receive(minimumIncompleteLength: 1, maximumLength: want) { [weak self] data, _, isComplete, error in
+            guard let self else { return connection.cancel() }
+            if let data, !data.isEmpty, error == nil {
+                self.ingest(data, s, name, connection)
+            } else if error != nil || isComplete {
+                self.fail(s, name, connection, code: 400, reason: "Bad Request", error: nil)
+            }
         }
     }
 

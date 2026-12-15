@@ -22,6 +22,7 @@ struct AchievementToastView: View {
                         #if os(iOS)
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         #endif
+                        AchievementChimePlayer.shared.play()
                         try? await Task.sleep(nanoseconds: UInt64(Self.displayDuration * 1_000_000_000))
                         guard !Task.isCancelled else { return }
                         store.advanceToast()

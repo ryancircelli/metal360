@@ -204,7 +204,7 @@ public struct DiagnosticsSheet: View {
                         accent: BladesTheme.accent(for: .settings)
                     )
                 }
-                DiagnosticsServerSection(diagnostics: viewModel.diagnostics)
+                DiagnosticsServerSection(diagnostics: viewModel.diagnostics, onAssetReceived: { viewModel.refreshLibrary() })
             }
             .padding(18)
         }

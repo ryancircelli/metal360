@@ -17,6 +17,9 @@ public final class DiagnosticsServerController: ObservableObject {
     @Published public private(set) var isRunning = false
     @Published public private(set) var status = LocalDiagnosticsServerStatus.stopped
     @Published public var errorMessage: String?
+    /// Latest `.m360` wireless push (nil until one starts). Cleared when the server stops.
+    @Published public private(set) var transfer: AssetTransferStatus?
+    public var isReceiving: Bool { transfer?.phase == .receiving }
 
     private var server: LocalDiagnosticsServer?
     private var backgroundObserver: NSObjectProtocol?
@@ -29,7 +32,7 @@ public final class DiagnosticsServerController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.stop()
+                if self?.isReceiving != true { self?.stop() }
             }
         }
         #endif
@@ -54,6 +57,9 @@ public final class DiagnosticsServerController: ObservableObject {
         let instance = LocalDiagnosticsServer(
             diagnosticsProvider: { diagnostics ?? DiagnosticLogStore.shared }
         )
+        instance.onTransferUpdate = { [weak self] status in
+            Task { @MainActor in self?.applyTransfer(status) }
+        }
         do {
             let activeStatus = try instance.start()
             server?.stop()
@@ -69,9 +75,22 @@ public final class DiagnosticsServerController: ObservableObject {
         }
     }
 
+    private func applyTransfer(_ status: AssetTransferStatus) {
+        guard server != nil else { return }
+        transfer = status
+        #if os(iOS)
+        // A multi-GiB push must not be cut off by auto-lock.
+        UIApplication.shared.isIdleTimerDisabled = status.phase == .receiving
+        #endif
+    }
+
     public func stop() {
         server?.stop()
         server = nil
+        transfer = nil
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
         status = LocalDiagnosticsServerStatus(isRunning: false, port: 0, token: "", host: "127.0.0.1")
         isRunning = false
     }
@@ -80,6 +99,8 @@ public final class DiagnosticsServerController: ObservableObject {
 /// Opt-in Wi-Fi Local Diagnostics Server toggle card mounted inside `DiagnosticsViews`.
 public struct DiagnosticsServerSection: View {
     public let diagnostics: DiagnosticLogStore?
+    /// Called on the main queue after a pushed `.m360` is fully written (refresh the library here).
+    private let onAssetReceived: (() -> Void)?
     @ObservedObject private var controller: DiagnosticsServerController
     @Environment(\.scenePhase) private var scenePhase
     @State private var copiedFeedback = false
@@ -87,9 +108,11 @@ public struct DiagnosticsServerSection: View {
     @MainActor
     public init(
         diagnostics: DiagnosticLogStore?,
-        controller: DiagnosticsServerController? = nil
+        controller: DiagnosticsServerController? = nil,
+        onAssetReceived: (() -> Void)? = nil
     ) {
         self.diagnostics = diagnostics
+        self.onAssetReceived = onAssetReceived
         self._controller = ObservedObject(wrappedValue: controller ?? .shared)
     }
 
@@ -106,8 +129,8 @@ public struct DiagnosticsServerSection: View {
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Text(controller.isRunning
-                             ? "Read-only dashboard active on local Wi-Fi"
-                             : "Off by default • Open live headroom & logs from a Mac browser")
+                             ? "Dashboard and wireless game transfer active on local Wi-Fi"
+                             : "Off by default • Live headroom & logs, and `metal360 push` game transfer from a Mac")
                             .font(.system(size: 11))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
@@ -154,6 +177,15 @@ public struct DiagnosticsServerSection: View {
                                 }
                             }
                         }
+
+                        Text("On your Mac: metal360 push <game.m360> --host \(controller.status.host):\(controller.status.port) --pin \(controller.status.token)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                            .textSelection(.enabled)
+
+                        if let transfer = controller.transfer {
+                            transferRow(transfer)
+                        }
                     }
                 }
 
@@ -165,11 +197,32 @@ public struct DiagnosticsServerSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onReceive(NotificationCenter.default.publisher(for: AssetUploadWriter.notificationName).receive(on: DispatchQueue.main)) { _ in
+            onAssetReceived?()
+        }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase != .active, controller.isRunning {
+            if newPhase != .active, controller.isRunning, !controller.isReceiving {
                 controller.stop()
             }
         }
+    }
+
+    @ViewBuilder
+    private func transferRow(_ t: AssetTransferStatus) -> some View {
+        let mb = { (b: UInt64) in String(format: "%.0f", Double(b) / 1_048_576) }
+        VStack(alignment: .leading, spacing: 4) {
+            switch t.phase {
+            case .receiving:
+                Text("Receiving \(t.filename): \(mb(t.bytesReceived)) / \(mb(t.totalBytes)) MB")
+                ProgressView(value: Double(t.bytesReceived), total: Double(max(t.totalBytes, 1)))
+            case .completed:
+                Text("Received \(t.filename) (\(mb(t.totalBytes)) MB)")
+            case .failed(let reason):
+                Text("Transfer of \(t.filename) failed: \(reason)").foregroundStyle(Color.orange)
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(BladesTheme.textSecondary)
     }
 
     private func copyToPasteboard(_ text: String) {

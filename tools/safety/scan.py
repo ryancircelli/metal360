@@ -8,7 +8,7 @@ output, large binaries, title assets and missing/forbidden licence headers.
 Policy: docs/content-safety.md. Runs as a pre-commit hook and in CI.
 
   scan.py PATH...                 scan these files (pre-commit passes staged files)
-  scan.py --all                   scan every file tracked by git
+  scan.py --all                   scan every file tracked by git (and refuse a top-level packages/ folder)
   scan.py --history A..B          scan every blob added in a commit range
   options: --json, --root DIR, --key-hashes FILE, --asset-hashes FILE, --allow FILE
 
@@ -297,6 +297,15 @@ def scan_history(root: Path, rng: str, cfg: Config) -> list[Finding]:
     return out
 
 
+def check_no_packages_dir(root: Path) -> list[Finding]:
+    """S016: Metal360 has no per-game packages. A top-level packages/ folder is a workaround; fix the core instead."""
+    if (root / "packages").exists():
+        return [Finding("packages", "S016", "a top-level packages/ folder is not allowed: Metal360 builds every game "
+                        "generically, so fix the bug in src/metal360 (or add a compat/ or opt-in patches/ entry) "
+                        "instead of adding a per-game package")]
+    return []
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="metal360 content-safety scanner")
     ap.add_argument("paths", nargs="*")
@@ -319,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         findings: list[Finding] = []
         if args.all:
+            findings += check_no_packages_dir(root)
             findings += scan_paths(root, _git(root, "ls-files", "-z").split("\0")[:-1], cfg)
         if args.history:
             findings += scan_history(root, args.history, cfg)

@@ -9,8 +9,6 @@
 | [IOS-PIPELINE.md](IOS-PIPELINE.md) | Zero-JIT iOS arm64 Metal pipeline, `.m360`-only workflow, in-app multi-game switching, entitlements, and IPA distribution |
 | [compat.md](compat.md) | Compatibility table for every supported game (generated from `compat/compat.toml`) |
 | [adding-a-game.md](adding-a-game.md) | Step-by-step guide to bringing up a new Xbox 360 title |
-| [package-manifest.md](package-manifest.md) | Reference for `metal360-package.toml`, `overrides.toml`, and `packages/index.toml` |
-| [package-interface.md](package-interface.md) | Game package plugin contract, Guide pages, and native hook API |
 | [multi-disc.md](multi-disc.md) | Multi-disc game inputs and add-on installer disc handling |
 | [patches.md](patches.md) | Game patches and cheats (`.patch.toml` format, live toggles, and build-time code patches) |
 | [testing.md](testing.md) | Unit tests, boot gate, standard per-game gates, release gates, scene diff, and benchmarks |

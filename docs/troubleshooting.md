@@ -10,10 +10,10 @@ Mass Effect 2, Fallout 3 and Halo 3, with the cause that was found. Always read 
 | Code | Name | Typical cause |
 |---|---|---|
 | 0 | OK | |
-| 1 | INTERNAL | a command that is not implemented yet (`packages fetch`, `clean`), or a malformed `packages/index.toml` |
+| 1 | INTERNAL | a command that is not implemented yet (`clean`) |
 | 2 | USAGE | bad flags |
 | 3 | PREREQUISITES | `doctor` found a missing tool (Xcode, CMake, Ninja, disk space); the message includes the fix |
-| 4 | INPUT_REFUSED | no package for this title (use `--generic`), executable hash not in `accepted_executables`, package manifest invalid, package API or `game_api` mismatch |
+| 4 | INPUT_REFUSED | input is not a readable Xbox 360 game, or a `game_api` mismatch |
 | 5 | DEPENDENCY | the pinned engine could not be fetched or verified (`deps status`, `deps fetch --reverify`) |
 | 6 | CODEGEN | the recompiler failed |
 | 7 | BUILD | the C++ compile or link failed; see `<work>/logs/build.log` |
@@ -23,18 +23,15 @@ Mass Effect 2, Fallout 3 and Halo 3, with the cause that was found. Always read 
 
 ## Before the game starts
 
-**"has no game package; build it without one with `--generic`" (exit 4).** The title id is not in `packages/index.toml`.
-Add a package ([adding-a-game.md](adding-a-game.md)) or pass `--generic`.
-
-**Exit 4 on an executable hash.** The `default.xex` on your disc has a different SHA-256 than any in `accepted_executables`.
-It is a different release or region. `metal360 identify` prints the hash; add it only after checking the build.
+**Exit 4 on the input.** The folder or image has no readable `default.xex`. `metal360 identify` prints what it finds.
+There are no game packages: every title builds the same way ([adding-a-game.md](adding-a-game.md)).
 
 **"building the rexglue code generator" runs for minutes.** That is the first build for a pinned engine commit; it is cached.
 An engine pinned with `--sdk-dir` is rebuilt per directory and is stamped `unpinned`; release gates refuse it.
 
 **`doctor` warns "code generator not built".** Normal before the first build.
 
-**Build exits 9 (ANALYSIS).** The `setjmp` derivation failed. That is a core analysis bug, not something to patch in the package.
+**Build exits 9 (ANALYSIS).** The `setjmp` derivation failed. That is a core analysis bug, not something to patch per game.
 
 **Out of disk.** Clone mode needs the game data on the same APFS volume as the app, or it falls back to plain copies and
 checks free space. Use external data mode if the volume is short.
@@ -53,11 +50,11 @@ Code the recompiler never found. Causes seen:
 - To see the target address when the process aborts, the invalid-function trap also writes it to stderr.
 
 **`no mount covers 'NAME.XEX.DLL'` then an invalid function and SIGABRT** (NFS Hot Pursuit 2010, NFS 2012). The title loads
-a module the virtual filesystem cannot find. The module can be named in the package's `modules`; the mount failure itself is
+a module the virtual filesystem cannot find. Modules are found automatically; the mount failure itself is
 an open engine issue.
 
 **Alive for the whole gate but no frames; a `cache0:` mount missing** (Halo 3). The title expects a device the engine does
-not mount yet. Engine work, not a package setting.
+not mount yet. Engine work, not a per-game setting.
 
 **Crash after the first launches with `PosixThread::set_name`: "pointer being freed was not allocated"** (Assassin's Creed,
 about 4 of 12 early launches, intermittent). An open thread-naming bug in the engine; rerun and record the rate.
@@ -68,7 +65,7 @@ made XAudio registration fail. The engine now falls back to a null audio driver;
 **Link error: duplicate `headless` cvar** (Mass Effect 2 off-screen rebuild). Two definitions of one cvar after merging
 two engine branches. Keep one shared definition.
 
-**Black Ops died about 65% of boots in script-parser state (historical).** Older round-robin thread CPU numbering put the main thread on a CPU BO1 pins a script thread to. The current kernel assigns an unmasked thread its creator's CPU, so `packages/bo1` no longer needs `guest_fake_cpu_start`.
+**Black Ops died about 65% of boots in script-parser state (historical).** Older round-robin thread CPU numbering put the main thread on a CPU BO1 pins a script thread to. The current kernel assigns an unmasked thread its creator's CPU, so BO1 no longer needs `guest_fake_cpu_start`.
 
 ## Running but wrong
 

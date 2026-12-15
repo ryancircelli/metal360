@@ -213,6 +213,12 @@ def _should_skip_host_name(name: str) -> bool:
     return name in (".DS_Store", "Thumbs.db") or name.startswith("._")
 
 
+def is_system_update_path(rel: str) -> bool:
+    """True for a file under the console dashboard-update folder `$SystemUpdate/` at the top of a disc."""
+    head, sep, _ = rel.partition("/")
+    return bool(sep) and head.lower() == "$systemupdate"
+
+
 def _walk_host_dir(root: Path) -> list[tuple[str, Path]]:
     """Collects (normalized_rel_path, host_path) pairs deterministically."""
     if not root.is_dir():
@@ -653,9 +659,13 @@ def pack_m360(
     compress: str = "none",
     block_size: int = DEFAULT_BLOCK_SIZE,
     jobs: int = 1,
+    include_system_update: bool = False,
     progress: Callable[[str], None] | None = None,
 ) -> M360Info:
     """Packs game/update/content/disc/meta assets into a single aligned .m360 file.
+
+    The disc's `$SystemUpdate/` folder (unused Xbox 360 dashboard update files, ~100 MB a disc) is left out unless
+    `include_system_update` is set; progress reports how many files and bytes were skipped.
 
     `compress` ("none", "lz4", "zlib") block-compresses game/update/content/disc payloads (v2);
     `meta/*` and files under 4096 bytes always stay uncompressed.
@@ -787,6 +797,20 @@ def pack_m360(
         if m not in mounts_order:
             mounts_order.append(m)
 
+    stripped = [0, 0]   # files, bytes of $SystemUpdate left out
+
+    def strip_system_update(items, rel_of, size_of):
+        if include_system_update:
+            return items
+        kept = []
+        for item in items:
+            if is_system_update_path(rel_of(item)):
+                stripped[0] += 1
+                stripped[1] += size_of(item)
+            else:
+                kept.append(item)
+        return kept
+
     pool = ThreadPoolExecutor(max_workers=jobs) if compress != "none" and jobs > 1 else None
 
     def put(out: BinaryIO, chunks: Iterator[bytes], size: int, mount: str, rel: str, disc: int | None) -> M360Entry:
@@ -805,7 +829,7 @@ def pack_m360(
         return M360Entry(mount=mount, path=rel, offset=offset, size=size, disc=disc)
 
     def add_host_mount(mount_name: str, src_dir: Path, disc_num: int | None, out: BinaryIO) -> None:
-        files = _walk_host_dir(src_dir)
+        files = strip_system_update(_walk_host_dir(src_dir), lambda f: f[0], lambda f: f[1].stat().st_size)
         if not files:
             return
         record_mount(mount_name)
@@ -830,7 +854,8 @@ def pack_m360(
         disc_num: int | None,
         out: BinaryIO,
     ) -> None:
-        iso_files = [e for e in disc.walk() if not e.is_dir]
+        iso_files = strip_system_update([e for e in disc.walk() if not e.is_dir],
+                                        lambda e: normalize_entry_path(e.path), lambda e: e.size)
         if not iso_files:
             return
         record_mount(mount_name)
@@ -981,6 +1006,9 @@ def pack_m360(
 
             if not any(e.mount == "game" for e in entries):
                 raise M360Error("Game source contained zero files; refusing to write an empty .m360 archive.")
+            if stripped[0] and progress:
+                progress(f"Left out $SystemUpdate: {stripped[0]} file(s), {format_size(stripped[1])} "
+                         "(pass --include-system-update to keep them).")
 
             toc_offset = _align_up(out.tell(), align)
             _pad_to(out, toc_offset)

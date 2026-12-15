@@ -5,6 +5,18 @@ All notable changes to **Metal360** are documented in this file.
 
 ---
 
+## Unreleased
+
+### No More Game Packages
+- **`packages/` is gone:** The per-game package registry, manifests, native-hook interface and every related command and flag are removed (`metal360 packages ...`, `build --package`, `build --identity`, `metal360 version` no longer prints a package API). Every title builds through the same generic path. `compat/compat.toml`, `patches/<TitleID>/`, `--patches`, `--bundle-id` and `--bundle-name` are unchanged; `--generic` is still accepted and does nothing. `--preserve-update-from` no longer needs a package to allow it.
+- **Guardrail:** `tools/safety/scan.py --all` (and CI) fails if a top-level `packages/` folder exists, so per-game workarounds cannot return. Fix the bug in the core instead.
+- **Per-title overrides move to `overrides/`:** A launch module's `<name>-overrides.toml` is looked up in `overrides/<title id>[ name]/`.
+
+### `.m360` Packing
+- **`$SystemUpdate/` left out by default:** `pack-m360` skips the disc's top-level `$SystemUpdate/` folder (unused console dashboard update files, about 100 MB per disc) and reports how many files and bytes it skipped. Pass `--include-system-update` to keep it.
+
+---
+
 ## v0.4.1 (2026-12-15)
 
 ### Every Game Builds Generically

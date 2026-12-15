@@ -136,7 +136,7 @@ class Discs(unittest.TestCase):
                 code = cli.main(['build', str(self.boot), '--disc', str(installer),
                                  '--generic', '--work', str(work), '--out', str(app)])
         self.assertEqual(code, 0)
-        self.assertEqual(pipeline.call_args.args[4].input, str(self.boot))
+        self.assertEqual(pipeline.call_args.args[3].input, str(self.boot))
         self.assertEqual((work / 'data/game/default.xex').read_bytes(), xex())
         self.assertTrue((work / 'data/game/default.xexp').is_file())
         self.assertTrue((work / 'data/content/0000000000000000/425307D5/00000002/addon/dlc.bin').is_file())

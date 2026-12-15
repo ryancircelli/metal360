@@ -7,7 +7,7 @@ below puts game data in the repository.
 
 Rule zero: **a failure is a core bug until proven otherwise.** Gears needed no per-game code at all. When something
 breaks, find the shared cause (recompiler, kernel, GPU, audio) and fix it for every game. A per-game hook is the
-last resort and must be listed as debt ([package-manifest.md](package-manifest.md), `[native]`).
+last resort and is not supported: there are no game packages, and `tools/safety/scan.py` refuses a `packages/` folder.
 
 ## 0. Prerequisites
 
@@ -26,20 +26,20 @@ Record three things from the output: the **title id** (8 hex digits), the **SHA-
 title has more executables. Look for:
 
 - **A second executable** the game starts with `XamLoaderLaunchTitle` (Black Ops: `default_mp.xex`). Each becomes a
-  `launch_modules` entry.
+  launch module automatically.
 - **Extra modules** it loads into the same process (NFS Hot Pursuit 2010, NFS 2012 and Halo 3 name them `*.xex.DLL`).
-  Each becomes a `modules` entry.
+  Each is picked up automatically as a companion module.
 - **More than one disc** (Mass Effect 2 has two). See step 7.
 - **Title updates**. An update's code patch (`.xexp`) is not applied yet; check whether the game boots without it.
 
-## 2. Try it without a package
+## 2. Build it
 
 ```sh
-python3 -m metal360 build /path/to/game --generic --dry-run
-python3 -m metal360 build /path/to/game --generic --work /path/to/work --out /path/to/Game.app
+python3 -m metal360 build /path/to/game --dry-run
+python3 -m metal360 build /path/to/game --work /path/to/work --out /path/to/Game.app
 ```
 
-No package is needed: a title without one builds with everything read from the game itself.
+Every title builds the same way, with everything read from the game itself.
 
 - Companion DLL modules (DLL-flagged XEX2 images, or any XEX2 image in a subfolder, such as `waves/L360.dll`) are loaded with the main executable.
 - A second top-level executable of the same title (`default_mp.xex`) becomes its own launch module and binary, named `<game id>_mp`.
@@ -47,50 +47,11 @@ No package is needed: a title without one builds with everything read from the g
 - The app name and `io.metal360.<game id>` bundle id come from the title's row in `compat/compat.toml` (`slug`); add the row for a new title. `--bundle-id` and `--bundle-name` keep an older app's identity.
 - Every game gets the same default settings (windowed, controller slots remembered) and a General Guide page.
 
-If it builds and boots, you need no package. `--generic` skips a matching package.
+## 3. Add the compatibility row
 
-## 3. Write the package
+Add the title to `compat/compat.toml` (name, `slug`, level `untested` until a gate passes). The slug names the binaries and the default `io.metal360.<slug>` bundle id. Never write per-game optimisation, barrier, hook or stack settings: they are derived.
 
-Start from the example below (name the folder after the title id). Most games need no package at all: try a generic build first. The minimum for a plain single-executable game:
-
-```toml
-# SPDX-License-Identifier: 0BSD
-schema = 1
-
-[package]
-id = "mygame"                 # lowercase slug; becomes the package id and the app's default identity
-name = "My Game"
-version = "0.1.0"
-core_api = ">=2,<3"
-licence = "0BSD"
-
-[title]
-title_ids = ["AABBCCDD"]
-executable = "default.xex"
-accepted_executables = [
-  { sha256 = "<64 lowercase hex digits from identify>", label = "disc, default.xex" },
-]
-
-[runtime]
-gpu_plugin = "metal"
-
-[app]
-bundle_name = "My Game"
-bundle_id_suffix = "mygame"
-```
-
-Add the package to `packages/index.toml` (`id`, `title_ids`, `status = "planned"` until a gate passes, `path`,
-`licence`), then run `python3 -m metal360 packages list` and `packages info mygame` to confirm it parses. A
-manifest is validated the same way the build does, so bad keys fail here (exit 4). Reference:
-[package-manifest.md](package-manifest.md).
-
-Never write per-game optimisation, barrier, hook or stack settings. They are refused.
-
-## 4. Build with the package
-
-```sh
-python3 -m metal360 build /path/to/game --package packages/mygame --work /path/to/work --out /path/to/MyGame.app
-```
+## 4. Read the build
 
 Read `<work>/logs/build.log` and `<work>/analysis/summary.json`. What the five bring-ups saw:
 
@@ -104,8 +65,8 @@ Read `<work>/logs/build.log` and `<work>/analysis/summary.json`. What the five b
 A *gap* is code the recompiler did not find by walking from the entry point: vtable targets, jump-table
 targets, functions only reached indirectly. The gaps loop registers them and regenerates. If the build ends with
 unresolved branches or "call to unregistered function" at run time, see [troubleshooting.md](troubleshooting.md). If a
-function's bounds still cannot be found, add it to `overrides.toml` (address and size only, no disassembly) and
-note it as debt.
+function's bounds still cannot be found, add it to `overrides/<title id>.toml` (address and size only, no disassembly)
+and note it as debt.
 
 ## 5. Boot gate
 
@@ -136,7 +97,7 @@ rather than in the game:
   disassembler read as data. The fix was in the gap finder, and it affects every game's gap list.
 - Hot Pursuit and NFS 2012 built, then died at boot with `no mount covers 'ALASKA.XEX.DLL'` (and `HAWAII.XEX.DLL`)
   followed by an invalid function. The build side only needed codegen `modules` to accept `.xex.DLL` and nested
-  paths. The runtime mount failure is an open engine bug, not something to patch in the package.
+  paths. The runtime mount failure is an open engine bug, not something to patch per game.
 
 Keep each fix a separate commit with its evidence.
 
@@ -146,15 +107,14 @@ Mass Effect 2 ships on two discs whose `default.xex` containers differ only in t
 
 ## 8. Record the result
 
-- Set `status = "available"` in `packages/index.toml` only after the gates pass.
-- Add the result to `compat/compat.toml` and regenerate:
+- Update the title's level in `compat/compat.toml` only after the gates pass, and regenerate:
 
 ```sh
 PYTHONPATH=src python3 -m metal360 compat --markdown > docs/compat.md
 ```
 
 - Run the unit tests and the content scanner before committing ([testing.md](testing.md)).
-- Write a short `PROVENANCE.md` in the package saying where each file came from ([licensing-and-provenance.md](licensing-and-provenance.md)).
+- If you add an opt-in `patches/<title id>/` pack, say where each file came from ([licensing-and-provenance.md](licensing-and-provenance.md)).
 
 ## Not done yet, by design
 

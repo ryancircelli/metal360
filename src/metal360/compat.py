@@ -35,7 +35,6 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 class Entry:
     title_id: str
     name: str
-    package: str
     level: str
     tested: str
     metal360: str
@@ -44,7 +43,7 @@ class Entry:
     issues: list[str] = field(default_factory=list)
     evidence: dict[str, str] = field(default_factory=dict)
     has_dlc: bool = False
-    slug: str = ""        # short game id (bo2, halo3) that names the build and io.metal360.<slug>; package id when unset
+    slug: str = ""        # short game id (bo2, halo3) that names the build and io.metal360.<slug>
 
 
 def parse(text: str, origin: str = "compat/compat.toml") -> list[Entry]:
@@ -59,11 +58,11 @@ def parse(text: str, origin: str = "compat/compat.toml") -> list[Entry]:
     for i, raw in enumerate(data.get("title", [])):
         where = f"{origin}: title[{i}]"
         e = Entry(
-            title_id=raw.get("title_id", ""), name=raw.get("name", ""), package=raw.get("package", ""),
+            title_id=raw.get("title_id", ""), name=raw.get("name", ""),
             level=raw.get("level", ""), tested=raw.get("tested", ""), metal360=raw.get("metal360", ""),
             sdk=raw.get("sdk", ""), notes=raw.get("notes", ""), issues=list(raw.get("issues", [])),
             evidence=dict(raw.get("evidence", {})), has_dlc=bool(raw.get("has_dlc", False)),
-            slug=raw.get("slug") or raw.get("package", ""),
+            slug=raw.get("slug", ""),
         )
         if not TITLE_ID_RE.match(e.title_id):
             raise Metal360Error(f"{where} title_id must be 8 uppercase hex digits.", Exit.INTERNAL)
@@ -108,15 +107,15 @@ def render_markdown(entries: list[Entry]) -> str:
         "Levels, best first: " + ", ".join(LEVEL_LABELS[lvl] for lvl in LEVELS)
         + ". What each level requires is in docs/DESIGN.md section 7.",
         "",
-        "| Title | Title ID | Level | Package | Tested | Notes |",
-        "|---|---|---|---|---|---|",
+        "| Title | Title ID | Level | Tested | Notes |",
+        "|---|---|---|---|---|",
     ]
     for e in rows:
         notes = e.notes
         if e.issues:
             notes = (notes + " " if notes else "") + "Issues: " + "; ".join(e.issues) + "."
         lines.append(
-            f"| {_cell(e.name)} | {e.title_id} | {LEVEL_LABELS[e.level]} | {_cell(e.package or 'generic')} "
+            f"| {_cell(e.name)} | {e.title_id} | {LEVEL_LABELS[e.level]} "
             f"| {e.tested or '—'} | {_cell(notes)} |"
         )
     counts = {lvl: sum(1 for e in entries if e.level == lvl) for lvl in LEVELS}

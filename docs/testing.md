@@ -14,7 +14,7 @@ python3 tools/safety/scan.py --all                          # content-safety sca
 python3 tools/safety/scan.py --history BASE..HEAD           # ...and over the commits you are about to push
 ```
 
-Doc examples that run for real: `python3 -m metal360 doctor`, `deps status`, `packages list`, `packages info <id>`,
+Doc examples that run for real: `python3 -m metal360 doctor`, `deps status`,
 `compat --markdown`, `version`, and `build INPUT --dry-run`. The scanner rules are in [content-safety.md](content-safety.md).
 
 ## 2. Boot gate

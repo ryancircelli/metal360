@@ -60,5 +60,3 @@ set_target_properties(game_@GAME_ID@ PROPERTIES
   BUILD_RPATH "@loader_path;@executable_path/Frameworks"
   INSTALL_RPATH "@loader_path;@executable_path/Frameworks"
   BUILD_WITH_INSTALL_RPATH ON)
-
-@NATIVE_BLOCK@

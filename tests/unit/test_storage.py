@@ -73,8 +73,8 @@ class BuildCleanupTests(unittest.TestCase):
 
     def _run(self, work: Path, keep: bool, fail: bool):
         from metal360 import build
-        args = mock.Mock(keep_work=keep, work=work, dry_run=False, generic=False, package=None, jobs=None,
-                         input=work, dlc=[], title_update=[], strict=False, disc=[], preserve_update_from=None, identity=None)
+        args = mock.Mock(keep_work=keep, work=work, dry_run=False, jobs=None,
+                         input=work, dlc=[], title_update=[], strict=False, disc=[], preserve_update_from=None)
         ident = mock.Mock(title_id="ABCD1234", **{"to_json.return_value": {}})
         from metal360.pipeline import stages
         with contextlib.ExitStack() as s:
@@ -84,7 +84,6 @@ class BuildCleanupTests(unittest.TestCase):
             s.enter_context(mock.patch.object(build.identify, "read_identity"))
             s.enter_context(mock.patch.object(build.identify, "format_identity", return_value=""))
             s.enter_context(mock.patch.object(build.discs, "plan", return_value=mock.Mock(games=[], content=[])))
-            s.enter_context(mock.patch.object(build, "choose_package", return_value={"id": "generic"}))
             s.enter_context(mock.patch.object(build.layout, "select_packages",
                                               return_value=mock.Mock(notes=[], dlc=[], title_update=None)))
             s.enter_context(mock.patch.object(build.doctor, "run_checks", return_value=[]))

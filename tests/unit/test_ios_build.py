@@ -124,7 +124,7 @@ class IOSProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             compile_stage.write_project(project, "nfsmw", "default.xex", project / "out" / "default", Path("/sdk"),
-                                        None, True, None, ios=True)
+                                        None, True, ios=True)
             cmake = (project / "CMakeLists.txt").read_text()
             self.assertIn("add_library(game_nfsmw SHARED", cmake)
             self.assertIn('OUTPUT_NAME game_nfsmw', cmake)
@@ -139,7 +139,7 @@ class IOSProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             compile_stage.write_project(project, "nfsmw", "default.xex", project / "out" / "default", Path("/sdk"),
-                                        None, True, None, ios=True)
+                                        None, True, ios=True)
             cmake = (project / "CMakeLists.txt").read_text()
             for flag in ("-fvisibility=hidden", "-fvisibility-inlines-hidden",
                          "-ffunction-sections", "-fdata-sections",
@@ -157,7 +157,7 @@ class IOSProjectTests(unittest.TestCase):
             (analysis / "lto.json").write_text(json.dumps({"status": "derived"}), encoding="utf-8")
             project = root / "project"
             compile_stage.write_project(project, "nfsmw", "default.xex", project / "out" / "default", Path("/sdk"),
-                                        analysis, False, None, ios=True)
+                                        analysis, False, ios=True)
             cmake = (project / "CMakeLists.txt").read_text()
             self.assertIn("target_compile_options(nfsmw_recompiled PRIVATE ${M360_RECOMP_OPTIONS} ${M360_IOS_SLIM_COMPILE_FLAGS};-flto=thin)", cmake)
             self.assertIn("target_link_options(game_nfsmw PRIVATE ${M360_IOS_SLIM_LINK_FLAGS};-flto=thin)", cmake)

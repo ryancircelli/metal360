@@ -167,6 +167,18 @@ class CliTests(unittest.TestCase):
             self.assertIn("bad.xex:S005:", r.stdout)
             self.assertEqual(self.run_scan(cwd=d).returncode, 2)
 
+    def test_packages_dir_is_refused_by_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            Path(d, "ok.md").write_text("fine\n")
+            subprocess.run(["git", "-C", d, "add", "."], check=True)
+            self.assertEqual(self.run_scan("--all", "--root", d, cwd=d).returncode, 0)
+            Path(d, "packages", "demo").mkdir(parents=True)
+            r = self.run_scan("--all", "--root", d, cwd=d)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("packages:S016:", r.stdout)
+            self.assertIn("fix the bug in src/metal360", r.stdout)
+
     def test_history_mode(self):
         with tempfile.TemporaryDirectory() as d:
             git = ["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
