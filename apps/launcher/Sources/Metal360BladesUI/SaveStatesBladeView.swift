@@ -171,9 +171,9 @@ public struct SaveStatesBladeView: View {
                 } label: {
                     Image(systemName: "play.fill")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(focused ? Color.black : accent)
+                        .foregroundStyle(focused ? Color.white : accent)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(focused ? accent : accent.opacity(0.16)))
+                        .background(Circle().fill(focused ? AnyShapeStyle(BladesTheme.jewelFill(accent)) : AnyShapeStyle(accent.opacity(0.14))))
                         .contentShape(Circle())
                 }
                 .buttonStyle(BladePressStyle())

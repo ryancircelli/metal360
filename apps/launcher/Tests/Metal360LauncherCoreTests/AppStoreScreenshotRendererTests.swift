@@ -594,7 +594,7 @@ private enum AppStoreSlideRenderer {
         host.traitOverrides.horizontalSizeClass = horizontalSizeClass
         host.traitOverrides.displayScale = scale
         host.additionalSafeAreaInsets = safeAreaInsets
-        host.view.backgroundColor = UIColor(red: 0.06, green: 0.07, blue: 0.09, alpha: 1.0)
+        host.view.backgroundColor = UIColor(red: 0.012, green: 0.016, blue: 0.02, alpha: 1.0)
 
         let window = UIWindow(frame: CGRect(origin: .zero, size: pointSize))
         window.overrideUserInterfaceStyle = .dark
@@ -611,6 +611,9 @@ private enum AppStoreSlideRenderer {
         if let afterSettle {
             afterSettle()
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            // The controller-connect notification can land late; apply again once it has.
+            afterSettle()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         }
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
@@ -997,73 +1000,84 @@ private enum AppStoreSlideRenderer {
 
     // MARK: - Studio Backdrop & Header
 
+    /// Sunlit sky with floating orbs and rings, a curved horizon, and a silver floor with ripple rings, matching the dashboard.
     private static func drawStudioBackdrop(in cg: CGContext, size: CGSize, slideIndex: Int) {
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let space = CGColorSpaceCreateDeviceRGB()
+        func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha).cgColor
+        }
+        let crest = size.height * 0.80
+        let sag = size.height * 0.03
 
-        // Dark anodized metal vertical gradient
-        let bgColors = [
-            UIColor(red: 0.035, green: 0.047, blue: 0.068, alpha: 1).cgColor,
-            UIColor(red: 0.058, green: 0.075, blue: 0.106, alpha: 1).cgColor,
-            UIColor(red: 0.032, green: 0.042, blue: 0.062, alpha: 1).cgColor,
-        ] as CFArray
-        if let gradient = CGGradient(colorsSpace: colorSpace, colors: bgColors, locations: [0.0, 0.48, 1.0]) {
-            cg.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: size.width * 0.5, y: 0),
-                end: CGPoint(x: size.width * 0.5, y: size.height),
-                options: []
-            )
+        if let sky = CGGradient(colorsSpace: space, colors: [rgb(0x1C300B), rgb(0x375718), rgb(0x659528), rgb(0xCFE799), rgb(0xC7D8AC)] as CFArray,
+                                locations: [0, 0.18, 0.5, 0.92, 1]) {
+            cg.drawLinearGradient(sky, start: .zero, end: CGPoint(x: 0, y: crest), options: [.drawsAfterEndLocation])
+        }
+        if let sun = CGGradient(colorsSpace: space, colors: [rgb(0xEAFE9D, 0.85), rgb(0xCFE799, 0.25), rgb(0xCFE799, 0)] as CFArray, locations: [0, 0.4, 1]) {
+            let c = CGPoint(x: size.width * 0.85, y: crest)
+            cg.drawRadialGradient(sun, startCenter: c, startRadius: 0, endCenter: c, endRadius: size.width * 0.8, options: [])
         }
 
-        // Signature Metal360 emerald top studio glow
-        let emeraldColors = [
-            UIColor(red: 0.22, green: 0.86, blue: 0.36, alpha: 0.25).cgColor,
-            UIColor(red: 0.12, green: 0.62, blue: 0.36, alpha: 0.08).cgColor,
-            UIColor.clear.cgColor,
-        ] as CFArray
-        if let glow = CGGradient(colorsSpace: colorSpace, colors: emeraldColors, locations: [0.0, 0.45, 1.0]) {
-            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.14)
-            cg.drawRadialGradient(
-                glow,
-                startCenter: center,
-                startRadius: 0,
-                endCenter: center,
-                endRadius: size.width * 0.85,
-                options: []
-            )
+        // Orbs and rings, deterministic.
+        var seed: UInt64 = 0x5EED_A3B0
+        func next() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat((seed >> 33) % 10_000) / 10_000
         }
-
-        // Subtle secondary studio accent glow near bottom
-        let secondaryAccent: UIColor = switch slideIndex {
-        case 2: UIColor(red: 0.18, green: 0.64, blue: 0.96, alpha: 0.16)
-        case 3: UIColor(red: 0.54, green: 0.42, blue: 0.96, alpha: 0.16)
-        case 5: UIColor(red: 0.94, green: 0.58, blue: 0.20, alpha: 0.15)
-        default: UIColor(red: 0.18, green: 0.78, blue: 0.48, alpha: 0.14)
-        }
-        let lowColors = [secondaryAccent.cgColor, UIColor.clear.cgColor] as CFArray
-        if let lowGlow = CGGradient(colorsSpace: colorSpace, colors: lowColors, locations: [0.0, 1.0]) {
-            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.88)
-            cg.drawRadialGradient(
-                lowGlow,
-                startCenter: center,
-                startRadius: 0,
-                endCenter: center,
-                endRadius: size.width * 0.75,
-                options: []
-            )
-        }
-
-        // Precision subtle anodized horizontal hairline rules
         cg.saveGState()
-        cg.setStrokeColor(UIColor.white.withAlphaComponent(0.028).cgColor)
-        cg.setLineWidth(1.0)
-        let step: CGFloat = 96
-        var y: CGFloat = step
-        while y < size.height {
-            cg.move(to: CGPoint(x: 0, y: y))
-            cg.addLine(to: CGPoint(x: size.width, y: y))
-            y += step
+        for _ in 0..<40 {
+            let c = CGPoint(x: next() * size.width, y: next() * crest)
+            let r = size.width * (0.015 + pow(next(), 2) * 0.12)
+            let rect = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
+            switch Int(next() * 3) {
+            case 0:
+                cg.setFillColor(UIColor.white.withAlphaComponent(0.08).cgColor)
+                cg.fillEllipse(in: rect)
+            case 1:
+                cg.setStrokeColor(UIColor.white.withAlphaComponent(0.20).cgColor)
+                cg.setLineWidth(3)
+                cg.strokeEllipse(in: rect)
+            default:
+                for k in 0..<3 {
+                    let rr = r * (1 - CGFloat(k) * 0.28)
+                    cg.setStrokeColor(UIColor.white.withAlphaComponent(0.15 - CGFloat(k) * 0.03).cgColor)
+                    cg.setLineWidth(k == 0 ? 4 : 2)
+                    cg.strokeEllipse(in: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr))
+                }
+            }
         }
+        cg.restoreGState()
+
+        // Curved silver floor.
+        let floor = CGMutablePath()
+        floor.move(to: CGPoint(x: 0, y: crest + sag))
+        floor.addQuadCurve(to: CGPoint(x: size.width, y: crest + sag), control: CGPoint(x: size.width * 0.5, y: crest - sag))
+        floor.addLine(to: CGPoint(x: size.width, y: size.height))
+        floor.addLine(to: CGPoint(x: 0, y: size.height))
+        floor.closeSubpath()
+        cg.saveGState()
+        cg.addPath(floor)
+        cg.clip()
+        if let silver = CGGradient(colorsSpace: space, colors: [rgb(0x63666B), rgb(0xB3BCC3), rgb(0xA7AEB8), rgb(0x8B949E)] as CFArray,
+                                   locations: [0, 0.34, 0.68, 1]) {
+            cg.drawLinearGradient(silver, start: CGPoint(x: 0, y: crest - sag), end: CGPoint(x: 0, y: size.height), options: [])
+        }
+        let ringCenter = CGPoint(x: size.width * 0.82, y: crest + (size.height - crest) * 0.7)
+        for k in 1...8 {
+            let rx = CGFloat(k) * size.width * 0.06
+            cg.setStrokeColor(UIColor.white.withAlphaComponent(0.34 - CGFloat(k) * 0.03).cgColor)
+            cg.setLineWidth(3)
+            cg.strokeEllipse(in: CGRect(x: ringCenter.x - rx, y: ringCenter.y - rx * 0.3, width: 2 * rx, height: rx * 0.6))
+        }
+        cg.restoreGState()
+        let rim = CGMutablePath()
+        rim.move(to: CGPoint(x: 0, y: crest + sag))
+        rim.addQuadCurve(to: CGPoint(x: size.width, y: crest + sag), control: CGPoint(x: size.width * 0.5, y: crest - sag))
+        cg.saveGState()
+        cg.setShadow(offset: .zero, blur: 18, color: UIColor.white.cgColor)
+        cg.setStrokeColor(UIColor.white.withAlphaComponent(0.8).cgColor)
+        cg.setLineWidth(3)
+        cg.addPath(rim)
         cg.strokePath()
         cg.restoreGState()
     }
@@ -1081,7 +1095,7 @@ private enum AppStoreSlideRenderer {
         let eyebrowFont = roundedFont(size: isIPad ? 26 : 24, weight: .black)
         let eyebrowAttrs: [NSAttributedString.Key: Any] = [
             .font: eyebrowFont,
-            .foregroundColor: UIColor(red: 0.46, green: 0.94, blue: 0.54, alpha: 0.96),
+            .foregroundColor: UIColor(red: 0.29, green: 0.88, blue: 0.22, alpha: 1.0),
             .kern: 2.2,
         ]
         let eyebrowSize = (slide.eyebrow as NSString).size(withAttributes: eyebrowAttrs)
@@ -1094,10 +1108,10 @@ private enum AppStoreSlideRenderer {
 
         let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: pillH * 0.5)
         cg.saveGState()
-        cg.setFillColor(UIColor(red: 0.08, green: 0.14, blue: 0.12, alpha: 0.85).cgColor)
+        cg.setFillColor(UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1.0).cgColor)
         cg.addPath(pillPath.cgPath)
         cg.fillPath()
-        cg.setStrokeColor(UIColor(red: 0.34, green: 0.88, blue: 0.44, alpha: 0.52).cgColor)
+        cg.setStrokeColor(UIColor(red: 0.16, green: 0.76, blue: 0.13, alpha: 0.55).cgColor)
         cg.setLineWidth(2.0)
         cg.addPath(pillPath.cgPath)
         cg.strokePath()
@@ -1108,7 +1122,7 @@ private enum AppStoreSlideRenderer {
             width: dotSize,
             height: dotSize
         )
-        cg.setFillColor(UIColor(red: 0.36, green: 0.92, blue: 0.44, alpha: 1.0).cgColor)
+        cg.setFillColor(UIColor(red: 0.29, green: 0.88, blue: 0.22, alpha: 1.0).cgColor)
         cg.fillEllipse(in: dotRect)
 
         (slide.eyebrow as NSString).draw(
@@ -1197,11 +1211,11 @@ private enum AppStoreSlideRenderer {
 
         // Brushed dark titanium outer metallic rim
         cg.saveGState()
-        cg.setStrokeColor(UIColor(red: 0.34, green: 0.39, blue: 0.46, alpha: 0.85).cgColor)
+        cg.setStrokeColor(UIColor(red: 0.30, green: 0.32, blue: 0.35, alpha: 0.9).cgColor)
         cg.setLineWidth(6.0)
         cg.addPath(UIBezierPath(roundedRect: frame.insetBy(dx: 3, dy: 3), cornerRadius: outerRadius - 3).cgPath)
         cg.strokePath()
-        cg.setStrokeColor(UIColor(red: 0.36, green: 0.90, blue: 0.46, alpha: 0.24).cgColor)
+        cg.setStrokeColor(UIColor(white: 1.0, alpha: 0.16).cgColor)
         cg.setLineWidth(2.0)
         cg.addPath(UIBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), cornerRadius: outerRadius - 1).cgPath)
         cg.strokePath()
@@ -1318,11 +1332,11 @@ private enum AppStoreSlideRenderer {
 
         // Anodized aluminum outer rim
         cg.saveGState()
-        cg.setStrokeColor(UIColor(red: 0.34, green: 0.39, blue: 0.46, alpha: 0.82).cgColor)
+        cg.setStrokeColor(UIColor(red: 0.30, green: 0.32, blue: 0.35, alpha: 0.9).cgColor)
         cg.setLineWidth(6.0)
         cg.addPath(UIBezierPath(roundedRect: frame.insetBy(dx: 3, dy: 3), cornerRadius: outerRadius - 3).cgPath)
         cg.strokePath()
-        cg.setStrokeColor(UIColor(red: 0.36, green: 0.90, blue: 0.46, alpha: 0.22).cgColor)
+        cg.setStrokeColor(UIColor(white: 1.0, alpha: 0.16).cgColor)
         cg.setLineWidth(2.0)
         cg.addPath(UIBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), cornerRadius: outerRadius - 1).cgPath)
         cg.strokePath()
@@ -1422,10 +1436,10 @@ private enum AppStoreSlideRenderer {
             let path = UIBezierPath(roundedRect: rect, cornerRadius: 28)
 
             cg.saveGState()
-            cg.setFillColor(UIColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.88).cgColor)
+            cg.setFillColor(UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1.0).cgColor)
             cg.addPath(path.cgPath)
             cg.fillPath()
-            cg.setStrokeColor(UIColor(red: 0.34, green: 0.86, blue: 0.44, alpha: 0.34).cgColor)
+            cg.setStrokeColor(UIColor(white: 1.0, alpha: 0.12).cgColor)
             cg.setLineWidth(2.0)
             cg.addPath(path.cgPath)
             cg.strokePath()
@@ -1450,12 +1464,10 @@ private enum AppStoreSlideRenderer {
         }
     }
 
+    /// Avenir Next, the dashboard's typeface, so the slides speak with the app's voice.
     private static func roundedFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
-        let base = UIFont.systemFont(ofSize: size, weight: weight)
-        if let desc = base.fontDescriptor.withDesign(.rounded) {
-            return UIFont(descriptor: desc, size: size)
-        }
-        return base
+        let face = weight >= .heavy ? "Heavy" : weight >= .bold ? "Bold" : weight >= .semibold ? "DemiBold" : weight >= .medium ? "Medium" : "Regular"
+        return UIFont(name: "AvenirNext-\(face)", size: size) ?? UIFont.systemFont(ofSize: size, weight: weight)
     }
 
     /// Writes an opaque sRGB PNG with no alpha channel (App Store Connect requirement).

@@ -54,24 +54,23 @@ struct QuickResumeBannerView: View {
     }
 
     private func pill(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return Button { resume(item) } label: {
             HStack(spacing: 12) {
                 GameCoverView(game: item.game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL, showsTitle: false)
                     .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 9, weight: .black))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(Color.white)
                             .frame(width: 18, height: 18)
-                            .background(Circle().fill(accent))
+                            .background(Circle().fill(BladesTheme.jewelFill(accent)))
                             .shadow(color: accent.opacity(0.8), radius: 4)
                             .offset(x: 5, y: 5)
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Quick Resume")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(15, .bold))
                         .foregroundStyle(BladesTheme.textPrimary)
                         .lineLimit(1)
                     Text("\(item.entry.displayName) · \(item.entry.savedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))")
@@ -82,16 +81,15 @@ struct QuickResumeBannerView: View {
                 Spacer(minLength: 6)
                 Image(systemName: "play.fill")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(Color.white)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(accent))
-                    .shadow(color: accent.opacity(0.6), radius: 6)
+                    .background(Circle().fill(BladesTheme.jewelFill(accent)))
+                    .overlay(Circle().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), .clear], startPoint: .top, endPoint: .center), lineWidth: 1))
+                    .shadow(color: accent.opacity(0.45), radius: 6)
             }
             .padding(10)
-            .background(shape.fill(accent.opacity(0.10)))
-            .background(shape.fill(BladesTheme.gunmetal))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [accent.opacity(0.75), accent.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .contentShape(shape)
+            .aeroGlass()
+            .contentShape(Rectangle())
         }
         .buttonStyle(BladePressStyle())
         .accessibilityLabel("Quick Resume \(item.entry.displayName)")
@@ -122,7 +120,7 @@ struct QuickResumeBannerView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Quick Resume")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
                     .lineLimit(1)
                 Text("\(item.entry.displayName) · saved \(item.entry.savedAt.formatted(.relative(presentation: .named)))")

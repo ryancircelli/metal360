@@ -89,23 +89,27 @@ struct GameCoverView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                // Specular sheen across the procedural cover, like light on a glossy case.
-                LinearGradient(colors: [Color.white.opacity(0.16), .clear, .clear, Color.black.opacity(0.25)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                VStack(spacing: 6) {
-                    Image(systemName: "opticaldisc.fill")
-                        .font(.system(size: 30, weight: .semibold))
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                    if showsTitle {
-                        Text(game.displayName)
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.horizontal, 6)
+                CardBokeh()
+                RadialGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.0)], center: UnitPoint(x: 0.5, y: 0.0),
+                               startRadius: 0, endRadius: 160)
+                GeometryReader { geo in
+                    VStack(spacing: 4) {
+                        AeroGlyph(symbol: BladesTheme.placeholderSymbol(for: game.gameID), size: min(min(geo.size.width, geo.size.height) * 0.42, 120))
+                        if showsTitle {
+                            Text(game.displayName)
+                                .font(BladesTheme.font(11, .bold))
+                                .foregroundStyle(Color.white)
+                                .aeroText()
+                                .lineLimit(1)
+                        }
                     }
+                    // Sit the glyph in the lit part of the card, above the dark title band.
+                    .frame(width: geo.size.width, height: geo.size.height * 0.74)
                 }
-                .foregroundStyle(Color.white.opacity(0.85))
             }
+            // Glass sheen along the top of every card, art or not.
+            LinearGradient(stops: [.init(color: Color.white.opacity(0.22), location: 0), .init(color: .clear, location: 0.18)],
+                           startPoint: .top, endPoint: .bottom)
         }
         .clipped()
         .accessibilityHidden(true)
@@ -179,30 +183,10 @@ public struct BladesDashboardView: View {
 
     // MARK: Backdrop
 
-    /// Obsidian floor, a glow in the open hub's colour, and the orbit ring gliding with the hub position (parallax).
+    /// Sunlit sky in the open hub's colours over the silver floor; its orbs and rings glide with the hub position (parallax).
     private func backdrop(size: CGSize, panorama: Bool) -> some View {
-        let glow = BladesTheme.accent(for: active)
-        let second = BladesTheme.secondaryAccent(for: active)
-        let span = max(size.width, size.height)
-        let parallax = -CGFloat(activeIndex) * size.width * 0.14 + dragX * 0.25
-        return BladesTheme.obsidian
-            .overlay {
-                ZStack {
-                    RadialGradient(colors: [glow.opacity(0.26), glow.opacity(0.05), .clear], center: UnitPoint(x: 0.25, y: 0.0),
-                                   startRadius: 10, endRadius: span * 0.7)
-                    RadialGradient(colors: [second.opacity(0.10), .clear], center: UnitPoint(x: 0.95, y: 0.9),
-                                   startRadius: 10, endRadius: span * 0.55)
-                    OrbitRing()
-                        .frame(width: span * 1.5, height: span * 0.36)
-                        .offset(x: parallax + size.width * 0.3, y: panorama ? -size.height * 0.28 : -size.height * 0.1)
-                        // On a phone the ring stays behind the hub header, never between the cards.
-                        .mask(LinearGradient(stops: [.init(color: .white, location: 0), .init(color: .white, location: panorama ? 0.16 : 0.5),
-                                                     .init(color: .clear, location: panorama ? 0.30 : 0.85)],
-                                             startPoint: .top, endPoint: .bottom))
-                    BrushedGrain(opacity: 0.03)
-                }
-            }
-            .clipped()
+        AeroBackdrop(blade: active, horizon: panorama ? 0.6 : 0.64,
+                     parallax: -CGFloat(activeIndex) * size.width * 0.18 + dragX * 0.3)
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.45), value: active)
     }
@@ -225,8 +209,9 @@ public struct BladesDashboardView: View {
 
             HStack(spacing: 8) {
                 Text(active.dashboardSubtitle)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(BladesTheme.textSecondary)
+                    .font(BladesTheme.font(14, .semibold))
+                    .foregroundStyle(Color.white)
+                    .aeroText()
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if viewModel.isControllerConnected {
@@ -253,7 +238,7 @@ public struct BladesDashboardView: View {
         .safeAreaInset(edge: .bottom) {
             if let error = viewModel.errorMessage {
                 errorBanner(error)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .padding(.horizontal, margin)
                     .padding(.bottom, 6)
             }
@@ -268,8 +253,8 @@ public struct BladesDashboardView: View {
             .frame(height: 68)
             .overlay(alignment: .topLeading) {
                 HStack(alignment: .firstTextBaseline, spacing: 22) {
-                    ForEach(rotated, id: \.self) { blade in
-                        pivotTitle(blade)
+                    ForEach(Array(rotated.enumerated()), id: \.element) { distance, blade in
+                        pivotTitle(blade, distance: distance)
                     }
                 }
                 .padding(.leading, margin - 2)
@@ -280,20 +265,25 @@ public struct BladesDashboardView: View {
             .clipped()
     }
 
-    private func pivotTitle(_ blade: BladeTab) -> some View {
+    /// `distance` counts hubs to the right of the open one; further titles turn away into the horizon and fade.
+    private func pivotTitle(_ blade: BladeTab, distance: Int) -> some View {
         let isActive = blade == active
+        let d = CGFloat(distance)
         return Button {
             open(blade)
         } label: {
             Text(blade.hubTitle)
-                .font(.system(size: 48, weight: .light))
+                .font(BladesTheme.font(48, .light))
                 .tracking(-0.8)
-                .foregroundStyle(isActive ? BladesTheme.textPrimary : Color.white.opacity(0.24))
+                .foregroundStyle(isActive ? Color.white : Color.white.opacity(max(0.62 - 0.12 * (d - 1), 0.3)))
+                .aeroText()
                 .fixedSize()
                 .padding(.bottom, 10)
                 .overlay(alignment: .bottom) {
                     if isActive { HubUnderline(blade: blade).padding(.horizontal, 2) }
                 }
+                .modifier(AeroTurn(amount: isActive ? 0 : 0.8 + 0.2 * (d - 1)))
+                .scaleEffect(isActive ? 1 : 1 - 0.07 * d, anchor: .bottomLeading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -325,15 +315,17 @@ public struct BladesDashboardView: View {
     private func spineStack(_ blades: [BladeTab], curve: CGFloat, width: CGFloat, roomy: Bool) -> some View {
         HStack(spacing: -abs(curve)) {
             ForEach(Array(blades.enumerated()), id: \.element) { index, blade in
-                spine(blade, curve: curve, width: width, roomy: roomy)
+                spine(blade, curve: curve, width: width, roomy: roomy, depth: curve > 0 ? blades.count - index : index + 1)
                     // Spines nearer the open blade sit on top, like a fanned stack.
                     .zIndex(curve > 0 ? Double(index) : Double(blades.count - index))
             }
         }
     }
 
-    private func spine(_ blade: BladeTab, curve: CGFloat, width: CGFloat, roomy: Bool) -> some View {
+    /// `depth` is 1 for the spine next to the open blade and grows outwards; outer spines are foreshortened.
+    private func spine(_ blade: BladeTab, curve: CGFloat, width: CGFloat, roomy: Bool, depth: Int) -> some View {
         let tint = BladesTheme.accent(for: blade)
+        let far = CGFloat(depth - 1)
         let shape = BladeSpineShape(curve: curve)
         let band = width - abs(curve)
         return Button {
@@ -341,47 +333,57 @@ public struct BladesDashboardView: View {
         } label: {
             ZStack(alignment: .top) {
                 CurvedMetalFill(curve: curve, gradient: BladesTheme.spineMetal)
-                BrushedGrain(opacity: 0.10)
-                // Light falls from above: a sheen at the top, the floor of the blade in shadow.
+                BrushedGrain(opacity: 0.18)
+                // Sunlight from above: a bright top, the foot of the blade in soft shadow.
                 LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0.14), location: 0),
+                    .init(color: Color.white.opacity(0.35), location: 0),
                     .init(color: .clear, location: 0.3),
-                    .init(color: Color.black.opacity(0.45), location: 1),
+                    .init(color: Color.black.opacity(0.22), location: 1),
                 ], startPoint: .top, endPoint: .bottom)
-                // Neon arc on the lip facing the open blade.
+                // Glowing rim on the lip facing the open blade.
                 BladeSpineEdge(curve: curve)
                     .stroke(tint, lineWidth: 2)
-                    .shadow(color: tint.opacity(0.95), radius: 5)
+                    .shadow(color: BladesTheme.secondaryAccent(for: blade), radius: 4)
 
-                VStack(spacing: roomy ? 14 : 10) {
-                    Image(systemName: blade.dashboardSymbol)
-                        .font(.system(size: roomy ? 16 : 13, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .shadow(color: tint.opacity(0.8), radius: 4)
-                    Text(blade.dashboardTitle.uppercased())
-                        .font(.system(size: roomy ? 15 : 12, weight: .semibold, design: .rounded))
-                        .tracking(roomy ? 3 : 2)
-                        .foregroundStyle(Color.white.opacity(0.86))
-                        .shadow(color: .black.opacity(0.6), radius: 1, y: 1)
-                        .fixedSize()
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: band * 0.6, height: roomy ? 130 : 92)
+                GeometryReader { geo in
+                    // Where the label sits down the blade, and the slope of the bend there (x = 4c·t(1−t)).
+                    let labelTop: CGFloat = roomy ? 22 : 14
+                    let labelHeight: CGFloat = roomy ? 160 : 118
+                    let t = (labelTop + labelHeight / 2) / max(geo.size.height, 1)
+                    let shift = curve * 4 * t * (1 - t)
+                    let slope = Double(atan(4 * curve * (1 - 2 * t) / max(geo.size.height, 1))) * 180 / .pi
+                    VStack(spacing: roomy ? 14 : 10) {
+                        Image(systemName: blade.dashboardSymbol)
+                            .font(.system(size: roomy ? 16 : 13, weight: .bold))
+                            .foregroundStyle(BladesTheme.sky(for: blade)[0])
+                        Text(blade.dashboardTitle.uppercased())
+                            .font(BladesTheme.font(roomy ? 15 : 12, .bold))
+                            .tracking(roomy ? 3 : 2)
+                            .foregroundStyle(Color(hex: 0x2A3138))
+                            // Engraved: a white catch-light under the dark letters.
+                            .shadow(color: Color.white.opacity(0.7), radius: 0, y: 1)
+                            .fixedSize()
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: band * 0.6, height: roomy ? 130 : 92)
+                    }
+                    .frame(width: band * 0.6, height: labelHeight, alignment: .top)
+                    // Printed on the bent sheet: follow the edge's slope and turn with the face of the curve.
+                    .rotationEffect(.degrees(-slope))
+                    .modifier(AeroTurn(amount: curve > 0 ? -0.5 : 0.5))
+                    .scaleEffect(1 - 0.08 * far)
+                    .opacity(1 - 0.16 * Double(far))
+                    .position(x: (curve > 0 ? 0 : -curve) + band * 0.5 + shift, y: labelTop + labelHeight / 2)
                 }
-                .padding(.top, roomy ? 22 : 14)
-                // Sit the label on the darker graphite half of the band, away from the bright lip.
-                .frame(width: band * 0.6)
-                .frame(maxWidth: .infinity, alignment: curve > 0 ? .leading : .trailing)
-                .padding(curve > 0 ? .leading : .trailing, band * 0.06)
             }
             .frame(width: width)
             .clipShape(shape)
             .overlay(
                 // Hairline specular rim round the whole blade.
-                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom),
+                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.2)], startPoint: .top, endPoint: .bottom),
                              lineWidth: 0.75)
             )
             .compositingGroup()
-            .shadow(color: .black.opacity(0.6), radius: 7, x: curve > 0 ? 4 : -4)
+            .shadow(color: .black.opacity(0.35), radius: 6, x: curve > 0 ? 3 : -3, y: 3)
             .contentShape(shape)
         }
         .buttonStyle(BladePressStyle())
@@ -410,19 +412,20 @@ public struct BladesDashboardView: View {
             .transition(.push(from: forward ? .trailing : .leading))
             footer
         }
-        .background(shape.fill(BladesTheme.gunmetal))
-        .background(
-            RadialGradient(colors: [tint.opacity(0.14), .clear], center: .top, startRadius: 0, endRadius: 420)
-                .clipShape(shape)
-        )
+        .background(shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), Color.black.opacity(0.06)],
+                                              startPoint: .top, endPoint: .bottom)))
         .overlay(
             shape.strokeBorder(
-                LinearGradient(colors: [tint.opacity(0.9), Color.white.opacity(0.16), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom),
+                LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.85), location: 0),
+                    .init(color: tint.opacity(0.6), location: 0.1),
+                    .init(color: Color.white.opacity(0.18), location: 1),
+                ], startPoint: .top, endPoint: .bottom),
                 lineWidth: 1.25
             )
         )
         .clipShape(shape)
-        .shadow(color: tint.opacity(0.22), radius: 18)
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .frame(maxWidth: .infinity)
     }
 
@@ -438,15 +441,17 @@ public struct BladesDashboardView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(active.hubTitle)
-                    .font(.system(size: roomy ? 40 : 30, weight: .light))
+                    .font(BladesTheme.font(roomy ? 40 : 30, .light))
                     .tracking(-0.6)
-                    .foregroundStyle(BladesTheme.textPrimary)
+                    .foregroundStyle(Color.white)
+                    .aeroText()
                     .fixedSize()
                     .padding(.bottom, 8)
                     .overlay(alignment: .bottom) { HubUnderline(blade: active).padding(.horizontal, 2) }
                 Text(active.dashboardSubtitle)
-                    .font(.system(size: roomy ? 14 : 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(BladesTheme.textSecondary)
+                    .font(BladesTheme.font(roomy ? 14 : 12, .semibold))
+                    .foregroundStyle(Color.white)
+                    .aeroText()
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 if !roomy {
@@ -468,7 +473,7 @@ public struct BladesDashboardView: View {
                 viewModel.showDiagnosticsSheet = true
             } label: {
                 Label("Issue", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(11, .bold))
                     .foregroundStyle(Color.black)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -479,12 +484,12 @@ public struct BladesDashboardView: View {
         }
         if viewModel.isControllerConnected {
             Label(viewModel.connectedControllerName ?? "Controller", systemImage: "gamecontroller.fill")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(BladesTheme.font(11, .semibold))
                 .lineLimit(1)
-                .foregroundStyle(BladesTheme.emerald)
+                .foregroundStyle(Color.white)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
+                .aeroGlass(cornerRadius: 5)
         }
     }
 
@@ -504,7 +509,7 @@ public struct BladesDashboardView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
         }
-        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .font(BladesTheme.font(12, .semibold))
         .foregroundStyle(Color.black)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -530,7 +535,7 @@ public struct BladesDashboardView: View {
 
     private func keycap(_ key: String) -> some View {
         Text(key)
-            .font(.system(size: 10, weight: .black, design: .rounded))
+            .font(BladesTheme.font(10, .black))
             .foregroundStyle(Color.black)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -542,7 +547,7 @@ public struct BladesDashboardView: View {
         HStack(spacing: 5) {
             keycap(key)
             Text(label)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(BladesTheme.font(11, .semibold))
                 .foregroundStyle(BladesTheme.textSecondary)
         }
     }

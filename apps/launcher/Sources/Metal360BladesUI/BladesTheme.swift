@@ -3,23 +3,30 @@
 import Metal360LauncherCore
 import SwiftUI
 
-/// Original clean-room palette for the Metal360 dashboard: anodized emerald on brushed silver and gunmetal.
+/// Original clean-room palette for the Metal360 dashboard: a sunlit glossy "aero" look. Each hub has its own sky
+/// over a shared reflective silver floor; content sits on smoky glass or on lime glass cards.
 public enum BladesTheme {
-    public static let canvasBackground = Color(red: 0.035, green: 0.043, blue: 0.050)
-    public static let panelBackground = Color(red: 0.075, green: 0.086, blue: 0.096)
-    public static let cardBackground = Color(red: 0.115, green: 0.130, blue: 0.142)
-    public static let cardBorder = Color.white.opacity(0.10)
+    /// Dark backdrop for sheets presented over the dashboard.
+    public static let canvasBackground = Color(hex: 0x0B0F0D)
+    public static let panelBackground = Color(hex: 0x121714)
+    public static let cardBackground = Color(hex: 0x182019)
+    public static let cardBorder = Color.white.opacity(0.18)
     public static let textPrimary = Color.white
-    public static let textSecondary = Color.white.opacity(0.66)
+    public static let textSecondary = Color.white.opacity(0.80)
 
-    public static let emerald = Color(red: 0.13, green: 0.86, blue: 0.52)
-    public static let cobalt = Color(red: 0.30, green: 0.55, blue: 1.00)
-    public static let cyan = Color(red: 0.32, green: 0.86, blue: 0.98)
-    public static let violet = Color(red: 0.64, green: 0.48, blue: 1.00)
-    public static let amber = Color(red: 1.00, green: 0.72, blue: 0.26)
-    public static let silver = Color(red: 0.80, green: 0.83, blue: 0.86)
+    /// Leaf green (Games, toggles); `emeraldGlow` is its sunlit highlight.
+    public static let emerald = Color(hex: 0x5CC81A)
+    public static let emeraldGlow = Color(hex: 0x8EE024)
+    /// Sky cobalt (Saves).
+    public static let cobalt = Color(hex: 0x3EA4F0)
+    /// Aqua (Connect).
+    public static let cyan = Color(hex: 0x2EC2D8)
+    public static let violet = Color(hex: 0x9B8CFF)
+    /// Warm amber (System accents).
+    public static let amber = Color(hex: 0xF2B33D)
+    public static let silver = Color(hex: 0xDCE2E8)
 
-    /// Neon glow colour of each blade. `.home` is the Games blade (the dashboard's default).
+    /// Accent colour of each blade. `.home` is the Games blade (the dashboard's default).
     public static func accent(for blade: BladeTab) -> Color {
         switch blade {
         case .home, .games: return emerald
@@ -29,54 +36,133 @@ public enum BladesTheme {
         }
     }
 
-    /// Second colour mixed into a blade's glow (violet on Connect, silver on System).
+    /// Bright highlight of each blade colour, used where its glow peaks.
     public static func secondaryAccent(for blade: BladeTab) -> Color {
         switch blade {
-        case .home, .games: return Color(red: 0.55, green: 0.95, blue: 0.40)
-        case .saveStates: return cyan
-        case .splitScreen: return violet
-        case .settings: return silver
+        case .home, .games: return emeraldGlow
+        case .saveStates: return Color(hex: 0xA3E4FF)
+        case .splitScreen: return Color(hex: 0x9CF4FF)
+        case .settings: return Color(hex: 0xFFD173)
         }
     }
 
-    /// Obsidian floor behind everything, tinted towards the emerald of the app icon.
-    public static let obsidian = Color(red: 0.016, green: 0.030, blue: 0.026)
+    /// Sky of each hub, top to horizon.
+    public static func sky(for blade: BladeTab) -> [Color] {
+        switch blade {
+        case .home, .games: return [Color(hex: 0x375718), Color(hex: 0x659528), Color(hex: 0xCFE799), Color(hex: 0xC7D8AC)]
+        case .saveStates: return [Color(hex: 0x1D5EA8), Color(hex: 0x2F84D6), Color(hex: 0x3EA4F0), Color(hex: 0xA3E4FF)]
+        case .splitScreen: return [Color(hex: 0x15738C), Color(hex: 0x1F9DB4), Color(hex: 0x2EC2D8), Color(hex: 0x9CF4FF)]
+        case .settings: return [Color(hex: 0x4D5A68), Color(hex: 0x6E7F91), Color(hex: 0x8FA0B2), Color(hex: 0xDCE5EE)]
+        }
+    }
 
-    /// Closed-blade metal from its outer edge to the lip facing the open blade:
-    /// dark anodized graphite, brushed silver, a bright bevel and a recessed shadow at the very edge.
+    /// Glossy fill for primary buttons and play discs, darkest at the foot.
+    public static func jewelFill(_ accent: Color) -> LinearGradient {
+        let stops: [Color]
+        switch accent {
+        case emerald: stops = [Color(hex: 0x9AE62E), Color(hex: 0x4FA816), Color(hex: 0x2F730B)]
+        case cobalt: stops = [Color(hex: 0x5CB8FF), Color(hex: 0x1D5EA8)]
+        case cyan: stops = [Color(hex: 0x4FDCEB), Color(hex: 0x12708A)]
+        case amber: stops = [Color(hex: 0xFFC757), Color(hex: 0xB9760F)]
+        default: stops = [accent, accent.opacity(0.75)]
+        }
+        return LinearGradient(colors: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    /// Text on a `jewelFill`. White everywhere; the drop shadow from `aeroText()` keeps it legible on the bright tops.
+    public static func onJewel(_ accent: Color) -> Color { .white }
+
+    /// Floor seen past the sky's edge: the same reflective silver everywhere.
+    public static let obsidian = Color(hex: 0x63666B)
+
+    /// Closed-blade aluminium from the outer edge to the lip facing the open blade:
+    /// brushed pearl silver, a bright specular ridge near the lip, then a soft graphite crease.
     public static let spineMetal = Gradient(stops: [
-        .init(color: Color(red: 0.060, green: 0.068, blue: 0.072), location: 0.00),
-        .init(color: Color(red: 0.120, green: 0.132, blue: 0.140), location: 0.34),
-        .init(color: Color(red: 0.400, green: 0.420, blue: 0.445), location: 0.66),
-        .init(color: Color(red: 0.780, green: 0.800, blue: 0.825), location: 0.84),
-        .init(color: Color(red: 0.540, green: 0.560, blue: 0.585), location: 0.92),
-        .init(color: Color(red: 0.090, green: 0.100, blue: 0.108), location: 1.00),
+        .init(color: Color(hex: 0x8A939C), location: 0.00),
+        .init(color: Color(hex: 0xC3CAD1), location: 0.22),
+        .init(color: Color(hex: 0xE6EAEE), location: 0.48),
+        .init(color: Color(hex: 0xB9C1C8), location: 0.70),
+        .init(color: Color(hex: 0xFAFBFC), location: 0.82),
+        .init(color: Color(hex: 0xA4ADB5), location: 0.90),
+        .init(color: Color(hex: 0x4E565E), location: 1.00),
     ])
 
-    /// Dark gunmetal face used behind content (the open blade and cards), with a faint emerald cast.
+    /// Smoky translucent glass behind lists and cards; the sky and floor tint it from behind.
     public static let gunmetal = LinearGradient(
-        colors: [
-            Color(red: 0.122, green: 0.140, blue: 0.144),
-            Color(red: 0.078, green: 0.090, blue: 0.094),
-            Color(red: 0.052, green: 0.062, blue: 0.064),
-        ],
+        colors: [Color(hex: 0x18222A).opacity(0.84), Color(hex: 0x18222A).opacity(0.80)],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Deterministic procedural cover gradient per game ID (clean-room fallback artwork).
+    /// Glass rim: a bright top edge fading down the sides.
+    public static let hairline = LinearGradient(
+        colors: [Color.white.opacity(0.65), Color.white.opacity(0.10)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    /// Lime glass card: a sunlit chartreuse top deepening into a dark forest-green footer band for the title.
+    /// Used for every game card, so a library reads as one set; real cover art is drawn over it.
     public static func coverGradient(for gameID: String) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: Color(hex: 0xEAFE9D), location: 0.00),
+            .init(color: Color(hex: 0xAAE440), location: 0.24),
+            .init(color: Color(hex: 0xA5E52F), location: 0.46),
+            .init(color: Color(hex: 0x77AB23), location: 0.66),
+            .init(color: Color(hex: 0x304316), location: 0.78),
+            .init(color: Color(hex: 0x172309), location: 1.00),
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
+    /// Glyph for a game without cover art, picked from its ID so each placeholder differs.
+    static func placeholderSymbol(for gameID: String) -> String {
+        let symbols = ["opticaldisc.fill", "gamecontroller.fill", "cube.fill", "sparkles", "music.note"]
         let hash = abs(gameID.unicodeScalars.reduce(5381) { (($0 << 5) &+ $0) &+ Int($1.value) })
-        let hueA = Double(hash % 360) / 360.0
-        let hueB = Double((hash + 54) % 360) / 360.0
-        return LinearGradient(
-            colors: [
-                Color(hue: hueA, saturation: 0.62, brightness: 0.52),
-                Color(hue: hueB, saturation: 0.70, brightness: 0.24),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        return symbols[hash % symbols.count]
+    }
+
+    /// The dashboard's one typeface: Avenir Next, the humanist sans of the 2008 era, built into iOS and macOS.
+    /// Fixed size like the `.system(size:)` calls it replaces.
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let face: String
+        switch weight {
+        case .ultraLight, .thin, .light: face = "UltraLight"
+        case .medium: face = "Medium"
+        case .semibold: face = "DemiBold"
+        case .bold: face = "Bold"
+        case .heavy, .black: face = "Heavy"
+        default: face = "Regular"
+        }
+        return .custom("AvenirNext-\(face)", fixedSize: size)
+    }
+}
+
+/// Turns a view away from the viewer about a vertical edge, faking perspective with an affine shear and squash.
+/// Positive `amount` keeps the leading edge and sends the trailing edge into the distance; negative mirrors it.
+/// Affine on purpose: unlike `rotation3DEffect`, it renders the same in snapshots as on screen.
+struct AeroTurn: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat {
+        get { amount }
+        set { amount = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let k = min(abs(amount), 1.4)
+        let sx = 1 - 0.16 * k
+        let sy = 1 - 0.07 * k
+        let rise = -0.09 * amount
+        let x0 = amount >= 0 ? 0 : size.width
+        // x' = x0 + sx (x - x0);  y' = mid + sy (y - mid) + rise (x - x0)
+        return ProjectionTransform(CGAffineTransform(a: sx, b: rise, c: 0, d: sy,
+                                                     tx: (1 - sx) * x0, ty: (1 - sy) * size.height / 2 - rise * x0))
+    }
+}
+
+extension Color {
+    /// `0xRRGGBB` in sRGB.
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
@@ -240,63 +326,269 @@ public struct GlowArc: Shape {
     }
 }
 
-/// Glowing underline arc in a blade's colours.
+/// Glossy underline arc under the active hub title: white-hot in the middle, tinted towards the tips.
 struct HubUnderline: View {
     let blade: BladeTab
 
     var body: some View {
-        let tint = BladesTheme.accent(for: blade)
-        GlowArc(thickness: 2.6)
-            .fill(LinearGradient(colors: [tint.opacity(0.35), tint, BladesTheme.secondaryAccent(for: blade).opacity(0.9), tint.opacity(0.2)],
-                                 startPoint: .leading, endPoint: .trailing))
-            .shadow(color: tint.opacity(0.9), radius: 5)
+        let glow = BladesTheme.secondaryAccent(for: blade)
+        GlowArc(thickness: 2.8)
+            .fill(LinearGradient(colors: [glow.opacity(0.2), Color.white, glow, glow.opacity(0.15)], startPoint: .leading, endPoint: .trailing))
+            .shadow(color: glow.opacity(0.9), radius: 4)
+            .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
             .frame(height: 7)
             .accessibilityHidden(true)
     }
 }
 
-/// The tilted silver orbit from the app icon, drawn huge and faint across the backdrop.
-struct OrbitRing: View {
-    var body: some View {
-        ZStack {
-            Ellipse()
-                .stroke(
-                    LinearGradient(colors: [Color.white.opacity(0.0), Color.white.opacity(0.16), BladesTheme.silver.opacity(0.05), Color.white.opacity(0.10)],
-                                   startPoint: .leading, endPoint: .trailing),
-                    lineWidth: 10
-                )
-                .blur(radius: 1.2)
-            Ellipse()
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
-                .padding(5)
+extension View {
+    /// The soft drop shadow that keeps white text legible on a bright sky.
+    func aeroText() -> some View {
+        shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+    }
+
+    /// Smoky translucent glass with a glossy top strip and a bright rim, in tight `cornerRadius` corners.
+    func aeroGlass(cornerRadius: CGFloat = 6) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background {
+            ZStack {
+                shape.fill(BladesTheme.gunmetal)
+                shape.fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.16), location: 0),
+                    .init(color: Color.white.opacity(0.05), location: 0.42),
+                    .init(color: .clear, location: 0.43),
+                ], startPoint: .top, endPoint: .bottom))
+            }
         }
-        .rotationEffect(.degrees(-14))
+        .overlay(shape.strokeBorder(BladesTheme.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+    }
+
+    /// A faded mirror image of this view on the floor just below it (drawn outside its frame; leave room under it).
+    func floorReflection(depth: CGFloat = 0.28, opacity: Double = 0.32) -> some View {
+        overlay {
+            GeometryReader { geo in
+                self
+                    .scaleEffect(x: 1, y: -1)
+                    .blur(radius: 1)
+                    .mask(LinearGradient(stops: [
+                        .init(color: Color.white.opacity(opacity), location: 0),
+                        .init(color: .clear, location: depth),
+                    ], startPoint: .top, endPoint: .bottom))
+                    .offset(y: geo.size.height + 2)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Positions of the floating orbs and rings, in unit coordinates of the sky, deterministic so frames match.
+private struct AeroBubble {
+    let x: CGFloat, y: CGFloat, r: CGFloat, kind: Int, depth: CGFloat
+
+    static let field: [AeroBubble] = {
+        var seed: UInt64 = 0x5EED_A3B0
+        func next() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat((seed >> 33) % 10_000) / 10_000
+        }
+        return (0..<34).map { _ in
+            AeroBubble(x: next() * 1.6 - 0.1, y: next() * 0.95, r: 0.015 + pow(next(), 2) * 0.11, kind: Int(next() * 4), depth: 0.3 + next() * 0.9)
+        }
+    }()
+}
+
+/// The dashboard world: a sunlit sky in the hub's colours with glowing orbs and thin rings drifting with parallax,
+/// a curved horizon, and a glossy silver floor etched with concentric ripple rings.
+struct AeroBackdrop: View {
+    let blade: BladeTab
+    /// Height of the floor's crest, as a fraction of the view's height.
+    let horizon: CGFloat
+    /// Sideways shift (points) for the parallax layers.
+    let parallax: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            let crest = size.height * horizon
+            let sky = BladesTheme.sky(for: blade)
+            let glow = BladesTheme.secondaryAccent(for: blade)
+            ZStack(alignment: .topLeading) {
+                LinearGradient(stops: [
+                    .init(color: sky[0], location: 0),
+                    .init(color: sky[1], location: horizon * 0.42),
+                    .init(color: sky[2], location: horizon * 0.82),
+                    .init(color: sky[3], location: horizon),
+                ], startPoint: .top, endPoint: .bottom)
+                // Sun low on the right of the horizon, and a pale haze on the left.
+                RadialGradient(colors: [sky[3].opacity(0.95), sky[3].opacity(0.35), .clear],
+                               center: UnitPoint(x: 0.92, y: horizon * 0.95), startRadius: 0, endRadius: size.width * 0.75)
+                RadialGradient(colors: [Color.white.opacity(0.28), .clear],
+                               center: UnitPoint(x: 0.0, y: horizon * 0.55), startRadius: 0, endRadius: size.width * 0.6)
+
+                Canvas { ctx, canvas in
+                    for b in AeroBubble.field {
+                        let r = b.r * max(canvas.width, canvas.height)
+                        let span = canvas.width * 1.6
+                        var x = (b.x * canvas.width + parallax * b.depth).truncatingRemainder(dividingBy: span)
+                        if x < -canvas.width * 0.3 { x += span }
+                        let c = CGPoint(x: x, y: b.y * crest)
+                        let disc = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+                        switch b.kind {
+                        case 0:  // soft light orb
+                            ctx.fill(disc, with: .radialGradient(Gradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.06), .clear]),
+                                                                 center: c, startRadius: 0, endRadius: r))
+                        case 1:  // translucent bubble with a rim
+                            ctx.fill(disc, with: .color(glow.opacity(0.10)))
+                            ctx.stroke(disc, with: .color(Color.white.opacity(0.22)), lineWidth: 1.2)
+                        case 2:  // concentric rings
+                            for k in 0..<3 {
+                                let rr = r * (1 - CGFloat(k) * 0.28)
+                                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
+                                           with: .color(Color.white.opacity(0.16 - Double(k) * 0.03)), lineWidth: k == 0 ? 2 : 1)
+                            }
+                        default:  // faint filled disc
+                            ctx.fill(disc, with: .color(Color.white.opacity(0.07)))
+                        }
+                    }
+                }
+
+                AeroFloor(crest: crest, size: size, parallax: parallax)
+            }
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-/// Small wordmark: an emerald core inside a silver orbit, then "METAL360".
+/// Glossy silver floor below a gently curved horizon, with etched ripple rings and a lit crest.
+private struct AeroFloor: View {
+    let crest: CGFloat
+    let size: CGSize
+    let parallax: CGFloat
+
+    var body: some View {
+        let sag = max(size.height * 0.035, 14)
+        let floor = Path { p in
+            p.move(to: CGPoint(x: 0, y: crest + sag))
+            p.addQuadCurve(to: CGPoint(x: size.width, y: crest + sag), control: CGPoint(x: size.width * 0.5, y: crest - sag))
+            p.addLine(to: CGPoint(x: size.width, y: size.height))
+            p.addLine(to: CGPoint(x: 0, y: size.height))
+            p.closeSubpath()
+        }
+        let rim = Path { p in
+            p.move(to: CGPoint(x: 0, y: crest + sag))
+            p.addQuadCurve(to: CGPoint(x: size.width, y: crest + sag), control: CGPoint(x: size.width * 0.5, y: crest - sag))
+        }
+        let depth = size.height - crest
+        return ZStack(alignment: .topLeading) {
+            floor.fill(LinearGradient(stops: [
+                .init(color: Color(hex: 0x63666B), location: 0),
+                .init(color: Color(hex: 0xB3BCC3), location: 0.34),
+                .init(color: Color(hex: 0xA7AEB8), location: 0.68),
+                .init(color: Color(hex: 0x8B949E), location: 1),
+            ], startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)), endPoint: .bottom))
+            // Mirror sheen across the left of the floor.
+            floor.fill(RadialGradient(colors: [Color.white.opacity(0.35), .clear],
+                                      center: UnitPoint(x: 0.18, y: (crest + depth * 0.55) / max(size.height, 1)),
+                                      startRadius: 0, endRadius: size.width * 0.55))
+            // Ripple rings in the lower right, flattened by perspective.
+            Canvas { ctx, _ in
+                ctx.clip(to: floor)
+                let center = CGPoint(x: size.width * 0.8 + parallax * 0.15, y: crest + depth * 0.82)
+                for k in 1...7 {
+                    let rx = CGFloat(k) * max(size.width, 320) * 0.07
+                    let ry = rx * 0.3
+                    let ring = Path(ellipseIn: CGRect(x: center.x - rx, y: center.y - ry, width: 2 * rx, height: 2 * ry))
+                    ctx.stroke(ring, with: .color(Color.white.opacity(0.34 - Double(k) * 0.03)), lineWidth: 1.4)
+                    ctx.stroke(ring.offsetBy(dx: 0, dy: 1.4), with: .color(Color.black.opacity(0.08)), lineWidth: 1)
+                }
+            }
+            // Shadow just under the crest, then the lit rim of the horizon.
+            floor.fill(LinearGradient(colors: [Color.black.opacity(0.22), .clear],
+                                      startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)),
+                                      endPoint: UnitPoint(x: 0.5, y: (crest + sag + 30) / max(size.height, 1))))
+            rim.stroke(Color.white.opacity(0.75), lineWidth: 1.5)
+                .shadow(color: Color.white.opacity(0.8), radius: 6)
+        }
+    }
+}
+
+/// Large tilted glossy clip-art glyph with its reflection below, as on the lime game cards.
+struct AeroGlyph: View {
+    let symbol: String
+    let size: CGFloat
+    var tilt: Double = -8
+
+    var body: some View {
+        let glyph = Image(systemName: symbol)
+            .font(.system(size: size, weight: .bold))
+            .foregroundStyle(LinearGradient(stops: [
+                .init(color: Color(hex: 0xFEFFF9), location: 0),
+                .init(color: Color(hex: 0xFBFFF0), location: 0.55),
+                .init(color: Color(hex: 0xD9F28A).opacity(0.85), location: 0.8),
+                .init(color: Color(hex: 0xADE11D).opacity(0.65), location: 1),
+            ], startPoint: .top, endPoint: .bottom))
+            .rotationEffect(.degrees(tilt))
+        VStack(spacing: size * 0.04) {
+            glyph.shadow(color: .black.opacity(0.28), radius: 5, y: 4)
+            glyph
+                .scaleEffect(x: 1, y: -1)
+                .opacity(0.22)
+                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                .frame(height: size * 0.42, alignment: .top)
+                .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Faint rings and orbs inside a lime card, like light caught in the glass.
+struct CardBokeh: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let s = min(size.width, size.height)
+            let spots: [(CGFloat, CGFloat, CGFloat, Bool)] = [
+                (0.12, 0.18, 0.09, true), (0.86, 0.12, 0.07, false), (0.78, 0.48, 0.12, true),
+                (0.2, 0.62, 0.06, false), (0.5, 0.08, 0.05, true), (0.95, 0.7, 0.05, false),
+            ]
+            for (x, y, r, ring) in spots {
+                let rr = r * s
+                let rect = CGRect(x: x * size.width - rr, y: y * size.height - rr, width: 2 * rr, height: 2 * rr)
+                if ring {
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.22)), lineWidth: 1.2)
+                } else {
+                    ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.14)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Small wordmark: a lime core inside a silver orbit, then "METAL360".
 struct Metal360Emblem: View {
     var body: some View {
         HStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .fill(RadialGradient(colors: [Color.white.opacity(0.9), BladesTheme.emerald, Color(red: 0.02, green: 0.35, blue: 0.18)],
+                    .fill(RadialGradient(colors: [Color.white, BladesTheme.emeraldGlow, Color(hex: 0x2E7D0E)],
                                          center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 6))
                     .frame(width: 10, height: 10)
-                    .shadow(color: BladesTheme.emerald.opacity(0.9), radius: 4)
                 Ellipse()
-                    .stroke(LinearGradient(colors: [Color.white, BladesTheme.silver.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1.3)
+                    .stroke(Color.white, lineWidth: 1.3)
                     .frame(width: 22, height: 7)
                     .rotationEffect(.degrees(-16))
             }
             .frame(width: 22, height: 14)
             Text("METAL360")
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .font(BladesTheme.font(12, .heavy))
                 .tracking(2.4)
-                .foregroundStyle(LinearGradient(colors: [Color.white, BladesTheme.silver], startPoint: .top, endPoint: .bottom))
+                .foregroundStyle(Color.white)
         }
+        .aeroText()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Metal360")
     }
@@ -331,7 +623,7 @@ public struct BrushedGrain: View {
 
 // MARK: - Shared controls
 
-/// Gunmetal panel with a hairline silver rim; highlighted cards get a neon rim in `accent`.
+/// Smoky glass panel; highlighted cards get a rim in `accent`.
 public struct BladeCard<Content: View>: View {
     private let accent: Color?
     private let isHighlighted: Bool
@@ -348,23 +640,20 @@ public struct BladeCard<Content: View>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         content
             .padding(16)
-            .background(shape.fill(BladesTheme.gunmetal))
-            .overlay(
-                shape.strokeBorder(
-                    isHighlighted
-                        ? AnyShapeStyle((accent ?? BladesTheme.emerald).opacity(0.9))
-                        : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom)),
-                    lineWidth: isHighlighted ? 1.5 : 1
-                )
-            )
-            .shadow(color: isHighlighted ? (accent ?? BladesTheme.emerald).opacity(0.28) : .clear, radius: 10)
+            .aeroGlass()
+            .overlay {
+                if isHighlighted {
+                    shape.strokeBorder((accent ?? BladesTheme.emerald), lineWidth: 1.5)
+                        .shadow(color: (accent ?? BladesTheme.emerald).opacity(0.6), radius: 6)
+                }
+            }
     }
 }
 
-/// Tactile pill button; the primary style is filled with the blade colour.
+/// Glossy rounded button: the primary style is a coloured gel with a glass highlight across its top half.
 public struct BladeActionButton: View {
     public let title: String
     public let systemImage: String
@@ -393,37 +682,36 @@ public struct BladeActionButton: View {
     }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .bold))
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .lineLimit(1)
             }
-            .foregroundStyle(isPrimary ? Color.black : BladesTheme.textPrimary)
+            .foregroundStyle(Color.white)
+            .aeroText()
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 44)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(isPrimary ? accent : Color.white.opacity(0.08))
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .fill(LinearGradient(colors: [Color.white.opacity(isPrimary ? 0.30 : 0.06), .clear], startPoint: .top, endPoint: .center))
-                    )
-            )
-            .overlay(
-                // Gradient rim (a specular highlight at the top) rather than a flat colour line.
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: [Color.white.opacity(isPrimary ? 0.55 : 0.26), Color.white.opacity(isPrimary ? 0.15 : 0.06)],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1
-                    )
-            )
+            .background {
+                ZStack {
+                    shape.fill(isPrimary ? AnyShapeStyle(BladesTheme.jewelFill(accent)) : AnyShapeStyle(BladesTheme.gunmetal))
+                    // Glass highlight: a bright gel across the top half with a crisp lower edge.
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: Color.white.opacity(isPrimary ? 0.58 : 0.18), location: 0),
+                        .init(color: Color.white.opacity(isPrimary ? 0.08 : 0.04), location: 0.45),
+                        .init(color: .clear, location: 0.46),
+                    ], startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .shadow(color: .black.opacity(0.28), radius: 5, y: 3)
             .opacity(isDisabled ? 0.45 : 1.0)
-            .contentShape(Capsule())
+            .contentShape(shape)
         }
         .buttonStyle(BladePressStyle())
         .disabled(isDisabled)
@@ -442,25 +730,29 @@ public struct BladePressStyle: ButtonStyle {
     }
 }
 
-/// Section title used inside blades ("GRAPHICS", "SAVEPOINTS"…).
+/// Section title used inside blades ("Graphics", "Savepoints"…): a small glass tab, legible over sky and floor alike.
 struct BladeSectionHeader: View {
     let title: String
     var trailing: String?
 
     var body: some View {
         HStack {
-            Text(title)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(BladesTheme.textSecondary)
+            tab(title, weight: .bold)
             Spacer()
-            if let trailing {
-                Text(trailing)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(BladesTheme.textSecondary)
-            }
+            if let trailing { tab(trailing, weight: .semibold) }
         }
-        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func tab(_ text: String, weight: Font.Weight) -> some View {
+        Text(text)
+            .font(BladesTheme.font(13, weight))
+            .foregroundStyle(Color.white)
+            .aeroText()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .aeroGlass(cornerRadius: 5)
     }
 }
 
@@ -475,16 +767,22 @@ struct BladeRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
+        let tile = RoundedRectangle(cornerRadius: 5, style: .continuous)
         let row = HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(Color.white)
+                .aeroText()
                 .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.16)))
+                .background(tile.fill(BladesTheme.jewelFill(tint)))
+                .overlay(tile.fill(LinearGradient(stops: [.init(color: Color.white.opacity(0.35), location: 0),
+                                                          .init(color: .clear, location: 0.5)],
+                                                  startPoint: .top, endPoint: .bottom)))
+                .overlay(tile.strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(15, .semibold))
                     .foregroundStyle(BladesTheme.textPrimary)
                 if let subtitle {
                     Text(subtitle)
@@ -500,12 +798,12 @@ struct BladeRow<Trailing: View>: View {
         .padding(.vertical, 9)
         .frame(minHeight: 52)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isFocused ? tint.opacity(0.14) : Color.clear)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(isFocused ? tint.opacity(0.22) : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isFocused ? tint.opacity(0.8) : Color.clear, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(isFocused ? tint : Color.clear, lineWidth: 1.5)
         )
         .contentShape(Rectangle())
 
@@ -533,33 +831,30 @@ struct BladeChevron: View {
     }
 }
 
-/// Group of rows on one gunmetal card, separated by hairlines.
+/// Group of rows on one smoky glass panel.
 struct BladeGroup<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 2) { content() }
             .padding(6)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BladesTheme.gunmetal))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.20), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            )
+            .aeroGlass()
     }
 }
 
-/// "Default" (silver) or "Custom" (emerald) marker for a per-game override.
+/// "Default" (glass) or "Custom" (green gel) marker for a per-game override.
 struct OverrideBadge: View {
     let isCustom: Bool
     var defaultValue: String?
 
     var body: some View {
         Text(isCustom ? "Custom" : (defaultValue.map { "Default · \($0)" } ?? "Default"))
-            .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(isCustom ? Color.black : BladesTheme.textSecondary)
+            .font(BladesTheme.font(11, .bold))
+            .foregroundStyle(isCustom ? Color.white : BladesTheme.textSecondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(isCustom ? BladesTheme.emerald : Color.white.opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(isCustom ? AnyShapeStyle(BladesTheme.jewelFill(BladesTheme.emerald)) : AnyShapeStyle(Color.white.opacity(0.12))))
             .accessibilityLabel(isCustom ? "Custom for this game" : "Uses the default\(defaultValue.map { ", \($0)" } ?? "")")
     }
 }

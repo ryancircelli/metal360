@@ -35,7 +35,7 @@ public struct LibraryFilterBarView: View {
 
             if let filteredCount, let totalCount, store.filter != .all {
                 Text("\(filteredCount)/\(totalCount)")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(BladesTheme.font(11, .semibold))
                     .foregroundStyle(BladesTheme.textSecondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -58,7 +58,7 @@ public struct LibraryFilterBarView: View {
                 Image(systemName: option.systemImage)
                     .font(.system(size: 11, weight: .semibold))
                 Text(option.displayName)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(12, .semibold))
             }
             .foregroundStyle(isSelected ? Color.black : BladesTheme.textPrimary)
             .padding(.horizontal, 12)
@@ -99,7 +99,7 @@ public struct LibraryFilterBarView: View {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.system(size: 11, weight: .semibold))
                 Text(store.sortOrder.displayName)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(12, .semibold))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
@@ -155,7 +155,7 @@ public struct GameMetadataBadgeView: View {
                     Image(systemName: "clock")
                         .font(.system(size: compact ? 9 : 11, weight: .semibold))
                     Text(metadata.formattedPlaytime)
-                        .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .monospaced))
+                        .font(BladesTheme.font(compact ? 10 : 11, .semibold))
                         .lineLimit(1)
                 }
                 .foregroundStyle(BladesTheme.textPrimary.opacity(0.9))

@@ -284,7 +284,7 @@ struct DisclosureRow: View {
         } label: {
             HStack {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(14, .semibold))
                 Spacer()
                 Image(systemName: "chevron.down")
                     .font(.system(size: 12, weight: .bold))
