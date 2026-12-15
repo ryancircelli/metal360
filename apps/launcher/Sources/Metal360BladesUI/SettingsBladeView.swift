@@ -94,6 +94,14 @@ public struct SettingsBladeView: View {
                 Toggle("Precompile Shaders Before Play", isOn: $viewModel.settings.video.precompileShadersBeforePlay)
                     .foregroundStyle(BladesTheme.textPrimary)
 
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Frame Generation (2×)", isOn: $viewModel.settings.frameGeneration)
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
                 HStack {
                     Text("Render Scale")
                         .foregroundStyle(BladesTheme.textPrimary)

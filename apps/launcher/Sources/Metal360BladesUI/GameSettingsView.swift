@@ -375,6 +375,30 @@ public struct GameSettingsView: View {
 
                 Divider().overlay(Color.white.opacity(0.08))
 
+                // Frame Generation (2x)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Frame Generation (2×)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text("Global: \(viewModel.settings.frameGeneration ? "2×" : "Off")")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                    Picker("Frame Generation (2×)", selection: frameGenBinding) {
+                        Text("Global (\(viewModel.settings.frameGeneration ? "2×" : "Off"))").tag(TriStateOverride.global)
+                        Text("Off").tag(TriStateOverride.off)
+                        Text("2×").tag(TriStateOverride.on)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
                 // Precompile Shaders Before Play
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -488,7 +512,9 @@ public struct GameSettingsView: View {
 
                 if let summary = archiveSummary {
                     storageRow("Archive", value: summary.summaryLine)
-                    if !summary.dlcs.isEmpty {
+                    if let audit = ContentCatalog.bundled?.audit(titleID: liveGame.titleKey, summary: summary) {
+                        contentAuditView(audit)
+                    } else if !summary.dlcs.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(summary.dlcs, id: \.name) { dlc in
                                 Text("\(dlc.name) • \(M360ArchiveMetadata.formatByteCount(dlc.size))")
@@ -549,6 +575,45 @@ public struct GameSettingsView: View {
         ) {
             showSaveImporter = true
         }
+    }
+
+    private func contentAuditView(_ audit: TitleContentAudit) -> some View {
+        let good = audit.status == .upToDate || audit.status == .notNeeded
+        return VStack(alignment: .leading, spacing: 4) {
+            Label(audit.badgeText, systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(good ? Color.green : Color.orange)
+            if !audit.installed.isEmpty || !audit.missing.isEmpty {
+                Text(audit.dlcCountLine)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(BladesTheme.textSecondary)
+            }
+            ForEach(audit.installed, id: \.dlc.id) { item in
+                Label("\(item.dlc.name) • \(M360ArchiveMetadata.formatByteCount(item.size))", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            ForEach(audit.missing, id: \.id) { dlc in
+                HStack(spacing: 6) {
+                    Text(dlc.name)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                        .lineLimit(1)
+                    Text("Missing")
+                        .font(.system(size: 9, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .background(Capsule().fill(Color.orange.opacity(0.25)))
+                        .foregroundStyle(Color.orange)
+                }
+            }
+            if !audit.missing.isEmpty {
+                Text("Use Merge .m360 to add missing content.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(BladesTheme.textSecondary)
+            }
+        }
+        .padding(.leading, 8)
     }
 
     private func storageRow(_ title: String, value: String) -> some View {
@@ -788,6 +853,15 @@ public struct GameSettingsView: View {
             get: { TriStateOverride(boolValue: currentOverride.showFPS) },
             set: { newValue in
                 viewModel.updateGameOverride(for: liveGame) { $0.showFPS = newValue.boolValue }
+            }
+        )
+    }
+
+    private var frameGenBinding: Binding<TriStateOverride> {
+        Binding(
+            get: { TriStateOverride(boolValue: currentOverride.frameGeneration) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.frameGeneration = newValue.boolValue }
             }
         )
     }

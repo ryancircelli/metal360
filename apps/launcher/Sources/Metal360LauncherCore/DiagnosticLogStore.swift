@@ -500,6 +500,11 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         let stamp = Self.timestamp(clock())
         let url = exportDirectory.appendingPathComponent("metal360-diagnostics-\(stamp).txt", isDirectory: false)
         var text = "Metal360 Diagnostics Export \(stamp)\n"
+        // Recent sessions only: headroom samples are small, but older logs are rotated anyway.
+        let recent = sessionLogs().suffix(5).compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+        if let table = HeadroomReport.summaryTable(logTexts: recent) {
+            text += "\n\(table)"
+        }
         let marker = pendingCrashMarker()
             ?? (try? String(contentsOf: logsDirectory.appendingPathComponent(Self.acknowledgedCrashName), encoding: .utf8))
         if let marker {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 
+import GameController
 import Metal360LauncherCore
 import SwiftUI
 #if os(iOS)
@@ -20,12 +21,17 @@ public struct TouchGamepadOverlayView: View {
     public let presentation: Presentation
     public let onSnapshotChange: ((VirtualGamepadSnapshot) -> Void)?
     public let onDismiss: (() -> Void)?
+    /// Title for per-game layout overrides; `nil` edits the global layout.
+    public let titleKey: String?
 
     @State private var isEditMode: Bool = false
     @State private var previewEvenWhenHidden: Bool = true
     @State private var snapshot: VirtualGamepadSnapshot = VirtualGamepadSnapshot()
     @State private var leftStickDrag: CGSize = .zero
     @State private var rightStickDrag: CGSize = .zero
+    @State private var profile: TouchLayoutProfile?
+    @State private var autoHide = TouchOverlayAutoHideState()
+    @State private var isLayoutEditorPresented = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -43,8 +49,10 @@ public struct TouchGamepadOverlayView: View {
         hardwareControllerConnected: Bool,
         presentation: Presentation = .editor,
         onSnapshotChange: ((VirtualGamepadSnapshot) -> Void)? = nil,
-        onDismiss: (() -> Void)? = nil
+        onDismiss: (() -> Void)? = nil,
+        titleKey: String? = nil
     ) {
+        self.titleKey = titleKey
         self._layout = layout
         self.hardwareControllerConnected = hardwareControllerConnected
         self.presentation = presentation
@@ -61,30 +69,102 @@ public struct TouchGamepadOverlayView: View {
         case .editor:
             editorBody
         case .inGame:
-            #if os(iOS)
-            IOSMultiTouchGamepadView(
-                layout: layout,
-                onSnapshotChange: { updated in
-                    onSnapshotChange?(updated)
-                }
-            )
-            .onDisappear {
-                onSnapshotChange?(VirtualGamepadSnapshot())
-            }
-            #else
-            GeometryReader { geo in
-                overlayControls(in: geo.size)
-                    .opacity(layout.opacity)
-            }
-            .coordinateSpace(name: "touchPadCanvas")
-            .onDisappear {
-                snapshot = VirtualGamepadSnapshot()
-                leftStickDrag = .zero
-                rightStickDrag = .zero
-                emitSnapshot()
-            }
-            #endif
+            inGameBody
         }
+    }
+
+    private var activeProfile: TouchLayoutProfile {
+        profile ?? TouchLayoutProfile(legacy: layout)
+    }
+
+    private var profileBinding: Binding<TouchLayoutProfile> {
+        Binding(get: { activeProfile }, set: { profile = $0 })
+    }
+
+    private var inGameBody: some View {
+        let current = activeProfile
+        return ZStack(alignment: .top) {
+            // Removing the canvas (rather than only fading it) also releases held touches and stops gyro.
+            if !autoHide.isHidden {
+                #if os(iOS)
+                IOSMultiTouchGamepadView(
+                    layout: current.applied(to: layout),
+                    hiddenControls: current.hiddenControls,
+                    placements: current.placements,
+                    gyro: isLayoutEditorPresented ? GyroAimProcessor() : GyroAimProcessor(profile: current),
+                    onSnapshotChange: { updated in
+                        onSnapshotChange?(updated)
+                    }
+                )
+                .allowsHitTesting(!isLayoutEditorPresented)
+                .transition(.opacity)
+                #else
+                GeometryReader { geo in
+                    overlayControls(in: geo.size)
+                        .opacity(layout.opacity)
+                }
+                .coordinateSpace(name: "touchPadCanvas")
+                .transition(.opacity)
+                #endif
+
+                if isLayoutEditorPresented {
+                    TouchLayoutEditorView(profile: profileBinding, titleKey: titleKey) {
+                        isLayoutEditorPresented = false
+                    }
+                } else {
+                    editLayoutButton
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: autoHide.isHidden)
+        .onAppear {
+            profile = TouchLayoutStore().load(titleKey: titleKey, fallback: TouchLayoutProfile(legacy: layout))
+            refreshControllers()
+        }
+        .onChange(of: current.autoHideWhenControllerConnected) { _, enabled in
+            autoHide.autoHideEnabled = enabled
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
+            refreshControllers()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
+            refreshControllers()
+        }
+        .onChange(of: autoHide.isHidden) { _, hidden in
+            if hidden {
+                isLayoutEditorPresented = false
+            }
+        }
+        .onDisappear {
+            snapshot = VirtualGamepadSnapshot()
+            leftStickDrag = .zero
+            rightStickDrag = .zero
+            onSnapshotChange?(VirtualGamepadSnapshot())
+        }
+    }
+
+    private var editLayoutButton: some View {
+        Button {
+            isLayoutEditorPresented = true
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.85))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.black.opacity(0.4)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .accessibilityLabel("Edit touch layout")
+    }
+
+    /// Same filter as the launcher: anything exposing a gamepad profile counts as physical.
+    private func refreshControllers() {
+        autoHide.autoHideEnabled = activeProfile.autoHideWhenControllerConnected
+        autoHide.controllersChanged(
+            count: GCController.controllers().filter { $0.extendedGamepad != nil || $0.microGamepad != nil }.count
+        )
     }
 
     private var editorBody: some View {

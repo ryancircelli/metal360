@@ -510,15 +510,19 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     public var touchControlsOverride: String?
     /// iPhone rumble haptics override: `nil` = inherit global `LauncherSettings.hapticsEnabled`.
     public var hapticsEnabled: Bool?
+    /// GPU frame generation (2x) override: `nil` = inherit global `LauncherSettings.frameGeneration`.
+    public var frameGeneration: Bool?
 
     public init(
         showFPS: Bool? = nil,
         precompileShadersBeforePlay: Bool? = nil,
         renderScale: Double? = nil,
         touchControlsOverride: String? = nil,
-        hapticsEnabled: Bool? = nil
+        hapticsEnabled: Bool? = nil,
+        frameGeneration: Bool? = nil
     ) {
         self.hapticsEnabled = hapticsEnabled
+        self.frameGeneration = frameGeneration
         self.showFPS = showFPS
         self.precompileShadersBeforePlay = precompileShadersBeforePlay
         self.renderScale = renderScale.map { min(max($0, 0.5), 2.0) }
@@ -526,7 +530,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled
+        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration
     }
 
     public init(from decoder: Decoder) throws {
@@ -541,6 +545,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         let rawTouch = try container.decodeIfPresent(String.self, forKey: .touchControlsOverride)
         self.touchControlsOverride = Self.normalizedTouchControlsOverride(rawTouch)
         self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)
+        self.frameGeneration = try container.decodeIfPresent(Bool.self, forKey: .frameGeneration)
     }
 
     public var isEmpty: Bool {
@@ -549,6 +554,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
             && renderScale == nil
             && touchControlsOverride == nil
             && hapticsEnabled == nil
+            && frameGeneration == nil
     }
 
     /// Maps `touchControlsOverride` (`"always"` / `"hidden"` / `nil`) to an optional in-game visibility override.
@@ -587,6 +593,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var gameOverrides: [String: PerGameSettingsOverride]
     /// Drive iPhone Taptic haptics from game controller rumble (virtual pad only).
     public var hapticsEnabled: Bool
+    /// GPU frame generation (2x, e.g. 30 to 60 FPS). Opt-in.
+    public var frameGeneration: Bool
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -596,9 +604,11 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         splitScreen: SplitScreenConfig = SplitScreenConfig(),
         touchPad: TouchPadLayout = TouchPadLayout(),
         gameOverrides: [String: PerGameSettingsOverride] = [:],
-        hapticsEnabled: Bool = true
+        hapticsEnabled: Bool = true,
+        frameGeneration: Bool = false
     ) {
         self.hapticsEnabled = hapticsEnabled
+        self.frameGeneration = frameGeneration
         self.launchersDirectoryPath = launchersDirectoryPath
         self.applicationSupportDirectoryPath = applicationSupportDirectoryPath
         self.video = video
@@ -617,6 +627,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case touchPad
         case gameOverrides
         case hapticsEnabled
+        case frameGeneration
     }
 
     public init(from decoder: Decoder) throws {
@@ -637,6 +648,12 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
             LegacySupportMigration.normalizeKeys(
                 try container.decodeIfPresent([String: PerGameSettingsOverride].self, forKey: .gameOverrides) ?? [:])
         self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        self.frameGeneration = try container.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? false
+    }
+
+    /// Effective frame-generation setting for the game keyed by `titleKey` (per-game override, else global).
+    public func effectiveFrameGeneration(for titleKey: String) -> Bool {
+        gameOverrides[titleKey]?.frameGeneration ?? frameGeneration
     }
 
     /// Effective rumble-haptics setting for `game` (per-game override, else global).

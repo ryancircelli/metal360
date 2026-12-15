@@ -72,6 +72,7 @@ public struct LaunchSpecBuilder: Sendable {
         env["REX_GPU_VSYNC"] = effectiveVideo.vsync ? "true" : "false"
         env["REX_RENDER_SCALE"] = String(format: "%.2f", effectiveVideo.renderScale)
         let showFPSValue = effectiveVideo.showFPS ? "true" : "false"
+        env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
         env["REX_CVAR_UI_SHOW_FPS"] = showFPSValue
         env["REX_UI_SHOW_FPS"] = showFPSValue
         env["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"] =
