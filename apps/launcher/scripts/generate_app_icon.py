@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: 0BSD
 """Generate the Metal360 1024x1024 anodized-chrome AppIcon PNG.
 
-Uses a true 3D perspective silver orbit torus cinched around the waist of a
-full-icon squircle-fitted dome-curved green X, shaded with a Poisson-inflated
-height field reflecting the CC0 Poly Haven ``photo_studio_loft_hall`` HDR
-environment map (``icon-studio.hdr``).
+Uses a true 3D perspective silver orbit torus (wide 93% span, 74 deg pitch,
++10 deg roll) woven around a true 3D ray-traced sphere-wrapped green chrome X
+whose 4 bowed spherical-circle arms lock cleanly to all 4 iOS squircle corner
+apexes. Both elements are shaded with continuous Poisson-inflated height fields
+reflecting the CC0 Poly Haven ``photo_studio_loft_hall`` HDR environment map
+(``icon-studio.hdr``).
 
 Requires Pillow (e.g. ``/usr/bin/python3`` on macOS).
 """
@@ -33,6 +35,69 @@ EXPOSURE = 24.0
 GROUND = 0.35
 GREEN = (128, 94, 46)
 SILVER = (210, 6, 78)
+
+SQUIRCLE_N = 5.0
+SQUIRCLE_CORNER = 0.5 ** (1.0 / SQUIRCLE_N)
+
+
+def _dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _sub(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _scale(a: tuple[float, float, float], s: float) -> tuple[float, float, float]:
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def _cross(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _norm(a: tuple[float, float, float]) -> tuple[float, float, float]:
+    l = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) or 1.0
+    return (a[0] / l, a[1] / l, a[2] / l)
+
+
+def build_bowed_segment(
+    p_c: tuple[float, float, float],
+    p_end: tuple[float, float, float],
+    bow_up: float,
+):
+    """Build exact 3D spherical small-circle segment from p_c -> p_end bowing upward (-y)."""
+    mid = _norm((p_c[0] + p_end[0], p_c[1] + p_end[1], p_c[2] + p_end[2]))
+    p_mid = _norm((mid[0], mid[1] - bow_up, mid[2]))
+    n = _norm(_cross(_sub(p_c, p_mid), _sub(p_end, p_mid)))
+    d = _dot(n, p_c)
+    o = _scale(n, d)
+    r_c = math.sqrt(max(1e-9, 1.0 - d * d))
+    e = _norm(_sub(p_c, o))
+    f = _cross(n, e)
+
+    def angle_of(p: tuple[float, float, float]) -> float:
+        q = _sub(p, o)
+        return math.atan2(_dot(q, f), _dot(q, e))
+
+    th_mid = angle_of(p_mid)
+    th_end = angle_of(p_end)
+    if th_mid < 0.0:
+        f = _scale(f, -1.0)
+        th_mid = -th_mid
+        th_end = -th_end
+    if th_end < 0.0:
+        th_end += 2.0 * math.pi
+    asin_d = math.asin(max(-1.0, min(1.0, d)))
+    return n, o, r_c, e, f, th_end, asin_d
 
 
 def read_hdr(path: Path) -> tuple[int, int, list[float]]:
@@ -287,29 +352,74 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     env = blur_env(env, ew, eh, 2)
     inflate_px = 120.0 * size / 1024.0
 
-    # 3D silver orbit torus (locked to v0.5.0 size & angle, centered on icon)
+    # Wide flat Saturn silver orbit torus (Variant 11D)
     cam_d = 2.05
     focal = 1.34
     torus_r_maj = 1.00
     torus_r_min = 0.072
-    torus_r_crescent = 0.018
-    roll_deg = +12.0
-    pitch_deg = 72.0
-    gap_2d = 0.025
+    torus_r_crescent = 0.020
+    torus_target_width = 0.93
+    pitch_deg = 74.0
+    roll_deg = +10.0
+    gap_px = 0.025
 
-    # Full-icon squircle-fitted dome-curved green X with cinched waist
-    angle_deg = 45.0
-    l_x = 1.18
-    w_center = 0.255
-    belly = 0.16
-    arch = 0.11
-    taper_p = 1.02
-    k_smin = 0.055
-    pinch_strength = 0.22
-    pinch_sigma = 0.32
-    x_cy_px = 0.02
-    dome_k = 0.08
-    x_inflate_mult = 1.12
+    # True 3D ray-traced sphere-wrapped green X locking all 4 tips to squircle corners
+    c_y_target = -0.07
+    bow = 0.034
+    d_over_r = 2.5
+    sph_cy = 0.04
+    sq_target = 0.996
+    w_center = 0.130
+    taper_p = 1.38
+    k_smin = 0.032
+
+    c = SQUIRCLE_CORNER * sq_target
+    max_r = max(math.hypot(c, -c - sph_cy), math.hypot(c, c - sph_cy))
+    r_h = max_r * 1.015
+    focal_s = r_h * math.sqrt(d_over_r * d_over_r - 1.0)
+    d2_m1 = d_over_r * d_over_r - 1.0
+
+    def ray_unit_sphere(px: float, py: float):
+        sx_in = px
+        sy_in = py - sph_cy
+        inv_l = 1.0 / math.sqrt(sx_in * sx_in + sy_in * sy_in + focal_s * focal_s)
+        dx, dy, dz = sx_in * inv_l, sy_in * inv_l, -focal_s * inv_l
+        b = d_over_r * dz
+        disc = b * b - d2_m1
+        if disc <= 0.0:
+            return None, 0.0
+        t_s = -b - math.sqrt(disc)
+        return (t_s * dx, t_s * dy, d_over_r + t_s * dz), t_s
+
+    p_tl, _ = ray_unit_sphere(-c, -c)
+    p_tr, _ = ray_unit_sphere(+c, -c)
+    p_bl, _ = ray_unit_sphere(-c, +c)
+    p_br, _ = ray_unit_sphere(+c, +c)
+    p_c, _ = ray_unit_sphere(0.0, c_y_target)
+    assert p_tl and p_tr and p_bl and p_br and p_c
+
+    seg_tl = build_bowed_segment(p_c, p_tl, bow)
+    seg_tr = build_bowed_segment(p_c, p_tr, bow)
+    seg_bl = build_bowed_segment(p_c, p_bl, bow)
+    seg_br = build_bowed_segment(p_c, p_br, bow)
+
+    def eval_seg(p: tuple[float, float, float], seg) -> float:
+        n, o, r_c, e, f, th_end, asin_d = seg
+        v_geo = math.asin(max(-1.0, min(1.0, _dot(n, p)))) - asin_d
+        qx, qy, qz = p[0] - o[0], p[1] - o[1], p[2] - o[2]
+        th = math.atan2(
+            qx * f[0] + qy * f[1] + qz * f[2],
+            qx * e[0] + qy * e[1] + qz * e[2],
+        )
+        if th < 0.0:
+            du = -th * r_c
+            return math.hypot(du, v_geo) - w_center
+        if th >= th_end:
+            du = (th - th_end) * r_c
+            return math.hypot(du, v_geo)
+        t = th / th_end
+        hw = w_center * ((1.0 - t) ** taper_p)
+        return abs(v_geo) - hw
 
     cp, sp = math.cos(math.radians(pitch_deg)), math.sin(math.radians(pitch_deg))
     cr, sr = math.cos(math.radians(roll_deg)), math.sin(math.radians(roll_deg))
@@ -318,40 +428,26 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     ey_x, ey_y, ey_z = sr * sp, -cr * sp, cp
     o_lx, o_ly, o_lz = 0.0, cam_d * cp, cam_d * sp
 
-    def eval_ring(ux: float, uy: float) -> tuple[float, float]:
+    def eval_torus(ux: float, uy: float) -> tuple[float, float]:
         inv_dl = 1.0 / math.sqrt(ux * ux + uy * uy + focal * focal)
-        dx = ux * inv_dl
-        dy = uy * inv_dl
-        dz = -focal * inv_dl
-
+        dx, dy, dz = ux * inv_dl, uy * inv_dl, -focal * inv_dl
         dlx = dx * ex_x + dy * ex_y
         dly = dx * ey_x + dy * ey_y + dz * ey_z
         dlz = dx * ez_x + dy * ez_y + dz * ez_z
-
         if abs(dly) > 1e-5:
             t_pl = -o_ly / dly
             th = math.atan2(o_lz + t_pl * dlz, o_lx + t_pl * dlx)
         else:
             th = 0.0
-
         for _ in range(2):
-            ct = math.cos(th)
-            st = math.sin(th)
-            cx_l = torus_r_maj * ct
-            cz_l = torus_r_maj * st
-            vx = cx_l - o_lx
-            vy = -o_ly
-            vz = cz_l - o_lz
+            ct, st = math.cos(th), math.sin(th)
+            cx_l, cz_l = torus_r_maj * ct, torus_r_maj * st
+            vx, vy, vz = cx_l - o_lx, -o_ly, cz_l - o_lz
             t_c = vx * dlx + vy * dly + vz * dlz
-            rx_ = t_c * dlx - vx
-            ry_ = t_c * dly - vy
-            rz_ = t_c * dlz - vz
-            tx_ = -torus_r_maj * st
-            tz_ = torus_r_maj * ct
+            rx_, ry_, rz_ = t_c * dlx - vx, t_c * dly - vy, t_c * dlz - vz
+            tx_, tz_ = -torus_r_maj * st, torus_r_maj * ct
             cp_d = tx_ * dlx + tz_ * dlz
-            px_ = tx_ - cp_d * dlx
-            py_ = -cp_d * dly
-            pz_ = tz_ - cp_d * dlz
+            px_, py_, pz_ = tx_ - cp_d * dlx, -cp_d * dly, tz_ - cp_d * dlz
             dth = (rx_ * px_ + ry_ * py_ + rz_ * pz_) / (
                 px_ * px_ + py_ * py_ + pz_ * pz_ + 1e-6
             )
@@ -360,74 +456,37 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
             elif dth < -0.35:
                 dth = -0.35
             th += dth
-
-        ct = math.cos(th)
-        st = math.sin(th)
-        cx_l = torus_r_maj * ct
-        cz_l = torus_r_maj * st
-        vx = cx_l - o_lx
-        vy = -o_ly
-        vz = cz_l - o_lz
+        ct, st = math.cos(th), math.sin(th)
+        cx_l, cz_l = torus_r_maj * ct, torus_r_maj * st
+        vx, vy, vz = cx_l - o_lx, -o_ly, cz_l - o_lz
         t_c = vx * dlx + vy * dly + vz * dlz
-        rx_ = t_c * dlx - vx
-        ry_ = t_c * dly - vy
-        rz_ = t_c * dlz - vz
+        rx_, ry_, rz_ = t_c * dlx - vx, t_c * dly - vy, t_c * dlz - vz
         dist_3d = math.sqrt(rx_ * rx_ + ry_ * ry_ + rz_ * rz_)
         r_loc = torus_r_min + torus_r_crescent * st
         sc_ring = focal / max(0.15, t_c)
-        dr_2d = (dist_3d - r_loc) * sc_ring
-        z_ring = cz_l * sp
-        return dr_2d, z_ring
+        return (dist_3d - r_loc) * sc_ring, cz_l * sp
 
-    # Frame the ring at exact v0.5.0 horizontal span (~78% icon width), dead-centered
     bxmin = bymin = 1e9
     bxmax = bymax = -1e9
     for y in range(96):
         uy = (y - 48.0) / 48.0
         for x in range(96):
             ux = (x - 48.0) / 48.0
-            dr, _ = eval_ring(ux, uy)
+            dr, _ = eval_torus(ux, uy)
             if dr < 0.0:
-                bxmin = min(bxmin, ux)
-                bxmax = max(bxmax, ux)
-                bymin = min(bymin, uy)
-                bymax = max(bymax, uy)
+                if ux < bxmin:
+                    bxmin = ux
+                if ux > bxmax:
+                    bxmax = ux
+                if uy < bymin:
+                    bymin = uy
+                if uy > bymax:
+                    bymax = uy
 
     pan_x = 0.5 * (bxmin + bxmax)
     pan_y = 0.5 * (bymin + bymax)
     half_x = 0.5 * (bxmax - bxmin)
-    zoom = 0.78 / max(0.01, half_x)
-
-    ca_x = math.cos(math.radians(angle_deg))
-    sa_x = math.sin(math.radians(angle_deg))
-
-    def eval_x(px: float, py: float) -> float:
-        x0 = px
-        y0 = py - x_cy_px
-        belt = math.exp(-(y0 * y0) / (2.0 * pinch_sigma * pinch_sigma))
-        x0 = x0 * (1.0 + pinch_strength * belt)
-        r2 = x0 * x0 + y0 * y0
-        dome = 1.0 + dome_k * r2
-        sx = x0 * dome
-        sy = y0 * dome
-
-        def arm(u: float, v: float) -> float:
-            au = abs(u)
-            t = min(1.0, au / l_x)
-            sv = arch * (t * t - 0.20)
-            hw = (
-                0.0
-                if t >= 1.0
-                else w_center
-                * (1.0 + belly * math.sin(math.pi * t))
-                * ((1.0 - t) ** taper_p)
-            )
-            du = au - l_x
-            return math.hypot(du, abs(v - sv)) if du > 0 else abs(v - sv) - hw
-
-        a1 = arm(sx * ca_x + sy * sa_x, -sx * sa_x + sy * ca_x)
-        a2 = arm(-sx * ca_x + sy * sa_x, sx * sa_x + sy * ca_x)
-        return smin(a1, a2, k_smin) / (1.0 + 2.0 * dome_k * r2)
+    zoom = torus_target_width / max(0.01, half_x)
 
     inv = 1.0 / (size / 2.0)
     aa_px = 1.6 * inv
@@ -435,7 +494,7 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
 
     mx = [0.0] * (size * size)
     mx_uncut = [0.0] * (size * size)
-    mr = [0.0] * (size * size)
+    mr_uncut = [0.0] * (size * size)
     mr_front = [0.0] * (size * size)
     mr_back = [0.0] * (size * size)
 
@@ -447,32 +506,42 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
             px = (x - size / 2.0) * inv
             ux = px / zoom + pan_x
 
-            dx_p = eval_x(px, py)
+            p_sph, t_s = ray_unit_sphere(px, py)
+            if p_sph is not None:
+                d_tl = eval_seg(p_sph, seg_tl)
+                d_tr = eval_seg(p_sph, seg_tr)
+                d_bl = eval_seg(p_sph, seg_bl)
+                d_br = eval_seg(p_sph, seg_br)
+                d_sph = smin(min(d_tl, d_br), min(d_tr, d_bl), k_smin)
+                sc_x = focal_s / max(0.15, t_s)
+                foreshort = max(0.28, p_sph[2])
+                dx_p = d_sph * sc_x * foreshort
+            else:
+                dx_p = 10.0
+
             ax = max(0.0, min(1.0, 0.5 - dx_p / aa_px))
             mx_uncut[yn + x] = ax
 
-            dr_2d, z_ring = eval_ring(ux, uy)
+            dr_2d, z_ring = eval_torus(ux, uy)
             ar = max(0.0, min(1.0, 0.5 - dr_2d / aa_u))
+            mr_uncut[yn + x] = ar
 
             if z_ring > 0.02:
-                cut_x = max(0.0, min(1.0, 0.5 - (dr_2d - gap_2d) / aa_u))
+                cut_x = max(0.0, min(1.0, 0.5 - (dr_2d - gap_px / zoom) / aa_u))
                 mx[yn + x] = ax * (1.0 - cut_x)
-                mr[yn + x] = ar
                 mr_front[yn + x] = ar
             else:
-                cut_r = max(0.0, min(1.0, 0.5 - (dx_p - gap_2d * zoom) / aa_px))
+                cut_r = max(0.0, min(1.0, 0.5 - (dx_p - gap_px) / aa_px))
                 mx[yn + x] = ax
-                ar_cut = ar * (1.0 - cut_r)
-                mr[yn + x] = ar_cut
-                mr_back[yn + x] = ar_cut
+                mr_back[yn + x] = ar * (1.0 - cut_r)
 
     bg = make_bg(size)
-    # Inflate continuous green X chrome underneath the ring so reflections flow cleanly
+    # Continuous chrome inflation on both X and ring so reflections flow cleanly behind overlaps
     img_x = colorize(
-        chrome_lum(mx_uncut, size, inflate_px * x_inflate_mult, ew, eh, env), *GREEN
+        chrome_lum(mx_uncut, size, inflate_px * 1.12, ew, eh, env), *GREEN
     )
     img_r = colorize(
-        chrome_lum(mr, size, inflate_px * 0.90, ew, eh, env), *SILVER
+        chrome_lum(mr_uncut, size, inflate_px * 0.90, ew, eh, env), *SILVER
     )
     out = composite_with_glow(
         bg, img_r, mr_back, (16, 66, 24), size, glow_r=round(48 * size / 1024)

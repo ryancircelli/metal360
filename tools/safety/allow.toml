@@ -55,6 +55,12 @@ reason = "Centered v0.5.0 build-4 version of Metal360's app icon (still in branc
 path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 rule = "S009"
 sha256 = "8acfbc93a734b0be0c749ad2362389d95676161e01bc3ed4742dc412b90cf3ba"
+reason = "Build-5 full-squircle version of Metal360's app icon (still in branch history); no game art."
+
+[[allow]]
+path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+rule = "S009"
+sha256 = "8a2ceb99a471511688d47f10263d66f0cb3059ff3d8adaf7a9533dfa2e725f86"
 reason = "Metal360's own app icon, rendered by apps/launcher/scripts/generate_app_icon.py (output is bit-identical); no game art."
 
 [[allow]]
