@@ -42,7 +42,19 @@ reason = "Refactored handwritten Zombies script-mod hook using core TryReplaceGu
 [[allow]]
 path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 rule = "S009"
+sha256 = "23480b00b4f5179cc7dfa40744dfaf70521e18afca5dcb19651327ada596cd7f"
+reason = "Initial v0.5.0 version of Metal360's app icon (still in branch history); no game art."
+
+[[allow]]
+path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+rule = "S009"
 sha256 = "6cf7ceb43e99a2d184abc99a431124d58acc1fbe77bf7b3b5bfbb4c49b2e7626"
+reason = "Centered v0.5.0 build-4 version of Metal360's app icon (still in branch history); no game art."
+
+[[allow]]
+path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+rule = "S009"
+sha256 = "8acfbc93a734b0be0c749ad2362389d95676161e01bc3ed4742dc412b90cf3ba"
 reason = "Metal360's own app icon, rendered by apps/launcher/scripts/generate_app_icon.py (output is bit-identical); no game art."
 
 [[allow]]

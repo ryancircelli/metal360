@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: 0BSD
 """Generate the Metal360 1024x1024 anodized-chrome AppIcon PNG.
 
-Uses a true 3D perspective silver orbit torus and concentric sphere-wrapped
-green emblem shaded with a Poisson-inflated height field reflecting the
-CC0 Poly Haven ``photo_studio_loft_hall`` HDR environment map
-(``icon-studio.hdr``).
+Uses a true 3D perspective silver orbit torus cinched around the waist of a
+full-icon squircle-fitted dome-curved green X, shaded with a Poisson-inflated
+height field reflecting the CC0 Poly Haven ``photo_studio_loft_hall`` HDR
+environment map (``icon-studio.hdr``).
 
 Requires Pillow (e.g. ``/usr/bin/python3`` on macOS).
 """
@@ -287,6 +287,7 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     env = blur_env(env, ew, eh, 2)
     inflate_px = 120.0 * size / 1024.0
 
+    # 3D silver orbit torus (locked to v0.5.0 size & angle, centered on icon)
     cam_d = 2.05
     focal = 1.34
     torus_r_maj = 1.00
@@ -294,57 +295,30 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     torus_r_crescent = 0.018
     roll_deg = +12.0
     pitch_deg = 72.0
-    x_pitch_deg = 0.0
-    gap_2d = 0.024
-    sphere_r = 0.90
-    x_y_off = 0.0675
+    gap_2d = 0.025
 
-    base_hw = 0.144
-    belly = 0.06
-    arch = 0.22
-    angle_deg = 46.5
-    taper_p = 1.24
-    k_smin = 0.036
-    l_x = 1.08
-
-    ca_x, sa_x = math.cos(math.radians(angle_deg)), math.sin(math.radians(angle_deg))
-
-    def x_fn(sx: float, sy: float) -> float:
-        def arm(u: float, v: float) -> float:
-            au = abs(u)
-            t = min(1.0, au / l_x)
-            sv = arch * (t * t - 0.25)
-            hw = (
-                0.0
-                if t >= 1.0
-                else base_hw
-                * (1.0 + belly * math.sin(math.pi * t))
-                * ((1.0 - t) ** taper_p)
-            )
-            du = au - l_x
-            return math.hypot(du, abs(v - sv)) if du > 0 else abs(v - sv) - hw
-
-        a1 = arm(sx * ca_x + sy * sa_x, -sx * sa_x + sy * ca_x)
-        a2 = arm(-sx * ca_x + sy * sa_x, sx * sa_x + sy * ca_x)
-        return smin(a1, a2, k_smin)
+    # Full-icon squircle-fitted dome-curved green X with cinched waist
+    angle_deg = 45.0
+    l_x = 1.18
+    w_center = 0.255
+    belly = 0.16
+    arch = 0.11
+    taper_p = 1.02
+    k_smin = 0.055
+    pinch_strength = 0.22
+    pinch_sigma = 0.32
+    x_cy_px = 0.02
+    dome_k = 0.08
+    x_inflate_mult = 1.12
 
     cp, sp = math.cos(math.radians(pitch_deg)), math.sin(math.radians(pitch_deg))
     cr, sr = math.cos(math.radians(roll_deg)), math.sin(math.radians(roll_deg))
-    cxp, sxp = math.cos(math.radians(x_pitch_deg)), math.sin(math.radians(x_pitch_deg))
-
     ex_x, ex_y = cr, sr
     ez_x, ez_y, ez_z = -sr * cp, cr * cp, sp
     ey_x, ey_y, ey_z = sr * sp, -cr * sp, cp
+    o_lx, o_ly, o_lz = 0.0, cam_d * cp, cam_d * sp
 
-    o_lx = 0.0
-    o_ly = cam_d * cp
-    o_lz = cam_d * sp
-    r2_s = sphere_r * sphere_r
-    os_y = -x_y_off
-    os_z = cam_d
-    os_len2 = os_y * os_y + os_z * os_z
-
-    def eval_pixel(ux: float, uy: float, aa_px: float) -> tuple[float, float, float, float]:
+    def eval_ring(ux: float, uy: float) -> tuple[float, float]:
         inv_dl = 1.0 / math.sqrt(ux * ux + uy * uy + focal * focal)
         dx = ux * inv_dl
         dy = uy * inv_dl
@@ -403,68 +377,64 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
         sc_ring = focal / max(0.15, t_c)
         dr_2d = (dist_3d - r_loc) * sc_ring
         z_ring = cz_l * sp
+        return dr_2d, z_ring
 
-        b_s = os_y * dy + os_z * dz
-        disc = b_s * b_s - (os_len2 - r2_s)
-        if disc > 0.0:
-            t_s = -b_s - math.sqrt(disc)
-            hx = t_s * dx
-            hy = os_y + t_s * dy
-            hz = os_z + t_s * dz
-            ly_s = hy * cxp + hz * sxp
-            lz_s = -hy * sxp + hz * cxp
-            lx_s = hx
-            rho_xy = math.hypot(lx_s, ly_s)
-            if rho_xy > 1e-6:
-                ang_s = math.acos(max(-1.0, min(1.0, lz_s / sphere_r)))
-                g_scale = ang_s / rho_xy
-                sx_ = lx_s * g_scale
-                sy_ = ly_s * g_scale
-            else:
-                sx_ = 0.0
-                sy_ = 0.0
-            dx_sph = x_fn(sx_, sy_)
-            sc_x = (sphere_r * focal) / max(0.15, t_s)
-            foreshort = max(0.28, hz / sphere_r)
-            dx_2d = dx_sph * sc_x * foreshort
-        else:
-            dx_2d = 10.0
-
-        ax = max(0.0, min(1.0, 0.5 - dx_2d / aa_px))
-        ar = max(0.0, min(1.0, 0.5 - dr_2d / aa_px))
-        if z_ring > 0.12:
-            cut_x = max(0.0, min(1.0, 0.5 - (dr_2d - gap_2d) / aa_px))
-            return ax * (1.0 - cut_x), ar, ar, 0.0
-        cut_r = max(0.0, min(1.0, 0.5 - (dx_2d - gap_2d) / aa_px))
-        return ax, ar * (1.0 - cut_r), 0.0, ar * (1.0 - cut_r)
-
-    c_inv = 1.0 / 48.0
+    # Frame the ring at exact v0.5.0 horizontal span (~78% icon width), dead-centered
     bxmin = bymin = 1e9
     bxmax = bymax = -1e9
     for y in range(96):
-        uy = (y - 48.0) * c_inv
+        uy = (y - 48.0) / 48.0
         for x in range(96):
-            ux = (x - 48.0) * c_inv
-            vx_, vr_, _, _ = eval_pixel(ux, uy, 0.03)
-            if vx_ > 0.5 or vr_ > 0.5:
-                if ux < bxmin:
-                    bxmin = ux
-                if ux > bxmax:
-                    bxmax = ux
-                if uy < bymin:
-                    bymin = uy
-                if uy > bymax:
-                    bymax = uy
+            ux = (x - 48.0) / 48.0
+            dr, _ = eval_ring(ux, uy)
+            if dr < 0.0:
+                bxmin = min(bxmin, ux)
+                bxmax = max(bxmax, ux)
+                bymin = min(bymin, uy)
+                bymax = max(bymax, uy)
 
     pan_x = 0.5 * (bxmin + bxmax)
     pan_y = 0.5 * (bymin + bymax)
     half_x = 0.5 * (bxmax - bxmin)
-    half_y = 0.5 * (bymax - bymin)
-    zoom = min(0.992, 0.78 / max(0.01, max(half_x, half_y)))
+    zoom = 0.78 / max(0.01, half_x)
+
+    ca_x = math.cos(math.radians(angle_deg))
+    sa_x = math.sin(math.radians(angle_deg))
+
+    def eval_x(px: float, py: float) -> float:
+        x0 = px
+        y0 = py - x_cy_px
+        belt = math.exp(-(y0 * y0) / (2.0 * pinch_sigma * pinch_sigma))
+        x0 = x0 * (1.0 + pinch_strength * belt)
+        r2 = x0 * x0 + y0 * y0
+        dome = 1.0 + dome_k * r2
+        sx = x0 * dome
+        sy = y0 * dome
+
+        def arm(u: float, v: float) -> float:
+            au = abs(u)
+            t = min(1.0, au / l_x)
+            sv = arch * (t * t - 0.20)
+            hw = (
+                0.0
+                if t >= 1.0
+                else w_center
+                * (1.0 + belly * math.sin(math.pi * t))
+                * ((1.0 - t) ** taper_p)
+            )
+            du = au - l_x
+            return math.hypot(du, abs(v - sv)) if du > 0 else abs(v - sv) - hw
+
+        a1 = arm(sx * ca_x + sy * sa_x, -sx * sa_x + sy * ca_x)
+        a2 = arm(-sx * ca_x + sy * sa_x, sx * sa_x + sy * ca_x)
+        return smin(a1, a2, k_smin) / (1.0 + 2.0 * dome_k * r2)
 
     inv = 1.0 / (size / 2.0)
-    aa_px = 1.6 * inv / zoom
+    aa_px = 1.6 * inv
+    aa_u = aa_px / zoom
+
     mx = [0.0] * (size * size)
+    mx_uncut = [0.0] * (size * size)
     mr = [0.0] * (size * size)
     mr_front = [0.0] * (size * size)
     mr_back = [0.0] * (size * size)
@@ -476,19 +446,40 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
         for x in range(size):
             px = (x - size / 2.0) * inv
             ux = px / zoom + pan_x
-            vx_, vr_, vrf_, vrb_ = eval_pixel(ux, uy, aa_px)
-            mx[yn + x] = vx_
-            mr[yn + x] = vr_
-            mr_front[yn + x] = vrf_
-            mr_back[yn + x] = vrb_
+
+            dx_p = eval_x(px, py)
+            ax = max(0.0, min(1.0, 0.5 - dx_p / aa_px))
+            mx_uncut[yn + x] = ax
+
+            dr_2d, z_ring = eval_ring(ux, uy)
+            ar = max(0.0, min(1.0, 0.5 - dr_2d / aa_u))
+
+            if z_ring > 0.02:
+                cut_x = max(0.0, min(1.0, 0.5 - (dr_2d - gap_2d) / aa_u))
+                mx[yn + x] = ax * (1.0 - cut_x)
+                mr[yn + x] = ar
+                mr_front[yn + x] = ar
+            else:
+                cut_r = max(0.0, min(1.0, 0.5 - (dx_p - gap_2d * zoom) / aa_px))
+                mx[yn + x] = ax
+                ar_cut = ar * (1.0 - cut_r)
+                mr[yn + x] = ar_cut
+                mr_back[yn + x] = ar_cut
 
     bg = make_bg(size)
-    img_x = colorize(chrome_lum(mx, size, inflate_px, ew, eh, env), *GREEN)
-    img_r = colorize(chrome_lum(mr, size, inflate_px * 0.90, ew, eh, env), *SILVER)
+    # Inflate continuous green X chrome underneath the ring so reflections flow cleanly
+    img_x = colorize(
+        chrome_lum(mx_uncut, size, inflate_px * x_inflate_mult, ew, eh, env), *GREEN
+    )
+    img_r = colorize(
+        chrome_lum(mr, size, inflate_px * 0.90, ew, eh, env), *SILVER
+    )
     out = composite_with_glow(
         bg, img_r, mr_back, (16, 66, 24), size, glow_r=round(48 * size / 1024)
     )
-    out = Image.composite(img_x, out, to_l(mx, size))
+    out = composite_with_glow(
+        out, img_x, mx, (14, 58, 22), size, glow_r=round(52 * size / 1024)
+    )
     out = Image.composite(img_r, out, to_l(mr_front, size))
     return out
 
