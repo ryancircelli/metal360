@@ -104,7 +104,7 @@ struct GameCoverView: View {
                         }
                     }
                     // Sit the glyph in the lit part of the card, above the dark title band.
-                    .frame(width: geo.size.width, height: geo.size.height * 0.74)
+                    .frame(width: geo.size.width, height: geo.size.height * 0.7)
                 }
             }
             // Glass sheen along the top of every card, art or not.
@@ -146,7 +146,8 @@ public struct BladesDashboardView: View {
                 if panorama {
                     panoramaHub(size: geo.size)
                 } else {
-                    bladesStage(size: geo.size)
+                    bladesStage(size: geo.size, safe: geo.safeAreaInsets)
+                        .ignoresSafeArea()
                 }
             }
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: active)
@@ -252,7 +253,7 @@ public struct BladesDashboardView: View {
         return Color.clear
             .frame(height: 68)
             .overlay(alignment: .topLeading) {
-                HStack(alignment: .firstTextBaseline, spacing: 22) {
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
                     ForEach(Array(rotated.enumerated()), id: \.element) { distance, blade in
                         pivotTitle(blade, distance: distance)
                     }
@@ -265,7 +266,7 @@ public struct BladesDashboardView: View {
             .clipped()
     }
 
-    /// `distance` counts hubs to the right of the open one; further titles turn away into the horizon and fade.
+    /// `distance` counts hubs to the right of the open one; further titles get smaller and fainter, all on one baseline.
     private func pivotTitle(_ blade: BladeTab, distance: Int) -> some View {
         let isActive = blade == active
         let d = CGFloat(distance)
@@ -273,7 +274,7 @@ public struct BladesDashboardView: View {
             open(blade)
         } label: {
             Text(blade.hubTitle)
-                .font(BladesTheme.font(48, .light))
+                .font(BladesTheme.font(isActive ? 48 : 48 - 5 * d, .light))
                 .tracking(-0.8)
                 .foregroundStyle(isActive ? Color.white : Color.white.opacity(max(0.62 - 0.12 * (d - 1), 0.3)))
                 .aeroText()
@@ -282,8 +283,6 @@ public struct BladesDashboardView: View {
                 .overlay(alignment: .bottom) {
                     if isActive { HubUnderline(blade: blade).padding(.horizontal, 2) }
                 }
-                .modifier(AeroTurn(amount: isActive ? 0 : 0.8 + 0.2 * (d - 1)))
-                .scaleEffect(isActive ? 1 : 1 - 0.07 * d, anchor: .bottomLeading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -294,96 +293,120 @@ public struct BladesDashboardView: View {
 
     // MARK: Blades (widescreen)
 
-    private func bladesStage(size: CGSize) -> some View {
+    /// Full-bleed blades: the chrome runs to every screen edge, and only the content inside respects the safe area.
+    /// The row is pushed `curve` past each side, so the outermost bent edge meets the screen edge at mid-height.
+    private func bladesStage(size: CGSize, safe: EdgeInsets) -> some View {
         let roomy = size.height >= 560
-        let spineWidth: CGFloat = roomy ? 56 : 44
-        let curve: CGFloat = roomy ? 16 : 11
-        let gap: CGFloat = 4
+        let spineWidth: CGFloat = roomy ? 58 : 46
+        let curve: CGFloat = roomy ? 18 : 12
         let order = BladeTab.dashboardBlades
         let before = Array(order[..<activeIndex])
         let after = Array(order[(activeIndex + 1)...])
         let spinesWidth = CGFloat(order.count - 1) * (spineWidth - curve)
-        return HStack(spacing: gap - curve) {
-            if !before.isEmpty { spineStack(before, curve: curve, width: spineWidth, roomy: roomy) }
-            openBlade(curve: curve, roomy: roomy, wide: size.width - spinesWidth >= 620)
-            if !after.isEmpty { spineStack(after, curve: -curve, width: spineWidth, roomy: roomy) }
+        return HStack(spacing: -curve) {
+            if before.isEmpty {
+                endCap(curve: curve, width: safe.leading + 2 * curve + 8)
+            } else {
+                spineStack(before, curve: curve, width: spineWidth, roomy: roomy, top: safe.top, outer: safe.leading + curve)
+            }
+            openBlade(curve: curve, tabWidth: spineWidth, roomy: roomy, wide: size.width - spinesWidth >= 620, safe: safe)
+            if after.isEmpty {
+                endCap(curve: -curve, width: safe.trailing + 2 * curve + 8)
+            } else {
+                spineStack(after, curve: -curve, width: spineWidth, roomy: roomy, top: safe.top, outer: safe.trailing + curve)
+            }
         }
-        .padding(.vertical, roomy ? 14 : 6)
-        .padding(.horizontal, roomy ? 14 : 6)
+        .padding(.horizontal, -curve)
     }
 
-    private func spineStack(_ blades: [BladeTab], curve: CGFloat, width: CGFloat, roomy: Bool) -> some View {
+    /// Bare pearl chassis at a screen edge with no closed blades, so the blades still run edge to edge.
+    private func endCap(curve: CGFloat, width: CGFloat) -> some View {
+        CurvedMetalFill(curve: curve, gradient: BladesTheme.spineMetal, groove: 5)
+            .frame(width: width)
+            .clipShape(BladeSpineShape(curve: curve))
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.4), radius: 5, x: curve > 0 ? 3 : -3, y: 0)
+            .accessibilityHidden(true)
+    }
+
+    /// `outer` widens the spine at the screen edge so it tucks under the edge and any sensor housing.
+    private func spineStack(_ blades: [BladeTab], curve: CGFloat, width: CGFloat, roomy: Bool, top: CGFloat, outer: CGFloat) -> some View {
         HStack(spacing: -abs(curve)) {
             ForEach(Array(blades.enumerated()), id: \.element) { index, blade in
-                spine(blade, curve: curve, width: width, roomy: roomy, depth: curve > 0 ? blades.count - index : index + 1)
+                let isOuter = curve > 0 ? index == 0 : index == blades.count - 1
+                spine(blade, curve: curve, width: width, roomy: roomy, top: top, outer: isOuter ? outer : 0,
+                      depth: curve > 0 ? blades.count - index : index + 1)
                     // Spines nearer the open blade sit on top, like a fanned stack.
                     .zIndex(curve > 0 ? Double(index) : Double(blades.count - index))
             }
         }
     }
 
+    /// Where a label sits across a bent blade: the middle of the visible face at height `y`,
+    /// leaving out the groove at the lip and the part tucked under the screen edge.
+    private static func channelCentre(curve c: CGFloat, frameWidth: CGFloat, height: CGFloat, y: CGFloat, outer: CGFloat, groove: CGFloat) -> CGFloat {
+        let band = frameWidth - abs(c)
+        let t = y / max(height, 1)
+        let left = (c > 0 ? 0 : -c) + c * 4 * t * (1 - t)
+        let lo = c > 0 ? max(left, outer) : left + groove
+        let hi = c > 0 ? left + band - groove : min(left + band, frameWidth - outer)
+        return (lo + hi) / 2
+    }
+
+    /// A lowercase hub name reading top to bottom (+90°), its first letter at `top`, centred on `x` and tilted with the bend.
+    private func bladeLabel(_ text: String, size: CGFloat, color: Color, catchLight: Color, x: CGFloat, top: CGFloat, slope: Double) -> some View {
+        Text(text)
+            .font(BladesTheme.font(size, .medium))
+            .foregroundStyle(color)
+            .shadow(color: catchLight, radius: 0, y: 1)
+            .fixedSize()
+            // A zero-size frame pins the text's leading-centre to one point, so the rotation pivots there.
+            .frame(width: 0, height: 0, alignment: .leading)
+            .rotationEffect(.degrees(90 - slope))
+            .position(x: x, y: top)
+            .accessibilityHidden(true)
+    }
+
     /// `depth` is 1 for the spine next to the open blade and grows outwards; outer spines are foreshortened.
-    private func spine(_ blade: BladeTab, curve: CGFloat, width: CGFloat, roomy: Bool, depth: Int) -> some View {
-        let tint = BladesTheme.accent(for: blade)
+    private func spine(_ blade: BladeTab, curve: CGFloat, width: CGFloat, roomy: Bool, top: CGFloat, outer: CGFloat, depth: Int) -> some View {
         let far = CGFloat(depth - 1)
         let shape = BladeSpineShape(curve: curve)
-        let band = width - abs(curve)
+        let frameWidth = width + outer
+        let groove: CGFloat = roomy ? 6 : 5
         return Button {
             open(blade)
         } label: {
             ZStack(alignment: .top) {
-                CurvedMetalFill(curve: curve, gradient: BladesTheme.spineMetal)
-                BrushedGrain(opacity: 0.18)
-                // Sunlight from above: a bright top, the foot of the blade in soft shadow.
+                CurvedMetalFill(curve: curve, gradient: BladesTheme.spineMetal, groove: groove, outer: outer > 0 ? abs(curve) : 0)
+                BrushedGrain(opacity: 0.08)
+                // Daylight from above: a bright top, the foot of the blade in soft shadow.
                 LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0.35), location: 0),
+                    .init(color: Color.white.opacity(0.3), location: 0),
                     .init(color: .clear, location: 0.3),
-                    .init(color: Color.black.opacity(0.22), location: 1),
+                    .init(color: Color.black.opacity(0.18), location: 1),
                 ], startPoint: .top, endPoint: .bottom)
-                // Glowing rim on the lip facing the open blade.
-                BladeSpineEdge(curve: curve)
-                    .stroke(tint, lineWidth: 2)
-                    .shadow(color: BladesTheme.secondaryAccent(for: blade), radius: 4)
 
                 GeometryReader { geo in
-                    // Where the label sits down the blade, and the slope of the bend there (x = 4c·t(1−t)).
-                    let labelTop: CGFloat = roomy ? 22 : 14
-                    let labelHeight: CGFloat = roomy ? 160 : 118
-                    let t = (labelTop + labelHeight / 2) / max(geo.size.height, 1)
-                    let shift = curve * 4 * t * (1 - t)
-                    let slope = Double(atan(4 * curve * (1 - 2 * t) / max(geo.size.height, 1))) * 180 / .pi
-                    VStack(spacing: roomy ? 14 : 10) {
-                        Image(systemName: blade.dashboardSymbol)
-                            .font(.system(size: roomy ? 16 : 13, weight: .bold))
-                            .foregroundStyle(BladesTheme.sky(for: blade)[0])
-                        Text(blade.dashboardTitle.uppercased())
-                            .font(BladesTheme.font(roomy ? 15 : 12, .bold))
-                            .tracking(roomy ? 3 : 2)
-                            .foregroundStyle(Color(hex: 0x2A3138))
-                            // Engraved: a white catch-light under the dark letters.
-                            .shadow(color: Color.white.opacity(0.7), radius: 0, y: 1)
-                            .fixedSize()
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: band * 0.6, height: roomy ? 130 : 92)
-                    }
-                    .frame(width: band * 0.6, height: labelHeight, alignment: .top)
-                    // Printed on the bent sheet: follow the edge's slope and turn with the face of the curve.
-                    .rotationEffect(.degrees(-slope))
-                    .modifier(AeroTurn(amount: curve > 0 ? -0.5 : 0.5))
-                    .scaleEffect(1 - 0.08 * far)
-                    .opacity(1 - 0.16 * Double(far))
-                    .position(x: (curve > 0 ? 0 : -curve) + band * 0.5 + shift, y: labelTop + labelHeight / 2)
+                    let labelTop = top + (roomy ? 28 : 16)
+                    let probe = labelTop + (roomy ? 40 : 30)
+                    let x = Self.channelCentre(curve: curve, frameWidth: geo.size.width, height: geo.size.height, y: probe,
+                                               outer: outer > 0 ? abs(curve) : 0, groove: groove)
+                    let slope = Double(atan(4 * curve * (1 - 2 * probe / max(geo.size.height, 1)) / max(geo.size.height, 1))) * 180 / .pi
+                    bladeLabel(blade.hubTitle, size: roomy ? 19 : 15, color: Color(hex: 0x3A4148), catchLight: Color.white.opacity(0.75),
+                               x: x, top: labelTop, slope: slope)
+                        .scaleEffect(1 - 0.06 * far, anchor: .top)
+                        .opacity(1 - 0.14 * Double(far))
                 }
             }
-            .frame(width: width)
+            .frame(width: frameWidth)
             .clipShape(shape)
             .overlay(
-                // Hairline specular rim round the whole blade.
-                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.9), Color.white.opacity(0.2)], startPoint: .top, endPoint: .bottom),
+                // Hairline catch-light round the moulded edge.
+                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.15)], startPoint: .top, endPoint: .bottom),
                              lineWidth: 0.75)
             )
             .compositingGroup()
-            .shadow(color: .black.opacity(0.35), radius: 6, x: curve > 0 ? 3 : -3, y: 3)
+            .shadow(color: .black.opacity(0.4), radius: 5, x: curve > 0 ? 3 : -3, y: 0)
             .contentShape(shape)
         }
         .buttonStyle(BladePressStyle())
@@ -392,17 +415,19 @@ public struct BladesDashboardView: View {
         .accessibilityHint("Opens \(blade.dashboardTitle)")
     }
 
-    private func openBlade(curve: CGFloat, roomy: Bool, wide: Bool) -> some View {
+    /// The open blade: a glossy coloured tab on its leading edge (named like the spines), a glass centre,
+    /// and gloss rims along the top and bottom screen edges.
+    private func openBlade(curve: CGFloat, tabWidth: CGFloat, roomy: Bool, wide: Bool, safe: EdgeInsets) -> some View {
         let tint = BladesTheme.accent(for: active)
         let shape = CurvedBladePanel(curve: curve)
-        let inset = curve + (roomy ? 18 : 12)
+        let pad: CGFloat = roomy ? 18 : 12
+        let tabFrame = tabWidth
+        let groove: CGFloat = roomy ? 6 : 5
         return VStack(alignment: .leading, spacing: 0) {
             bladeHeader(roomy: roomy)
-                .padding(.horizontal, inset)
-                .padding(.top, roomy ? 16 : 10)
+                .padding(.top, safe.top + (roomy ? 16 : 10))
             ScrollView {
                 hubContent(wide: wide, compact: !roomy)
-                    .padding(.horizontal, inset)
                     .padding(.top, roomy ? 14 : 10)
                     .padding(.bottom, 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -412,8 +437,46 @@ public struct BladesDashboardView: View {
             .transition(.push(from: forward ? .trailing : .leading))
             footer
         }
+        .padding(.leading, tabFrame + pad)
+        .padding(.trailing, curve + pad)
+        .padding(.bottom, safe.bottom)
         .background(shape.fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), Color.black.opacity(0.06)],
                                               startPoint: .top, endPoint: .bottom)))
+        .background(alignment: .leading) {
+            // The open blade's own tab, following the bent leading edge.
+            let tab = BladeSpineShape(curve: curve)
+            ZStack(alignment: .top) {
+                CurvedMetalFill(curve: curve, gradient: BladesTheme.tabGel(tint), groove: groove)
+                LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.45), location: 0),
+                    .init(color: .clear, location: 0.35),
+                    .init(color: Color.black.opacity(0.15), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                GeometryReader { geo in
+                    let labelTop = safe.top + (roomy ? 28 : 16)
+                    let probe = labelTop + (roomy ? 40 : 30)
+                    let x = Self.channelCentre(curve: curve, frameWidth: geo.size.width, height: geo.size.height, y: probe, outer: 0, groove: groove)
+                    let slope = Double(atan(4 * curve * (1 - 2 * probe / max(geo.size.height, 1)) / max(geo.size.height, 1))) * 180 / .pi
+                    bladeLabel(active.hubTitle, size: roomy ? 19 : 15, color: .white, catchLight: Color.black.opacity(0.55),
+                               x: x, top: labelTop, slope: slope)
+                }
+            }
+            .frame(width: tabFrame)
+            .clipShape(tab)
+            .overlay(tab.stroke(Color.white.opacity(0.6), lineWidth: 0.75))
+        }
+        .overlay(alignment: .top) {
+            // Gloss rim where the blade meets the top of the screen.
+            LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.12), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 10)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            // Tinted lip along the bottom edge.
+            LinearGradient(colors: [.clear, tint.opacity(0.3), Color.black.opacity(0.25)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 14)
+                .allowsHitTesting(false)
+        }
         .overlay(
             shape.strokeBorder(
                 LinearGradient(stops: [
@@ -425,7 +488,6 @@ public struct BladesDashboardView: View {
             )
         )
         .clipShape(shape)
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .frame(maxWidth: .infinity)
     }
 

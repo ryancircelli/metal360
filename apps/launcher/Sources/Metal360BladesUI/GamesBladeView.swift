@@ -138,7 +138,7 @@ public struct GamesBladeView: View {
         VStack(alignment: .leading, spacing: 10) {
             BladeSectionHeader(title: "Library", trailing: "\(viewModel.games.count) game\(viewModel.games.count == 1 ? "" : "s")")
             // Row spacing leaves room for each tile's reflection on the floor.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: isCompact ? 100 : 128), spacing: 12)], alignment: .leading, spacing: 24) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: isCompact ? 92 : 128), spacing: 12)], alignment: .leading, spacing: 24) {
                 ForEach(Array(viewModel.games.enumerated()), id: \.element.id) { index, game in
                     tile(game, index: index)
                 }
@@ -216,7 +216,7 @@ public struct GamesBladeView: View {
                         RadialGradient(colors: [Color.white.opacity(0.35), .clear], center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 160)
                         GeometryReader { geo in
                             AeroGlyph(symbol: "plus", size: min(min(geo.size.width, geo.size.height) * 0.42, 120), tilt: 0)
-                                .frame(width: geo.size.width, height: geo.size.height * 0.74)
+                                .frame(width: geo.size.width, height: geo.size.height * 0.7)
                         }
                     }
                 }

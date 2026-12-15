@@ -58,15 +58,29 @@ public enum BladesTheme {
 
     /// Glossy fill for primary buttons and play discs, darkest at the foot.
     public static func jewelFill(_ accent: Color) -> LinearGradient {
-        let stops: [Color]
+        LinearGradient(colors: jewelStops(accent), startPoint: .top, endPoint: .bottom)
+    }
+
+    /// The gel colours behind `jewelFill`, lightest first.
+    static func jewelStops(_ accent: Color) -> [Color] {
         switch accent {
-        case emerald: stops = [Color(hex: 0x9AE62E), Color(hex: 0x4FA816), Color(hex: 0x2F730B)]
-        case cobalt: stops = [Color(hex: 0x5CB8FF), Color(hex: 0x1D5EA8)]
-        case cyan: stops = [Color(hex: 0x4FDCEB), Color(hex: 0x12708A)]
-        case amber: stops = [Color(hex: 0xFFC757), Color(hex: 0xB9760F)]
-        default: stops = [accent, accent.opacity(0.75)]
+        case emerald: return [Color(hex: 0x9AE62E), Color(hex: 0x4FA816), Color(hex: 0x2F730B)]
+        case cobalt: return [Color(hex: 0x5CB8FF), Color(hex: 0x1D5EA8)]
+        case cyan: return [Color(hex: 0x4FDCEB), Color(hex: 0x12708A)]
+        case amber: return [Color(hex: 0xFFC757), Color(hex: 0xB9760F)]
+        default: return [accent, accent.opacity(0.75)]
         }
-        return LinearGradient(colors: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    /// The open blade's tab across its width: gel rounded like the spines, brightest down the middle.
+    static func tabGel(_ accent: Color) -> Gradient {
+        let stops = jewelStops(accent)
+        let light = stops[0], dark = stops[stops.count - 1]
+        return Gradient(stops: [
+            .init(color: dark, location: 0),
+            .init(color: light, location: 0.5),
+            .init(color: dark, location: 1),
+        ])
     }
 
     /// Text on a `jewelFill`. White everywhere; the drop shadow from `aeroText()` keeps it legible on the bright tops.
@@ -75,17 +89,20 @@ public enum BladesTheme {
     /// Floor seen past the sky's edge: the same reflective silver everywhere.
     public static let obsidian = Color(hex: 0x63666B)
 
-    /// Closed-blade aluminium from the outer edge to the lip facing the open blade:
-    /// brushed pearl silver, a bright specular ridge near the lip, then a soft graphite crease.
+    /// Closed-blade face across its width: moulded pearl-silver plastic, rounded like a cylinder,
+    /// with the specular highlight running down the middle.
     public static let spineMetal = Gradient(stops: [
-        .init(color: Color(hex: 0x8A939C), location: 0.00),
-        .init(color: Color(hex: 0xC3CAD1), location: 0.22),
-        .init(color: Color(hex: 0xE6EAEE), location: 0.48),
-        .init(color: Color(hex: 0xB9C1C8), location: 0.70),
-        .init(color: Color(hex: 0xFAFBFC), location: 0.82),
-        .init(color: Color(hex: 0xA4ADB5), location: 0.90),
-        .init(color: Color(hex: 0x4E565E), location: 1.00),
+        .init(color: Color(hex: 0x9DA4AC), location: 0.00),
+        .init(color: Color(hex: 0xCFD5DB), location: 0.24),
+        .init(color: Color(hex: 0xEEF1F4), location: 0.44),
+        .init(color: Color(hex: 0xFBFCFD), location: 0.52),
+        .init(color: Color(hex: 0xEEF1F4), location: 0.60),
+        .init(color: Color(hex: 0xCFD5DB), location: 0.80),
+        .init(color: Color(hex: 0x9DA4AC), location: 1.00),
     ])
+
+    /// The recessed shadow groove between neighbouring blades, from the face into the gap.
+    public static let spineGroove = Gradient(colors: [Color(hex: 0x2E3338), Color(hex: 0x161A1E)])
 
     /// Smoky translucent glass behind lists and cards; the sky and floor tint it from behind.
     public static let gunmetal = LinearGradient(
@@ -277,28 +294,36 @@ public struct CurvedBladePanel: InsettableShape {
     }
 }
 
-/// Metal shading that follows a `BladeSpineShape` bend: each scanline carries `gradient`
-/// from the outer edge to the edge facing the open blade, shifted along the curve.
+/// Shading that follows a `BladeSpineShape` bend. Each scanline, from the outer edge to the edge facing the
+/// open blade: `outer` points of plain edge colour (the part tucked under the screen edge), the rounded
+/// `gradient` face, then a `groove` of recessed shadow at the lip.
 struct CurvedMetalFill: View {
     let curve: CGFloat
     let gradient: Gradient
+    var groove: CGFloat = 0
+    var outer: CGFloat = 0
 
     var body: some View {
         Canvas { ctx, size in
             let c = max(-size.width * 0.45, min(curve, size.width * 0.45))
             let band = size.width - abs(c)
+            let face = max(band - groove - outer, 1)
             let base: CGFloat = c > 0 ? 0 : -c
             // The left-hand stack faces the open blade on its right, the right-hand stack on its left.
-            let stops = c > 0 ? gradient.stops : gradient.stops.reversed().map { .init(color: $0.color, location: 1 - $0.location) }
-            let shading = Gradient(stops: stops)
+            let edge = gradient.stops.first?.color ?? .gray
+            let grooveStops = c > 0 ? BladesTheme.spineGroove : Gradient(stops: BladesTheme.spineGroove.stops.reversed().map { .init(color: $0.color, location: 1 - $0.location) })
             var y: CGFloat = 0
             while y < size.height {
                 let t = y / max(size.height, 1)
                 let x = base + c * 4 * t * (1 - t)
-                ctx.fill(
-                    Path(CGRect(x: x, y: y, width: band, height: 2.5)),
-                    with: .linearGradient(shading, startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x + band, y: y))
-                )
+                let (outerX, faceX, grooveX) = c > 0 ? (x, x + outer, x + outer + face) : (x + groove + face, x + groove, x)
+                if outer > 0 { ctx.fill(Path(CGRect(x: outerX, y: y, width: outer, height: 2.5)), with: .color(edge)) }
+                ctx.fill(Path(CGRect(x: faceX, y: y, width: face, height: 2.5)),
+                         with: .linearGradient(gradient, startPoint: CGPoint(x: faceX, y: y), endPoint: CGPoint(x: faceX + face, y: y)))
+                if groove > 0 {
+                    ctx.fill(Path(CGRect(x: grooveX, y: y, width: groove, height: 2.5)),
+                             with: .linearGradient(grooveStops, startPoint: CGPoint(x: grooveX, y: y), endPoint: CGPoint(x: grooveX + groove, y: y)))
+                }
                 y += 2
             }
         }
@@ -531,16 +556,18 @@ struct AeroGlyph: View {
                 .init(color: Color(hex: 0xADE11D).opacity(0.65), location: 1),
             ], startPoint: .top, endPoint: .bottom))
             .rotationEffect(.degrees(tilt))
-        VStack(spacing: size * 0.04) {
-            glyph.shadow(color: .black.opacity(0.28), radius: 5, y: 4)
-            glyph
-                .scaleEffect(x: 1, y: -1)
-                .opacity(0.22)
-                .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
-                .frame(height: size * 0.42, alignment: .top)
-                .clipped()
-        }
-        .accessibilityHidden(true)
+        // The reflection hangs below without taking layout space, so the glyph itself centres in its container.
+        glyph.shadow(color: .black.opacity(0.28), radius: 5, y: 4)
+            .overlay(alignment: .bottom) {
+                glyph
+                    .scaleEffect(x: 1, y: -1)
+                    .opacity(0.22)
+                    .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                    .frame(height: size * 0.42, alignment: .top)
+                    .clipped()
+                    .alignmentGuide(.bottom) { _ in -size * 0.04 }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -745,14 +772,13 @@ struct BladeSectionHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Plain white type with a firm drop shadow and a soft glow, readable over both sky and silver floor.
     private func tab(_ text: String, weight: Font.Weight) -> some View {
         Text(text)
-            .font(BladesTheme.font(13, weight))
+            .font(BladesTheme.font(15, weight))
             .foregroundStyle(Color.white)
-            .aeroText()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .aeroGlass(cornerRadius: 5)
+            .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
+            .shadow(color: .black.opacity(0.35), radius: 6)
     }
 }
 
