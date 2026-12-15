@@ -452,6 +452,8 @@ public final class IOSGameSessionController: ObservableObject {
         activePlan = plan
         let diag = diagnostics
         diag?.log("launch requested: \(plan.gameID) (\(plan.displayName)) assets=\(plan.assetSource.rawValue) save=\(plan.saveState?.name ?? "-") forcePrecompile=\(forcePrecompileShaders)", category: "session")
+        diag?.log("engine: \(plan.executionKind == .universalVM ? "Zero-JIT VM" : "native AOT")", category: "session")
+        if let note = plan.executionNote { diag?.log(note, category: "session") }
         guard plan.isReady else {
             diag?.log("assets missing for \(plan.gameID); showing import banner", category: "session")
             state = .needsAssets(plan.missingAssetsMessage ?? "Import retail assets to play.")

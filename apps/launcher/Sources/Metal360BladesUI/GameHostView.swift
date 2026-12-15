@@ -85,12 +85,21 @@ public struct GameHostView: View {
 
             AchievementToastView(store: .shared)
 
-            VStack {
+            // Row 1 (FPS + VM badge, top-bar handle) stays clear of the top-center touch-layout button;
+            // row 2 (shader progress, toasts) sits below it so a wide pill can never run under that button.
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
-                    GameHUDPills(hud: session.hud, isRunning: isRunning, showHeadroom: viewModel.settings.video.showFPS)
+                    GameHUDPills(
+                        hud: session.hud, row: .status, isRunning: isRunning,
+                        showHeadroom: viewModel.settings.video.showFPS,
+                        isUniversalVM: plan?.executionKind == .universalVM)
                     Spacer(minLength: 0)
                     topBarOverlay
                 }
+                GameHUDPills(
+                    hud: session.hud, row: .notices, isRunning: isRunning,
+                    showHeadroom: false, isUniversalVM: false)
+                    .padding(.top, 4)
                 Spacer()
             }
             .padding(.top, 6)
@@ -481,35 +490,55 @@ public struct GameHostView: View {
     }
 }
 
-/// Top-left shader-compile and headroom pills. Observes only `session.hud`, so shader polls and 1 Hz headroom ticks
-/// redraw this view alone and never re-evaluate `GameHostView` or its touch overlay.
+/// Top-left HUD pills, split in two rows (see `GameHostView`). Observes only `session.hud`, so shader polls and 1 Hz
+/// headroom ticks redraw this view alone and never re-evaluate `GameHostView` or its touch overlay.
 private struct GameHUDPills: View {
+    enum Row { case status, notices }
+
     @ObservedObject var hud: IOSGameSessionController.HUDState
+    let row: Row
     let isRunning: Bool
     let showHeadroom: Bool
+    let isUniversalVM: Bool
 
     var body: some View {
-        HStack(alignment: .top) {
-            if isRunning && hud.isCompilingShaders {
-                shaderCompilePill
-                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
-            }
-            if let toast = hud.toast {
-                Text(toast)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
-                    .transition(.opacity)
-            }
-            if isRunning && showHeadroom,
-               let text = LiveFpsTelemetry.pillText(fps: hud.fpsTelemetry, headroom: hud.vmHeadroom) {
-                fpsPill(text, headroom: hud.vmHeadroom, upscale: hud.fpsTelemetry?.upscaleActive == true)
+        HStack(alignment: .top, spacing: 6) {
+            switch row {
+            case .status:
+                if isRunning && isUniversalVM { vmBadge }
+                if isRunning && showHeadroom,
+                   let text = LiveFpsTelemetry.pillText(fps: hud.fpsTelemetry, headroom: hud.vmHeadroom) {
+                    fpsPill(text, headroom: hud.vmHeadroom, upscale: hud.fpsTelemetry?.upscaleActive == true)
+                }
+            case .notices:
+                if isRunning && hud.isCompilingShaders {
+                    shaderCompilePill
+                        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
+                }
+                if let toast = hud.toast {
+                    Text(toast)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.black.opacity(0.6)))
+                        .transition(.opacity)
+                }
             }
         }
         .animation(.easeInOut(duration: 0.24), value: hud.isCompilingShaders)
         .animation(.easeInOut(duration: 0.24), value: hud.toast)
+    }
+
+    private var vmBadge: some View {
+        Text("VM")
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(Color.black)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BladesTheme.accent(for: .games)))
+            .allowsHitTesting(false)
+            .accessibilityLabel("Running on the Zero-JIT VM")
     }
 
     /// One pill: live FPS and VM headroom (`30→60 FPS · 4.6×`), tinted by headroom (green >=3.5x, yellow 2-3.5x, orange <2x).

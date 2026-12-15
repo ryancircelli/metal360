@@ -539,6 +539,16 @@ public enum ExecutionMode: String, Codable, CaseIterable, Identifiable, Sendable
     }
 }
 
+/// Global engine choice. `.forceUniversalVM` runs every title, even ones with a bundled AOT dylib,
+/// on the Universal Zero-JIT VM (`librexppc-vm.dylib`). A per-game `ExecutionMode` still wins.
+public enum ExecutionEngineMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case auto
+    case forceUniversalVM
+
+    public var id: String { rawValue }
+    public var label: String { self == .auto ? "Auto (AOT + VM Fallback)" : "Force Zero-JIT VM" }
+}
+
 /// Per-game settings overrides stored inside `LauncherSettings.gameOverrides`.
 /// Every field is optional (`nil` = inherit global `LauncherSettings` value).
 public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
@@ -660,6 +670,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var upscaleMode: UpscaleMode
     /// Metal internal render scale. Default 1.0x.
     public var metalRenderScale: RenderScalePreset
+    /// Global execution engine; per-game `executionMode` overrides take precedence.
+    public var executionEngine: ExecutionEngineMode
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -672,8 +684,10 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         hapticsEnabled: Bool = true,
         frameGeneration: Bool = false,
         upscaleMode: UpscaleMode = .off,
-        metalRenderScale: RenderScalePreset = .s100
+        metalRenderScale: RenderScalePreset = .s100,
+        executionEngine: ExecutionEngineMode = .auto
     ) {
+        self.executionEngine = executionEngine
         self.upscaleMode = upscaleMode
         self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
@@ -699,6 +713,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case frameGeneration
         case upscaleMode
         case metalRenderScale
+        case executionEngine
     }
 
     public init(from decoder: Decoder) throws {
@@ -722,6 +737,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         self.frameGeneration = try container.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? false
         self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? .off
         self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? .s100
+        self.executionEngine = (try? container.decodeIfPresent(ExecutionEngineMode.self, forKey: .executionEngine)) ?? .auto
     }
 
     /// Effective frame-generation setting for the game keyed by `titleKey` (per-game override, else global).

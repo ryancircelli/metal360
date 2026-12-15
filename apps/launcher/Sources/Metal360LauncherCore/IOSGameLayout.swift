@@ -716,6 +716,8 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
     public let launchModules: [String: URL]
     /// Which engine path runs this plan: the per-game AOT dylib or the universal zero-JIT VM.
     public let executionKind: IOSExecutionKind
+    /// Set when the global "Force Zero-JIT VM" choice could not be honored and the plan fell back to AOT.
+    public let executionNote: String?
 
     public init(
         gameID: String,
@@ -734,9 +736,11 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
         arguments: [String],
         environment: [String: String],
         launchModules: [String: URL] = [:],
-        executionKind: IOSExecutionKind = .nativeAOT
+        executionKind: IOSExecutionKind = .nativeAOT,
+        executionNote: String? = nil
     ) {
         self.executionKind = executionKind
+        self.executionNote = executionNote
         self.gameID = gameID
         self.displayName = displayName
         self.titleKey = titleKey
@@ -865,7 +869,16 @@ public struct IOSGameLaunchPlanner: Sendable {
             manifest = decoded
             aotBundled = fm.fileExists(atPath: aotDylibURL.path)
         }
-        let mode = settings.override(for: game).executionMode ?? .auto
+        var executionNote: String?
+        var requestedMode = settings.override(for: game).executionMode
+        if requestedMode == nil, settings.executionEngine == .forceUniversalVM {
+            if universalVMAvailable {
+                requestedMode = .universalVM
+            } else if !game.isUniversalVMOnly {
+                executionNote = "Force Zero-JIT VM is on but librexppc-vm is not bundled; running the native AOT build instead."
+            }
+        }
+        let mode = requestedMode ?? .auto
         guard let kind = Self.resolveExecution(mode: mode, aotBundled: aotBundled, universalVMAvailable: universalVMAvailable) else {
             let wantedAOT = mode == .nativeAOT || (mode == .auto && !game.isUniversalVMOnly)
             throw wantedAOT ? IOSGameSessionError.missingDylib(aotDylibURL) : .universalVMUnavailable
@@ -1000,7 +1013,8 @@ public struct IOSGameLaunchPlanner: Sendable {
             arguments: args,
             environment: env,
             launchModules: kind == .universalVM ? [:] : launchModuleURLs,
-            executionKind: kind
+            executionKind: kind,
+            executionNote: executionNote
         )
     }
 }

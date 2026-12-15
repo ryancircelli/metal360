@@ -121,6 +121,62 @@ final class UniversalVMTests: XCTestCase {
         XCTAssertThrowsError(try planner.plan(for: game, settings: settings, universalVMAvailable: false))
     }
 
+    private func bundledGame() throws -> GameEntry {
+        try bundleAOT(id: "nfsmw", titleID: "454107D9")
+        return GameEntry(
+            gameID: "nfsmw", titleId: "454107D9", displayName: "Bundled", bundleIdentifier: "x", version: "1",
+            source: .iOSModule(
+                manifestURL: layout.gameModulesURL.appendingPathComponent("nfsmw/GameModule.json"),
+                dylibURL: layout.frameworksURL.appendingPathComponent("libgame_nfsmw.dylib"),
+                assetsURL: layout.assetsRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
+    }
+
+    func testGlobalForceVMRoutesBundledGameToVMAndAutoKeepsAOT() throws {
+        let game = try bundledGame()
+        let planner = IOSGameLaunchPlanner(layout: layout)
+
+        let forced = try planner.plan(
+            for: game, settings: LauncherSettings(executionEngine: .forceUniversalVM), universalVMAvailable: true)
+        XCTAssertEqual(forced.executionKind, .universalVM)
+        XCTAssertEqual(forced.entrySymbol, "rex_ios_run_title_vm")
+        XCTAssertEqual(forced.dylibURL.lastPathComponent, "librexppc-vm.dylib")
+        XCTAssertNil(forced.executionNote)
+
+        let auto = try planner.plan(for: game, settings: LauncherSettings(executionEngine: .auto), universalVMAvailable: true)
+        XCTAssertEqual(auto.executionKind, .nativeAOT)
+        XCTAssertEqual(auto.dylibURL.lastPathComponent, "libgame_nfsmw.dylib")
+    }
+
+    func testGlobalForceVMFallsBackToAOTWithNoteWhenVMMissing() throws {
+        let game = try bundledGame()
+        let plan = try IOSGameLaunchPlanner(layout: layout).plan(
+            for: game, settings: LauncherSettings(executionEngine: .forceUniversalVM), universalVMAvailable: false)
+        XCTAssertEqual(plan.executionKind, .nativeAOT)
+        XCTAssertNotNil(plan.executionNote)
+    }
+
+    func testPerGameOverrideBeatsGlobalForceVM() throws {
+        let game = try bundledGame()
+        var settings = LauncherSettings(executionEngine: .forceUniversalVM)
+        settings.gameOverrides["454107D9"] = PerGameSettingsOverride(executionMode: .nativeAOT)
+        let plan = try IOSGameLaunchPlanner(layout: layout).plan(for: game, settings: settings, universalVMAvailable: true)
+        XCTAssertEqual(plan.executionKind, .nativeAOT)
+    }
+
+    func testExecutionEngineSettingCodable() throws {
+        XCTAssertEqual(LauncherSettings().executionEngine, .auto)
+        // Settings saved before the toggle existed, and unknown values, decode to .auto.
+        let old = try JSONDecoder().decode(LauncherSettings.self, from: Data(#"{"hapticsEnabled":false}"#.utf8))
+        XCTAssertEqual(old.executionEngine, .auto)
+        XCTAssertFalse(old.hapticsEnabled)
+        let bogus = try JSONDecoder().decode(LauncherSettings.self, from: Data(#"{"executionEngine":"warp"}"#.utf8))
+        XCTAssertEqual(bogus.executionEngine, .auto)
+        let round = try JSONDecoder().decode(
+            LauncherSettings.self, from: JSONEncoder().encode(LauncherSettings(executionEngine: .forceUniversalVM)))
+        XCTAssertEqual(round.executionEngine, .forceUniversalVM)
+        XCTAssertEqual(ExecutionEngineMode.allCases.map(\.label), ["Auto (AOT + VM Fallback)", "Force Zero-JIT VM"])
+    }
+
     func testResolveExecutionMatrix() {
         typealias P = IOSGameLaunchPlanner
         XCTAssertEqual(P.resolveExecution(mode: .auto, aotBundled: true, universalVMAvailable: true), .nativeAOT)
