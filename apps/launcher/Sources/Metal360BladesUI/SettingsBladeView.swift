@@ -200,6 +200,21 @@ public struct SettingsBladeView: View {
                         .buttonStyle(.plain)
                     }
                 }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Execution Engine")
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Picker("Execution Engine", selection: $viewModel.settings.executionEngine) {
+                            ForEach(ExecutionEngineMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    Text("Force Zero-JIT VM runs any game in the Universal PPC VM (librexppc-vm.dylib) instead of its bundled AOT dylib, so you can compare the two. A per-game Execution setting still wins.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
             }
         }
     }
