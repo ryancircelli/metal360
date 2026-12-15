@@ -9,6 +9,8 @@ public struct SettingsBladeView: View {
     private let accent = BladesTheme.accent(for: .settings)
     @State private var storageUsage = GameStorageBreakdown()
     @State private var freeBytes: UInt64?
+    @State private var showMultiplayer = false
+    @ObservedObject private var multiplayer = MultiplayerSessionState.shared
 
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
@@ -20,11 +22,33 @@ public struct SettingsBladeView: View {
                 videoCard
                 performanceCard
                 touchGamepadCard
+                multiplayerCard
                 libraryStorageCard
                 diagnosticsCard
             }
         }
         .onAppear(perform: refreshStorageOverview)
+        .sheet(isPresented: $showMultiplayer) { MultiplayerView() }
+    }
+
+    private var multiplayerCard: some View {
+        let env = multiplayer.launchEnvironmentOverrides()
+        return BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Play With Friends (System Link)", systemImage: "person.2.wave.2.fill")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    BladeActionButton("Set Up", systemImage: "person.2.fill", accent: accent) { showMultiplayer = true }
+                }
+                ForEach(env.keys.sorted(), id: \.self) { key in
+                    Text("\(key)=\(env[key] ?? "")")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+            }
+        }
     }
 
     private func refreshStorageOverview() {
