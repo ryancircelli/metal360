@@ -375,6 +375,30 @@ public struct GameSettingsView: View {
 
                 Divider().overlay(Color.white.opacity(0.08))
 
+                // Frame Generation (2x)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Frame Generation (2×)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Text("Global: \(viewModel.settings.frameGeneration ? "2×" : "Off")")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(BladesTheme.textSecondary)
+                    }
+                    Picker("Frame Generation (2×)", selection: frameGenBinding) {
+                        Text("Global (\(viewModel.settings.frameGeneration ? "2×" : "Off"))").tag(TriStateOverride.global)
+                        Text("Off").tag(TriStateOverride.off)
+                        Text("2×").tag(TriStateOverride.on)
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
                 // Precompile Shaders Before Play
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -788,6 +812,15 @@ public struct GameSettingsView: View {
             get: { TriStateOverride(boolValue: currentOverride.showFPS) },
             set: { newValue in
                 viewModel.updateGameOverride(for: liveGame) { $0.showFPS = newValue.boolValue }
+            }
+        )
+    }
+
+    private var frameGenBinding: Binding<TriStateOverride> {
+        Binding(
+            get: { TriStateOverride(boolValue: currentOverride.frameGeneration) },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.frameGeneration = newValue.boolValue }
             }
         )
     }

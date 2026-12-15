@@ -881,6 +881,8 @@ public struct IOSGameLaunchPlanner: Sendable {
         } else {
             env = ["METAL360_NO_DIALOG": "1", "METAL360_IOS_MODULE_DYLIB": dylibURL.path]
         }
+        // Always set so switching games with different overrides updates the engine on every launch.
+        env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
         env["METAL360_IOS_SUPPORT_DIR"] = supportURL.path
         env["METAL360_IOS_SAVEPOINTS_DIR"] = savepointsURL.path
         env["METAL360_IOS_ASSET_SOURCE"] = resolved.source.rawValue
