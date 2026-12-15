@@ -30,6 +30,14 @@ resolve to a bundled @rpath library (no absolute build paths, no stray LC_RPATHs
   pack_ios_game_ipa.py --standalone --base-ipa Metal360Launcher.ipa \
       --engine-dylib-dir out/ios-arm64/Release --game-module out/games/nfsmw \
       --embed-m360 nfsmw.m360 --output "Need for Speed Most Wanted.ipa"
+
+Universal mode (--universal-vm) packs the engine only, with no libgame_*.dylib: every .m360 the user imports runs on the
+zero-JIT interpreter (librexppc-vm.dylib) through the launcher's default Auto execution mode. Output defaults to
+Metal360-Universal.ipa.
+
+The null GPU and SDL3 audio backends are left out by default: no engine library links them, and on iOS the engine
+always loads rexgpu-xenos-metal (--gpu.driver=metal) and rexapu-coreaudio (audio "auto" on Apple). Pass
+--keep-fallback-backends to embed them anyway.
 """
 
 from __future__ import annotations
@@ -61,6 +69,15 @@ MACHO_MAGICS = {
     b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf",  # fat / fat64
 }
 SCRIPT_DIR = Path(__file__).resolve().parent
+# Plugin backends iOS never loads (see module docstring); skipped unless --keep-fallback-backends.
+FALLBACK_BACKENDS = ("librexgpu-xenos-null.dylib", "librexapu-sdl3.dylib")
+UNIVERSAL_VM_LIBS = ("librexppc-vm.dylib", "librexapu-coreaudio.dylib", "librexgpu-xenos-metal.dylib")
+# Exports a universal IPA cannot run without: {library: [symbol, ...]}.
+UNIVERSAL_VM_EXPORTS = {
+    "librexppc-vm.dylib": ["_rex_ios_run_title_vm"],
+    "librexbase.dylib": ["_rex_ios_set_backgrounded"],
+}
+UNIVERSAL_IPA_NAME = "Metal360-Universal.ipa"
 
 
 class PackError(Exception):
@@ -146,6 +163,10 @@ class MachOTools:
             args += ["-add_rpath", rp]
         if args:
             self._run("xcrun", "install_name_tool", *args, str(path))
+
+    def exports(self, path: Path) -> set[str]:
+        """Defined external symbols (`nm -gUj`), e.g. `_rex_ios_run_title_vm`."""
+        return set(self._run("xcrun", "nm", "-gUj", str(path)).split())
 
     def remove_signature(self, path: Path) -> None:
         # Unsigned output: Feather signs every Mach-O on device. Ignore files without a signature.
@@ -472,7 +493,8 @@ class Packer:
         if platform != PLATFORM_IOS:
             raise PackError(f"{label} {path.name} is not built for iphoneos (platform {platform})")
 
-    def collect_engine(self, engine_dir: Path) -> tuple[dict[str, Path], dict[str, str]]:
+    def collect_engine(self, engine_dir: Path, *, keep_fallback_backends: bool = False
+                       ) -> tuple[dict[str, Path], dict[str, str]]:
         """Returns ({embedded_name: source}, {alias_basename: embedded_name})."""
         if not engine_dir.is_dir():
             raise PackError(f"--engine-dylib-dir not found: {engine_dir}")
@@ -487,6 +509,9 @@ class Packer:
                 symlinks.append(path)
                 continue
             if not path.is_file():
+                continue
+            if path.name in FALLBACK_BACKENDS and not keep_fallback_backends:
+                self.log(f"   skip {path.name} (backend iOS never loads; --keep-fallback-backends embeds it)")
                 continue
             self.check_ios_arm64(path, "engine dylib")
             ident = self.tools.install_name(path) or path.name
@@ -514,7 +539,8 @@ class Packer:
             base = Path(dep).name
             target = base if base in embedded else aliases.get(base)
             if target is None:
-                raise PackError(f"{path.name}: dependency '{dep}' is not bundled in Frameworks/")
+                hint = " (pass --keep-fallback-backends)" if base in FALLBACK_BACKENDS else ""
+                raise PackError(f"{path.name}: dependency '{dep}' is not bundled in Frameworks/{hint}")
             wanted = f"@rpath/{target}"
             if dep != wanted:
                 changes[dep] = wanted
@@ -566,9 +592,15 @@ class Packer:
         display_name: str | None = None,
         icon: Path | None = None,
         embed_m360: Path | None = None,
+        universal_vm: bool = False,
+        keep_fallback_backends: bool = False,
     ) -> PackResult:
         if not base_ipa.is_file():
             raise PackError(f"--base-ipa not found: {base_ipa}")
+        if universal_vm and (game_modules or standalone):
+            raise PackError("--universal-vm packs no game modules and cannot be --standalone")
+        if universal_vm and engine_dir is None:
+            raise PackError("--universal-vm needs --engine-dylib-dir")
         modules = [load_game_module(p) for p in game_modules]
         if standalone and len(modules) != 1:
             raise PackError(f"--standalone needs exactly one --game-module (got {len(modules)})")
@@ -615,7 +647,11 @@ class Packer:
             aliases: dict[str, str] = {}
             if engine_dir is not None:
                 self.log(f"==> Collecting engine dylibs from {engine_dir}")
-                engine_libs, aliases = self.collect_engine(engine_dir)
+                engine_libs, aliases = self.collect_engine(engine_dir, keep_fallback_backends=keep_fallback_backends)
+            if universal_vm:
+                missing = [n for n in UNIVERSAL_VM_LIBS if n not in engine_libs]
+                if missing:
+                    raise PackError(f"--universal-vm: engine dir lacks {', '.join(missing)}")
 
             to_embed: dict[str, Path] = dict(engine_libs)
             for module in modules:
@@ -684,6 +720,11 @@ class Packer:
                 self.check_ios_arm64(dylib, "embedded dylib")
                 self.verify_links(dylib, frameworks)
             self.verify_links(executable, frameworks)
+            if universal_vm:
+                for lib, symbols in UNIVERSAL_VM_EXPORTS.items():
+                    missing = [s for s in symbols if s not in self.tools.exports(frameworks / lib)]
+                    if missing:
+                        raise PackError(f"--universal-vm: {lib} does not export {', '.join(missing)}")
 
             pack_manifest = {
                 "schema": 1,
@@ -707,7 +748,8 @@ class Packer:
                     {"name": p.name, "sha256": sha256(p)} for p in sorted(frameworks.glob("*.dylib"))
                 ],
                 "shaderSeedFiles": result.shader_seeds,
-                "entrySymbol": "rex_ios_run_title",
+                "entrySymbol": "rex_ios_run_title_vm" if universal_vm else "rex_ios_run_title",
+                "universalVM": universal_vm,
                 "touchABI": ["rex_touch_input_set", "rex_touch_input_clear"],
             }
             (app / "manifest.ios.json").write_text(json.dumps(pack_manifest, indent=2, sort_keys=True) + "\n",
@@ -773,6 +815,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--embed-m360", type=Path,
                     help="standalone: ship this .m360 inside the app as GameData/<TITLE_ID>.m360 (stored, uncompressed); "
                          "its meta/cover becomes the icon unless --icon is given")
+    ap.add_argument("--universal-vm", action="store_true",
+                    help=f"engine-only app with no game dylibs; imported .m360 files run on the zero-JIT VM "
+                         f"(default output {UNIVERSAL_IPA_NAME})")
+    ap.add_argument("--keep-fallback-backends", action="store_true",
+                    help="also embed " + " and ".join(FALLBACK_BACKENDS) + " (iOS never loads them)")
     ap.add_argument("--output", type=Path, help="output .ipa (default: next to base ipa, suffixed with game ids)")
     return ap.parse_args(argv)
 
@@ -789,7 +836,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.standalone and len(loaded) != 1:
                 raise PackError(f"--standalone needs exactly one --game-module (got {len(loaded)})")
             out_dir = args.base_ipa.parent if args.base_ipa else Path(tempfile.gettempdir()) / "metal360" / "launcher"
-            if args.standalone:
+            if args.universal_vm:
+                default_name = UNIVERSAL_IPA_NAME
+            elif args.standalone:
                 default_name = safe_filename(args.display_name or loaded[0].manifest["displayName"]) + ".ipa"
             else:
                 default_name = f"Metal360Launcher{''.join('-' + i for i in ids)}.ipa"
@@ -808,6 +857,8 @@ def main(argv: list[str] | None = None) -> int:
                 display_name=args.display_name,
                 icon=args.icon,
                 embed_m360=args.embed_m360,
+                universal_vm=args.universal_vm,
+                keep_fallback_backends=args.keep_fallback_backends,
             )
     except PackError as exc:
         print(f"error: {exc}", file=sys.stderr)

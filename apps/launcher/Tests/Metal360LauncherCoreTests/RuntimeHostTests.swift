@@ -2324,6 +2324,87 @@ extension RuntimeHostTests {
         }
     }
 
+    func testAllSavesBackupRoundTripSkipsCachesAndKeepsUnrelatedFiles() throws {
+        let support = tempRoot.appendingPathComponent("Documents/Metal360/Support", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("Documents/Metal360/Savepoints", isDirectory: true)
+        let files: [String: Data] = [
+            "415608C3/content/0000000000000000/profile.sav": Data((0..<5000).map { UInt8($0 % 251) }),
+            "415608C3/achievements/415608C3.json": Data(#"{"unlocked":[1,2]}"#.utf8),
+            "454107D9/content/E0000/career.sav": Data("career-41".utf8),
+        ]
+        for (rel, data) in files {
+            let url = support.appendingPathComponent(rel)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+        try fm.createDirectory(at: support.appendingPathComponent("415608C3/cache"), withIntermediateDirectories: true)
+        try Data(count: 64 * 1024).write(to: support.appendingPathComponent("415608C3/cache/shaders.binarchive"))
+        try fm.createDirectory(at: savepoints.appendingPathComponent("bo2"), withIntermediateDirectories: true)
+        let snap = Data((0..<3000).map { UInt8($0 % 13) })
+        try snap.write(to: savepoints.appendingPathComponent("bo2/slot1.rexsp"))
+
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.year = 2026; components.month = 12; components.day = 15; components.hour = 9; components.minute = 5
+        let zip = try SaveArchiveManager.exportAllSaves(
+            supportRoot: support, savepointsRoot: savepoints,
+            to: tempRoot.appendingPathComponent("exports"), date: try XCTUnwrap(components.date))
+        XCTAssertEqual(zip.lastPathComponent, "Metal360-Saves-20261215-0905.zip")
+        XCTAssertLessThan(GameStorageManager.fileSize(at: zip), 32 * 1024, "the shader cache must not be in the backup")
+
+        // Wipe the saves (app deleted / re-signed), keep one unrelated file that must survive the restore.
+        try fm.removeItem(at: support)
+        try fm.removeItem(at: savepoints)
+        let unrelated = support.appendingPathComponent("4D5307E6/content/other.sav")
+        try fm.createDirectory(at: unrelated.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("keep me".utf8).write(to: unrelated)
+
+        XCTAssertEqual(try SaveArchiveManager.restoreAllSaves(from: zip, supportRoot: support, savepointsRoot: savepoints), 4)
+        for (rel, data) in files {
+            XCTAssertEqual(try Data(contentsOf: support.appendingPathComponent(rel)), data, rel)
+        }
+        XCTAssertEqual(try Data(contentsOf: savepoints.appendingPathComponent("bo2/slot1.rexsp")), snap)
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data("keep me".utf8))
+        XCTAssertFalse(fm.fileExists(atPath: support.appendingPathComponent("415608C3/cache").path))
+
+        let empty = tempRoot.appendingPathComponent("empty", isDirectory: true)
+        try fm.createDirectory(at: empty.appendingPathComponent("Support/415608C3/cache"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try SaveArchiveManager.exportAllSaves(
+            supportRoot: empty.appendingPathComponent("Support"), savepointsRoot: empty.appendingPathComponent("Savepoints"), to: empty
+        )) { XCTAssertEqual($0 as? SaveArchiveManager.ArchiveError, .nothingToExport) }
+    }
+
+    func testAllSavesRestoreRejectsZipSlipAndIgnoresCache() throws {
+        let support = tempRoot.appendingPathComponent("Support", isDirectory: true)
+        let savepoints = tempRoot.appendingPathComponent("Savepoints", isDirectory: true)
+        for evil in ["Support/415608C3/../../../escaped.sav", "/Support/415608C3/abs.sav", "Savepoints\\..\\..\\escaped.sav"] {
+            let zip = tempRoot.appendingPathComponent("evil.zip")
+            try writeStoredZip([("Support/415608C3/good.sav", Data("good".utf8)), (evil, Data("evil".utf8))], to: zip)
+            XCTAssertThrowsError(try SaveArchiveManager.restoreAllSaves(from: zip, supportRoot: support, savepointsRoot: savepoints)) {
+                XCTAssertEqual($0 as? SaveArchiveManager.ArchiveError, .unsafePath(evil))
+            }
+            XCTAssertFalse(fm.fileExists(atPath: support.path), "nothing is written when any entry is unsafe")
+            XCTAssertFalse(fm.fileExists(atPath: tempRoot.appendingPathComponent("escaped.sav").path))
+        }
+
+        // Hand-made archive without the top folder: cache entries and unknown folders are ignored.
+        let clean = tempRoot.appendingPathComponent("clean.zip")
+        try writeStoredZip([
+            ("Support/415608C3/good.sav", Data("good".utf8)),
+            ("Support/415608C3/cache/shaders.bin", Data("cache".utf8)),
+            ("Assets/415608C3.m360", Data("no".utf8)),
+            ("Savepoints/bo2/slot.rexsp", Data("snap".utf8)),
+        ], to: clean)
+        XCTAssertEqual(try SaveArchiveManager.restoreAllSaves(from: clean, supportRoot: support, savepointsRoot: savepoints), 2)
+        XCTAssertFalse(fm.fileExists(atPath: support.appendingPathComponent("415608C3/cache").path))
+
+        let junk = tempRoot.appendingPathComponent("junk.zip")
+        try writeStoredZip([("readme.txt", Data("hi".utf8))], to: junk)
+        XCTAssertThrowsError(try SaveArchiveManager.restoreAllSaves(from: junk, supportRoot: support, savepointsRoot: savepoints)) {
+            XCTAssertEqual($0 as? SaveArchiveManager.ArchiveError, .invalidArchive("no Support/ or Savepoints/ files"))
+        }
+    }
+
     /// Minimal stored-only zip writer so tests can craft hostile entry names.
     private func writeStoredZip(_ files: [(name: String, data: Data)], to url: URL) throws {
         func le16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }

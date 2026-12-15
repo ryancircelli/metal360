@@ -2,6 +2,10 @@
 
 import Metal360LauncherCore
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
 /// Blade 4: Video defaults, Quiet/Performance profiles, Virtual Touch Gamepad layout, and library paths / Files import.
 public struct SettingsBladeView: View {
@@ -10,6 +14,10 @@ public struct SettingsBladeView: View {
     @State private var storageUsage = GameStorageBreakdown()
     @State private var freeBytes: UInt64?
     @State private var showMultiplayer = false
+    /// File handed to the share sheet (diagnostics bundle or saves backup).
+    @State private var shareURL: URL?
+    @State private var showBackupImporter = false
+    @State private var pendingRestoreURL: URL?
     @ObservedObject private var multiplayer = MultiplayerSessionState.shared
 
     public init(viewModel: BladesLauncherViewModel) {
@@ -28,12 +36,80 @@ public struct SettingsBladeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 #endif
                 libraryStorageCard
+                #if os(iOS)
+                saveBackupCard
+                #endif
                 diagnosticsCard
             }
         }
         .onAppear(perform: refreshStorageOverview)
         .sheet(isPresented: $showMultiplayer) { MultiplayerView() }
+        #if os(iOS)
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL {
+                ActivityShareSheet(url: shareURL)
+            }
+        }
+        .fileImporter(isPresented: $showBackupImporter, allowedContentTypes: [.zip]) { result in
+            switch result {
+            case .success(let url): pendingRestoreURL = url
+            case .failure(let error): viewModel.errorMessage = "Saves restore failed: \(error.localizedDescription)"
+            }
+        }
+        .confirmationDialog(
+            "Restore saves from \(pendingRestoreURL?.lastPathComponent ?? "backup")?",
+            isPresented: Binding(get: { pendingRestoreURL != nil }, set: { if !$0 { pendingRestoreURL = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Restore & Replace", role: .destructive) {
+                if let url = pendingRestoreURL {
+                    viewModel.restoreAllSavesBackup(from: url)
+                    refreshStorageOverview()
+                }
+                pendingRestoreURL = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRestoreURL = nil }
+        } message: {
+            Text("Saves in the backup replace the same files on this device. Other saves are kept.")
+        }
+        #endif
     }
+
+    /// Opens the share sheet (iOS) or reveals the file in Finder (macOS).
+    private func share(_ url: URL?) {
+        guard let url else { return }
+        #if os(iOS)
+        shareURL = url
+        #else
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        #endif
+    }
+
+    #if os(iOS)
+    /// Sideloaded builds have no iCloud entitlement, so deleting or re-signing the app can lose saves.
+    private var saveBackupCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Save Backup", systemImage: "externaldrive.badge.timemachine")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                Text("Back up every game's saves, profiles, achievements and savepoints to one small .zip (shader caches skipped). Keep it in Files or iCloud Drive before deleting or re-signing the app.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    BladeActionButton("Export Saves Backup (.zip)", systemImage: "square.and.arrow.up", accent: accent) {
+                        share(viewModel.exportAllSavesBackup())
+                    }
+                    BladeActionButton("Restore Saves Backup", systemImage: "square.and.arrow.down", accent: accent, isPrimary: false) {
+                        showBackupImporter = true
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    #endif
 
     private var multiplayerCard: some View {
         let env = multiplayer.launchEnvironmentOverrides()
@@ -92,6 +168,14 @@ public struct SettingsBladeView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(BladesTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                BladeActionButton(
+                    "Share Latest Log & Crash",
+                    systemImage: "square.and.arrow.up.on.square",
+                    accent: accent,
+                    isDisabled: viewModel.diagnostics == nil
+                ) {
+                    share(viewModel.makeDiagnosticExport())
+                }
                 HStack(spacing: 10) {
                     DiagnosticExportControls(viewModel: viewModel, title: "Export / Save Latest Log to iCloud")
                     BladeActionButton("View Log", systemImage: "doc.text.magnifyingglass", accent: accent, isPrimary: false) {
@@ -126,6 +210,21 @@ public struct SettingsBladeView: View {
                     Toggle("Frame Generation (2×)", isOn: $viewModel.settings.frameGeneration)
                         .foregroundStyle(BladesTheme.textPrimary)
                     Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Refresh Rate")
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        Picker("Refresh Rate", selection: $viewModel.settings.guestRefreshRate) {
+                            ForEach(GuestRefreshRate.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    Text("120 Hz lets titles that pace to the display run at 60 FPS. Applies on next launch.")
                         .font(.system(size: 11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }

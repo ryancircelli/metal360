@@ -77,12 +77,16 @@ public enum SaveArchiveManager {
         try JSONEncoder().encode(Manifest(titleID: titleID))
             .write(to: staging.appendingPathComponent(manifestName))
 
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent(exportFileName(titleID: titleID, date: date))
+        return try zipDirectory(staging, to: directory.appendingPathComponent(exportFileName(titleID: titleID, date: date)), fileManager: fm)
+    }
+
+    /// Zips `source` (the folder itself becomes the archive's top folder) to `destination`, replacing it.
+    private static func zipDirectory(_ source: URL, to destination: URL, fileManager fm: FileManager) throws -> URL {
+        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         var coordinationError: NSError?
         var copyError: Error?
         // `.forUploading` on a directory makes the system write a zip of it (Foundation, no dependencies).
-        NSFileCoordinator().coordinate(readingItemAt: staging, options: .forUploading, error: &coordinationError) { zipURL in
+        NSFileCoordinator().coordinate(readingItemAt: source, options: .forUploading, error: &coordinationError) { zipURL in
             do {
                 if fm.fileExists(atPath: destination.path) {
                     try fm.removeItem(at: destination)
@@ -138,7 +142,14 @@ public enum SaveArchiveManager {
             }
         }
         guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no support/ or savepoints/ files") }
+        let count = try install(routed, fileManager: fm)
+        CloudSaveSync.syncInBackground(titleKey: titleID, localDirectory: supportURL) // push restored saves to iCloud
+        return count
+    }
 
+    /// Stages every file in scratch first (so a bad entry writes nothing), then moves each into place,
+    /// replacing only files with the same path.
+    private static func install(_ routed: [(root: URL, relative: [String], data: Data)], fileManager fm: FileManager) throws -> Int {
         let scratch = fm.temporaryDirectory.appendingPathComponent("metal360-save-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: scratch) }
         var staged: [(source: URL, destination: URL)] = []
@@ -160,8 +171,86 @@ public enum SaveArchiveManager {
             }
             try fm.moveItem(at: item.source, to: item.destination)
         }
-        CloudSaveSync.syncInBackground(titleKey: titleID, localDirectory: supportURL) // push restored saves to iCloud
         return staged.count
+    }
+
+    // MARK: All-games backup
+
+    /// `Metal360-Saves-YYYYMMDD-HHMM.zip`.
+    public static func backupFileName(date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        return "Metal360-Saves-\(formatter.string(from: date)).zip"
+    }
+
+    /// Backs up every game's saves: `Support/` (profiles, title saves, achievements; each `<title>/cache/` skipped)
+    /// and `Savepoints/` into `Metal360-Saves-<stamp>/{Support,Savepoints}/…` inside a zip written to `directory`.
+    public static func exportAllSaves(
+        supportRoot: URL,
+        savepointsRoot: URL,
+        to directory: URL,
+        date: Date = Date(),
+        fileManager fm: FileManager = .default
+    ) throws -> URL {
+        let name = backupFileName(date: date)
+        let scratch = fm.temporaryDirectory.appendingPathComponent("metal360-backup-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let staging = scratch.appendingPathComponent((name as NSString).deletingPathExtension, isDirectory: true)
+
+        var copied = 0
+        func children(_ url: URL) -> [URL] {
+            (try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        }
+        func copy(_ source: URL, to dest: URL) throws {
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: dest)
+            copied += 1
+        }
+        let supportDest = staging.appendingPathComponent("Support", isDirectory: true)
+        for title in children(supportRoot) {
+            guard (try? title.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+                try copy(title, to: supportDest.appendingPathComponent(title.lastPathComponent))
+                continue
+            }
+            for child in children(title) where child.lastPathComponent.lowercased() != "cache" {
+                try copy(child, to: supportDest.appendingPathComponent(title.lastPathComponent).appendingPathComponent(child.lastPathComponent))
+            }
+        }
+        for child in children(savepointsRoot) {
+            try copy(child, to: staging.appendingPathComponent("Savepoints", isDirectory: true).appendingPathComponent(child.lastPathComponent))
+        }
+        guard copied > 0 else { throw ArchiveError.nothingToExport }
+        return try zipDirectory(staging, to: directory.appendingPathComponent(name), fileManager: fm)
+    }
+
+    /// Restores an `exportAllSaves` zip into `supportRoot` / `savepointsRoot`. Only files in the archive are written
+    /// (same-path files replaced, everything else left alone); `cache/` entries are ignored and any unsafe path
+    /// rejects the whole archive before anything is written. Returns the number of files restored.
+    @discardableResult
+    public static func restoreAllSaves(
+        from zipURL: URL,
+        supportRoot: URL,
+        savepointsRoot: URL,
+        fileManager fm: FileManager = .default
+    ) throws -> Int {
+        let roots = ["support": supportRoot, "savepoints": savepointsRoot]
+        var routed: [(root: URL, relative: [String], data: Data)] = []
+        for entry in try ZipReader.readEntries(at: zipURL) {
+            guard var comps = safeRelativeComponents(entry.path) else { throw ArchiveError.unsafePath(entry.path) }
+            guard entry.isFile, comps.first != "__MACOSX" else { continue }
+            // Drop the `Metal360-Saves-<stamp>/` top folder (absent in hand-made archives).
+            if comps.count > 2, roots[comps[0].lowercased()] == nil, roots[comps[1].lowercased()] != nil {
+                comps.removeFirst()
+            }
+            let head = comps[0].lowercased()
+            guard comps.count > 1, let root = roots[head] else { continue }
+            let relative = Array(comps.dropFirst())
+            if head == "support", relative.count > 2, relative[1].lowercased() == "cache" { continue }
+            routed.append((root, relative, entry.data))
+        }
+        guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no Support/ or Savepoints/ files") }
+        return try install(routed, fileManager: fm)
     }
 
     /// Splits a zip entry name into safe components; `nil` for absolute paths, drive letters or any `..` (zip-slip).

@@ -522,6 +522,16 @@ public enum RenderScalePreset: String, Codable, CaseIterable, Identifiable, Send
     public var label: String { rawValue + "x" }
 }
 
+/// Refresh rate the guest title sees (`ui.video_mode_refresh_rate`). 120 Hz unlocks 60 FPS in titles that pace to it.
+public enum GuestRefreshRate: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case hz60 = 60
+    case hz120 = 120
+
+    public var id: Int { rawValue }
+    public var label: String { self == .hz60 ? "60 Hz (Console Default)" : "120 Hz (60 FPS Unlock)" }
+    public var shortLabel: String { "\(rawValue) Hz" }
+}
+
 /// How an iOS title is executed: the bundled per-game AOT dylib, or the universal zero-JIT interpreter.
 public enum ExecutionMode: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Native AOT when a game dylib is bundled, else Universal VM.
@@ -570,6 +580,8 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     public var metalRenderScale: RenderScalePreset?
     /// Execution mode override: `nil` = `.auto`.
     public var executionMode: ExecutionMode?
+    /// Guest refresh rate override: `nil` = inherit global `LauncherSettings.guestRefreshRate`.
+    public var guestRefreshRate: GuestRefreshRate?
 
     public init(
         showFPS: Bool? = nil,
@@ -580,9 +592,11 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         frameGeneration: Bool? = nil,
         upscaleMode: UpscaleMode? = nil,
         metalRenderScale: RenderScalePreset? = nil,
-        executionMode: ExecutionMode? = nil
+        executionMode: ExecutionMode? = nil,
+        guestRefreshRate: GuestRefreshRate? = nil
     ) {
         self.executionMode = executionMode
+        self.guestRefreshRate = guestRefreshRate
         self.upscaleMode = upscaleMode
         self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
@@ -594,7 +608,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration, upscaleMode, metalRenderScale, executionMode
+        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration, upscaleMode, metalRenderScale, executionMode, guestRefreshRate
     }
 
     public init(from decoder: Decoder) throws {
@@ -614,6 +628,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? nil
         self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? nil
         self.executionMode = (try? container.decodeIfPresent(ExecutionMode.self, forKey: .executionMode)) ?? nil
+        self.guestRefreshRate = (try? container.decodeIfPresent(GuestRefreshRate.self, forKey: .guestRefreshRate)) ?? nil
     }
 
     public var isEmpty: Bool {
@@ -626,6 +641,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
             && upscaleMode == nil
             && metalRenderScale == nil
             && executionMode == nil
+            && guestRefreshRate == nil
     }
 
     /// Maps `touchControlsOverride` (`"always"` / `"hidden"` / `nil`) to an optional in-game visibility override.
@@ -672,6 +688,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var metalRenderScale: RenderScalePreset
     /// Global execution engine; per-game `executionMode` overrides take precedence.
     public var executionEngine: ExecutionEngineMode
+    /// Refresh rate the guest sees. Default 60 Hz (console default).
+    public var guestRefreshRate: GuestRefreshRate
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -685,9 +703,11 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         frameGeneration: Bool = false,
         upscaleMode: UpscaleMode = .off,
         metalRenderScale: RenderScalePreset = .s100,
-        executionEngine: ExecutionEngineMode = .auto
+        executionEngine: ExecutionEngineMode = .auto,
+        guestRefreshRate: GuestRefreshRate = .hz60
     ) {
         self.executionEngine = executionEngine
+        self.guestRefreshRate = guestRefreshRate
         self.upscaleMode = upscaleMode
         self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
@@ -714,6 +734,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case upscaleMode
         case metalRenderScale
         case executionEngine
+        case guestRefreshRate
     }
 
     public init(from decoder: Decoder) throws {
@@ -738,6 +759,7 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? .off
         self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? .s100
         self.executionEngine = (try? container.decodeIfPresent(ExecutionEngineMode.self, forKey: .executionEngine)) ?? .auto
+        self.guestRefreshRate = (try? container.decodeIfPresent(GuestRefreshRate.self, forKey: .guestRefreshRate)) ?? .hz60
     }
 
     /// Effective frame-generation setting for the game keyed by `titleKey` (per-game override, else global).
@@ -751,6 +773,13 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
 
     public func effectiveMetalRenderScale(for titleKey: String) -> RenderScalePreset {
         gameOverrides[titleKey]?.metalRenderScale ?? metalRenderScale
+    }
+
+    /// Engine cvar `ui.video_mode_refresh_rate` (rexglue reads `REX_CVAR_<SECTION>_<NAME>`).
+    public static let refreshRateEnvKey = "REX_CVAR_UI_VIDEO_MODE_REFRESH_RATE"
+
+    public func effectiveGuestRefreshRate(for titleKey: String) -> GuestRefreshRate {
+        gameOverrides[titleKey]?.guestRefreshRate ?? guestRefreshRate
     }
 
     /// Engine env for MetalFX upscaling + Metal render scale (always set so per-game switches take effect).

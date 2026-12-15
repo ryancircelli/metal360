@@ -78,6 +78,7 @@ public struct LaunchSpecBuilder: Sendable {
         let showFPSValue = effectiveVideo.showFPS ? "true" : "false"
         env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
         env.merge(settings.upscaleEnvironment(for: game.titleKey)) { _, new in new }
+        env[LauncherSettings.refreshRateEnvKey] = String(settings.effectiveGuestRefreshRate(for: game.titleKey).rawValue)
         env.merge(MultiplayerSessionState.shared.launchEnvironmentOverrides()) { _, new in new }
         if case .iOSModule(_, _, let assetsURL?, _) = game.source {
             // Only patches whose header hash matches this executable are exported (iOS builds reach here too).
