@@ -5,6 +5,9 @@ import Foundation
 #if canImport(Darwin)
 import Darwin
 #endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// `extern "C" int rex_ios_run_title(int argc, char** argv)` from `REX_TITLE_DYLIB`.
 public typealias RexIOSRunTitleFunction = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
@@ -56,6 +59,20 @@ public struct DlopenGameModuleLoader: GameModuleLoading {
     public func loadEntry(dylibURL: URL, symbol: String) throws -> RexIOSRunTitleFunction {
         try loadModule(dylibURL: dylibURL, symbol: symbol).entry
     }
+}
+
+/// App foreground transitions that matter to a running title.
+public enum IOSAppLifecycleEvent: Equatable, Sendable {
+    case willResignActive
+    case didEnterBackground
+    case didBecomeActive
+}
+
+/// Removes its `NotificationCenter` observers when the owning session goes away.
+private final class LifecycleObservers {
+    private var tokens: [NSObjectProtocol] = []
+    func add(_ token: NSObjectProtocol) { tokens.append(token) }
+    deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
 }
 
 /// Owns the lifecycle of one embedded title running inside the iOS host process.
@@ -160,6 +177,9 @@ public final class IOSGameSessionController: ObservableObject {
     private let shutdownWatchdogTimeout: TimeInterval
     private let watchdogTerminationHandler: @Sendable () -> Void
     private var titleStarted = false
+    /// `true` while the engine has been told the app is in the background and must be told it is back.
+    public private(set) var isBackgroundPauseActive = false
+    private let lifecycleObservers = LifecycleObservers()
     private var isShaderSeedWarming = false
     private var shaderHideTask: Task<Void, Never>?
     private var shaderPollTask: Task<Void, Never>?
@@ -193,6 +213,44 @@ public final class IOSGameSessionController: ObservableObject {
         self.shaderPollInterval = max(0.02, shaderPollInterval)
         self.shutdownWatchdogTimeout = max(0.05, shutdownWatchdogTimeout)
         self.watchdogTerminationHandler = watchdogTerminationHandler
+        observeAppLifecycle()
+    }
+
+    private func observeAppLifecycle() {
+        #if canImport(UIKit) && !os(watchOS)
+        let center = NotificationCenter.default
+        let events: [(Notification.Name, IOSAppLifecycleEvent)] = [
+            (UIApplication.willResignActiveNotification, .willResignActive),
+            (UIApplication.didEnterBackgroundNotification, .didEnterBackground),
+            (UIApplication.didBecomeActiveNotification, .didBecomeActive),
+        ]
+        for (name, event) in events {
+            lifecycleObservers.add(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleLifecycle(event) }
+            })
+        }
+        #endif
+    }
+
+    /// Pauses the engine's Metal work while a title runs and the app is not active; resumes it when the app is
+    /// active again. A no-op on engines without `rex_ios_set_backgrounded`.
+    public func handleLifecycle(_ event: IOSAppLifecycleEvent) {
+        switch event {
+        case .willResignActive, .didEnterBackground:
+            guard isRunning, !isShuttingDown, !isBackgroundPauseActive, bridge.hasBackgroundedHook else { return }
+            isBackgroundPauseActive = bridge.setBackgrounded(true)
+            if isBackgroundPauseActive { diagnostics?.log("app inactive: engine background pause on", category: "session") }
+        case .didBecomeActive:
+            clearBackgroundPause()
+        }
+    }
+
+    /// Always leaves the engine un-paused, so a quit or a finished title never waits on a paused renderer.
+    private func clearBackgroundPause() {
+        guard isBackgroundPauseActive else { return }
+        isBackgroundPauseActive = false
+        bridge.setBackgrounded(false)
+        diagnostics?.log("app active: engine background pause off", category: "session")
     }
 
     /// Parsed `[shader-seed]` progress events from `MetalPipelineCache::LoadShaderSeed()`.
@@ -422,6 +480,7 @@ public final class IOSGameSessionController: ObservableObject {
             "in-app shutdown requested via rex_ios_request_shutdown (watchdog=\(String(format: "%.1f", shutdownWatchdogTimeout))s)",
             category: "session"
         )
+        clearBackgroundPause()
         _ = bridge.requestShutdown()
 
         cancelShutdownWatchdog()
@@ -662,6 +721,7 @@ public final class IOSGameSessionController: ObservableObject {
                     self.isShuttingDown = false
                     self.cancelShutdownWatchdog()
                     self.stopShaderCompileMonitor()
+                    self.clearBackgroundPause()
                     self.headroomMonitor?.stop()
                     self.headroomMonitor = nil
                     self.vmHeadroom = nil
@@ -716,6 +776,7 @@ public final class IOSGameSessionController: ObservableObject {
         guard !isRunning else { return }
         cancelShutdownWatchdog()
         isShuttingDown = false
+        clearBackgroundPause()
         stopShaderCompileMonitor()
         diagnostics?.onOutputLine = nil
         bridge.clearTouchState()

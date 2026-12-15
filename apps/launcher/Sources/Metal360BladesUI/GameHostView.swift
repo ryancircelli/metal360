@@ -339,7 +339,8 @@ public struct GameHostView: View {
 
             pillButton(
                 systemImage: "speedometer",
-                label: viewModel.settings.video.showFPS ? "Disable FPS Counter (next launch)" : "Enable FPS Counter (next launch)",
+                label: viewModel.settings.video.showFPS ? "Hide FPS & Headroom" : "Show FPS & Headroom",
+                title: "FPS",
                 highlighted: viewModel.settings.video.showFPS
             ) {
                 viewModel.settings.video.showFPS.toggle()
@@ -452,13 +453,19 @@ public struct GameHostView: View {
         }
     }
 
-    private func pillButton(systemImage: String, label: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
+    private func pillButton(systemImage: String, label: String, title: String? = nil, highlighted: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(highlighted ? Color.black : Color.white)
-                .frame(width: 26, height: 22)
-                .background(Capsule().fill(highlighted ? BladesTheme.accent(for: .games) : Color.white.opacity(0.14)))
+            HStack(spacing: 3) {
+                Image(systemName: systemImage)
+                if let title {
+                    Text(title).font(.system(size: 10, weight: .bold, design: .rounded))
+                }
+            }
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(highlighted ? Color.black : Color.white)
+            .padding(.horizontal, title == nil ? 0 : 6)
+            .frame(minWidth: 26, minHeight: 22)
+            .background(Capsule().fill(highlighted ? BladesTheme.accent(for: .games) : Color.white.opacity(0.14)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

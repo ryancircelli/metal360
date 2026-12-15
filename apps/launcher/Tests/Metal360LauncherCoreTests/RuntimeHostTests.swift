@@ -160,6 +160,20 @@ private let fakeRunTitle: RexIOSRunTitleFunction = { argc, argv in
     return 7
 }
 
+nonisolated(unsafe) private var fakeBackgroundedCalls: [Bool] = []
+nonisolated(unsafe) private var fakeBlockedTitleGate = DispatchSemaphore(value: 0)
+private let fakeSetBackgrounded: Metal360RuntimeBridge.IOSSetBackgroundedFunction = { flag in
+    fakeABILock.withLock { fakeBackgroundedCalls.append(flag) }
+}
+private let fakeRunTitleBlocked: RexIOSRunTitleFunction = { _, _ in
+    fakeBlockedTitleGate.wait()
+    return 0
+}
+
+private struct BlockedTitleLoader: GameModuleLoading {
+    func loadEntry(dylibURL: URL, symbol: String) throws -> RexIOSRunTitleFunction { fakeRunTitleBlocked }
+}
+
 private final class FakeResolver: RuntimeSymbolResolving, @unchecked Sendable {
     var symbols: [String: UnsafeMutableRawPointer] = [:]
     var openedPaths: [String] = []
@@ -654,6 +668,67 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertThrowsError(try session.start(plan)) { error in
             XCTAssertEqual(error as? IOSGameSessionError, .titleAlreadyRanThisProcess)
         }
+    }
+
+    @MainActor
+    func testBackgroundPauseFollowsAppLifecycleAndClearsBeforeExit() async throws {
+        let layout = try makeLayout()
+        try writeSyntheticM360(
+            to: layout.assetsRootURL.appendingPathComponent("nfsmw.m360"),
+            gameID: "nfsmw",
+            titleID: "454107D9",
+            displayName: "Need for Speed: Most Wanted",
+            entries: [("game", "default.xex", Data("XEX2".utf8))]
+        )
+        let plan = try IOSGameLaunchPlanner(layout: layout).plan(for: try XCTUnwrap(scan(layout).first))
+
+        func makeSession(withHook: Bool) -> IOSGameSessionController {
+            let resolver = FakeResolver()
+            resolver.symbols = FakeResolver.touchABI()
+            if withHook {
+                resolver.symbols[Metal360RuntimeSymbol.iosSetBackgrounded] =
+                    unsafeBitCast(fakeSetBackgrounded, to: UnsafeMutableRawPointer.self)
+            }
+            return IOSGameSessionController(
+                bridge: Metal360RuntimeBridge(resolver: resolver), loader: BlockedTitleLoader(),
+                diagnostics: nil, startupFailureWindow: 0)
+        }
+        func calls() -> [Bool] { fakeABILock.withLock { fakeBackgroundedCalls } }
+        fakeABILock.withLock { fakeBackgroundedCalls = [] }
+        fakeBlockedTitleGate = DispatchSemaphore(value: 0)
+
+        // Not running: nothing to pause.
+        let idle = makeSession(withHook: true)
+        idle.handleLifecycle(.didEnterBackground)
+        XCTAssertFalse(idle.isBackgroundPauseActive)
+
+        // An engine without the hook: the lifecycle events are a harmless no-op.
+        let legacy = makeSession(withHook: false)
+        try legacy.start(plan)
+        XCTAssertFalse(legacy.bridge.hasBackgroundedHook)
+        legacy.handleLifecycle(.willResignActive)
+        XCTAssertFalse(legacy.isBackgroundPauseActive)
+        fakeBlockedTitleGate.signal()
+        for _ in 0..<200 where legacy.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(calls().isEmpty)
+
+        // With the hook: pause once per background stretch, resume on active, and never exit still paused.
+        fakeBlockedTitleGate = DispatchSemaphore(value: 0)
+        let session = makeSession(withHook: true)
+        try session.start(plan)
+        XCTAssertTrue(session.bridge.hasBackgroundedHook)
+        session.handleLifecycle(.willResignActive)
+        session.handleLifecycle(.didEnterBackground)
+        XCTAssertEqual(calls(), [true], "resign + background sends a single pause")
+        session.handleLifecycle(.didBecomeActive)
+        session.handleLifecycle(.didBecomeActive)
+        XCTAssertEqual(calls(), [true, false])
+        session.handleLifecycle(.didEnterBackground)
+        XCTAssertTrue(session.isBackgroundPauseActive)
+        fakeBlockedTitleGate.signal()
+        for _ in 0..<200 where session.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(calls(), [true, false, true, false], "the title never ends while the engine is paused")
+        XCTAssertFalse(session.isBackgroundPauseActive)
     }
 
     @MainActor

@@ -21,6 +21,8 @@ public enum Metal360RuntimeSymbol {
     public static let iosShaderCompileActive = "rex_ios_shader_compile_active"
     public static let shaderProgressGet = "rex_shader_progress_get"
     public static let iosRequestShutdown = "rex_ios_request_shutdown"
+    /// Optional `void rex_ios_set_backgrounded(bool)` from `librexbase.dylib`: pauses Metal work while the app is not active.
+    public static let iosSetBackgrounded = "rex_ios_set_backgrounded"
     public static let iosTakePendingRelaunch = "rex_ios_take_pending_relaunch"
     public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
     public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
@@ -202,6 +204,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public typealias IOSShaderCompileActiveFunction = @convention(c) () -> UInt8
     public typealias ShaderProgressGetFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
     public typealias IOSRequestShutdownFunction = @convention(c) () -> Void
+    public typealias IOSSetBackgroundedFunction = @convention(c) (Bool) -> Void
     public typealias IOSTakePendingRelaunchFunction = @convention(c) (UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, Int) -> UInt8
     public typealias IOSSetGameRegistrarFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
     /// `int rex_metal_precompile_m360_shaders(const char* m360_path, const char* fallback_seed_dir, const char* cache_dir, uint32_t title_id)`.
@@ -247,6 +250,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var shaderCompileActiveFn: IOSShaderCompileActiveFunction?
     private var shaderProgressGetFn: ShaderProgressGetFunction?
     private var requestShutdownFn: IOSRequestShutdownFunction?
+    private var setBackgroundedFn: IOSSetBackgroundedFunction?
     private var takePendingRelaunchFn: IOSTakePendingRelaunchFunction?
     private var setGameRegistrarFn: IOSSetGameRegistrarFunction?
     private var precompileFn: MetalPrecompileM360ShadersFunction?
@@ -292,6 +296,24 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public var supportsInAppShutdown: Bool {
         lock.lock(); defer { lock.unlock() }
         return requestShutdownFn != nil
+    }
+
+    /// `true` if the optional `rex_ios_set_backgrounded` hook is exported by the engine (older engines lack it).
+    public var hasBackgroundedHook: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return setBackgroundedFn != nil
+    }
+
+    /// Tells the engine the app left (`true`) or re-entered (`false`) the foreground so it can pause Metal work.
+    /// Returns `false`, doing nothing, when the engine does not export the hook.
+    @discardableResult
+    public func setBackgrounded(_ backgrounded: Bool) -> Bool {
+        lock.lock()
+        let fn = setBackgroundedFn
+        lock.unlock()
+        guard let fn else { return false }
+        fn(backgrounded)
+        return true
     }
 
     /// Queries optional `rex_ios_shader_compile_active()` (returns `false` when unbound).
@@ -492,6 +514,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         let shaderCompilePtr = resolver.resolve(Metal360RuntimeSymbol.iosShaderCompileActive)
         let shaderProgressPtr = resolver.resolve(Metal360RuntimeSymbol.shaderProgressGet)
         let requestShutdownPtr = resolver.resolve(Metal360RuntimeSymbol.iosRequestShutdown)
+        let setBackgroundedPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetBackgrounded)
         let relaunchPtr = resolver.resolve(Metal360RuntimeSymbol.iosTakePendingRelaunch)
         let setGameRegistrarPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetGameRegistrar)
         let fpsPtr = resolver.resolve(Metal360RuntimeSymbol.runtimeGetFps)
@@ -525,6 +548,9 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         }
         if let requestShutdownPtr {
             requestShutdownFn = unsafeBitCast(requestShutdownPtr, to: IOSRequestShutdownFunction.self)
+        }
+        if let setBackgroundedPtr {
+            setBackgroundedFn = unsafeBitCast(setBackgroundedPtr, to: IOSSetBackgroundedFunction.self)
         }
         if let relaunchPtr {
             takePendingRelaunchFn = unsafeBitCast(relaunchPtr, to: IOSTakePendingRelaunchFunction.self)
