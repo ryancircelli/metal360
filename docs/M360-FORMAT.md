@@ -157,6 +157,10 @@ bytes   block[0] || block[1] || ... || block[block_count-1]   (packed, no paddin
 
 `inspect-m360` reports the format version, per-codec totals, and stored versus logical size. `verify-m360` additionally checks every block table, the `stored_size` sums, and decodes every compressed block. `merge-m360` copies compressed entries verbatim (by `stored_size`) and writes version `2` if the merged result has any compressed entry.
 
+### Re-packing existing archives (`compress-m360`)
+
+`metal360 compress-m360 <in.m360> (-o <out.m360> | --in-place) [--compress lz4|zlib|none] [--block-size N] [--jobs N]` streams an archive entry by entry (flat RAM) and rewrites it with the chosen codec. The TOC (`title_id`, `display_name`, `mounts`, `payload_align`, update label, shader lists) and every `meta/*` entry (cover art, shader seeds and prebuilds) are carried over verbatim and uncompressed; DLC and title-update entries are re-encoded like any other payload. `--compress none` writes a v1 archive; v2 to v2 with a different codec decodes blocks on the fly, and entries already using the target codec and block size are copied verbatim. Output goes to `<out>.tmp`, is fully verified (`verify-m360` rules), then atomically `os.replace()`d, so `--in-place` never damages the original on error or Ctrl-C. It prints before/after size, percent saved, time, and throughput.
+
 ---
 
 ## Standard Mounts & Runtime Mapping

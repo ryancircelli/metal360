@@ -1262,6 +1262,128 @@ def verify_m360(path: Path) -> M360Info:
     return info
 
 
+def _entry_chunks(f: BinaryIO, e: M360Entry) -> Iterator[bytes]:
+    """Yields an entry's logical (decoded) bytes in streaming fashion; flat RAM for any entry size."""
+    f.seek(e.offset)
+    if e.compression == "none":
+        remaining = e.size
+        while remaining > 0:
+            buf = f.read(min(CHUNK_SIZE, remaining))
+            if not buf:
+                raise M360Error(f"Unexpected EOF reading '{e.mount}:{e.path}'.")
+            remaining -= len(buf)
+            yield buf
+        return
+    bs = e.block_size or DEFAULT_BLOCK_SIZE
+    n_blocks = -(-e.size // bs)
+    f.read(4)
+    words = struct.unpack(f"<{n_blocks}I", f.read(4 * n_blocks))
+    for i, w in enumerate(words):
+        raw_len = min(bs, e.size - i * bs)
+        data = f.read(w & 0x7FFFFFFF)
+        yield data if w & RAW_BLOCK_FLAG else _decompress_block(e.compression, data, raw_len)
+
+
+def compress_m360(
+    src: Path,
+    dst: Path,
+    *,
+    compress: str = "lz4",
+    block_size: int = DEFAULT_BLOCK_SIZE,
+    jobs: int = 1,
+    in_place: bool = False,
+    progress: Callable[[str], None] | None = None,
+) -> tuple[M360Info, M360Info]:
+    """Re-packs `src` with `compress` ("none"/"lz4"/"zlib") into `dst`, streaming entry by entry.
+
+    Every TOC field and entry is preserved; `meta/*` and files under MIN_COMPRESS_SIZE stay raw.
+    Writes `<dst>.tmp`, fully verifies it, then atomically `os.replace()`s `dst` (`src` itself if `in_place`).
+    Returns (info_before, info_after).
+    """
+    src = Path(src)
+    _require_codec(compress)
+    if not _is_power_of_two(block_size) or not MIN_BLOCK_SIZE <= block_size <= MAX_BLOCK_SIZE:
+        raise M360Error("block_size must be a power of two between 4 KiB and 16 MiB.", Exit.USAGE)
+    if in_place:
+        dst = src
+    elif dst is None:
+        raise M360Error("Pass an output path or --in-place.", Exit.USAGE)
+    dst = Path(dst)
+    if not in_place and dst.exists() and dst.resolve() == src.resolve():
+        raise M360Error("Output is the input file; use --in-place to replace it.", Exit.USAGE)
+    before = verify_m360(src)
+    toc, align = before.toc, before.header.payload_align
+    tmp = dst.with_name(dst.name + ".tmp")
+    pool = ThreadPoolExecutor(max_workers=jobs) if compress != "none" and jobs > 1 else None
+    try:
+        with open(src, "rb") as f, open(tmp, "wb") as out:
+            out.write(b"\x00" * HEADER_SIZE)
+            entries: list[M360Entry] = []
+            for idx, e in enumerate(toc.entries, 1):
+                if e.size == 0:
+                    entries.append(dataclasses.replace(e, offset=0))
+                    continue
+                _pad_to(out, _align_up(out.tell(), align))
+                offset = out.tell()
+                if compress != "none" and e.mount != "meta" and e.size >= MIN_COMPRESS_SIZE:
+                    if e.compression == compress and e.block_size == block_size:
+                        f.seek(e.offset)  # same codec and block size: copy stored bytes verbatim
+                        remaining = e.stored
+                        while remaining > 0:
+                            out.write(f.read(min(CHUNK_SIZE, remaining)))
+                            remaining -= min(CHUNK_SIZE, remaining)
+                        stored = e.stored
+                    else:
+                        stored = _write_compressed(out, _entry_chunks(f, e), e.size, compress, block_size, pool)
+                    entries.append(dataclasses.replace(
+                        e, offset=offset, compression=compress, stored_size=stored, block_size=block_size))
+                else:
+                    if _stream_chunks(_entry_chunks(f, e), out) != e.size:
+                        raise M360Error(f"Short read re-packing '{e.mount}:{e.path}'.")
+                    entries.append(dataclasses.replace(e, offset=offset, compression="none",
+                                                       stored_size=None, block_size=None))
+                if progress and (idx % 200 == 0 or idx == len(toc.entries)):
+                    progress(f"  [compress] {idx}/{len(toc.entries)} entries")
+            toc_offset = _align_up(out.tell(), align)
+            _pad_to(out, toc_offset)
+            version = _archive_version(entries)
+            toc_obj: dict[str, object] = {
+                "version": version,
+                "game_id": toc.game_id,
+                "title_id": toc.title_id,
+                "display_name": toc.display_name,
+                "disc_count": toc.disc_count,
+                "mounts": toc.mounts,
+                "dlc_count": toc.dlc_count,
+                "entries": [e.to_dict() for e in entries],
+            }
+            if toc.update_label:
+                toc_obj["update_label"] = toc.update_label
+            if toc.has_shader_seed:
+                toc_obj["has_shader_seed"] = True
+                toc_obj["shader_seed_files"] = toc.shader_seed_files
+            if toc.has_shader_prebuild:
+                toc_obj["has_shader_prebuild"] = True
+                toc_obj["shader_prebuild_files"] = toc.shader_prebuild_files
+            toc_bytes = json.dumps(toc_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            out.write(toc_bytes)
+            out.seek(0)
+            out.write(HEADER_STRUCT.pack(MAGIC, version, FLAGS, toc_offset, len(toc_bytes),
+                                         zlib.crc32(toc_bytes) & 0xFFFFFFFF, align,
+                                         toc_offset + len(toc_bytes), b"\x00" * 24))
+            out.flush()
+            os.fsync(out.fileno())
+        verify_m360(tmp)  # never replace the destination unless the new archive is fully valid
+        os.replace(tmp, dst)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    finally:
+        if pool:
+            pool.shutdown()
+    return before, inspect_m360(dst)
+
+
 def merge_m360(
     base_path: Path,
     addon_path: Path | None = None,

@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from metal360 import PACKAGE_API, __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
@@ -201,6 +202,15 @@ def build_parser() -> argparse.ArgumentParser:
     vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, entry bounds, and compressed blocks of an .m360 archive")
     vm.add_argument("archive", type=Path)
     vm.add_argument("--json", action="store_true")
+
+    cm = sub.add_parser("compress-m360", help="re-pack an existing .m360 with lz4/zlib/none block compression (meta/* kept raw)")
+    cm.add_argument("input", type=Path)
+    cmo = cm.add_mutually_exclusive_group(required=True)
+    cmo.add_argument("-o", "--out", type=Path, help="output .m360 path")
+    cmo.add_argument("--in-place", action="store_true", help="replace the input atomically after verification")
+    cm.add_argument("--compress", choices=m360.CODECS, default="lz4", help="target codec (default lz4; none writes v1)")
+    cm.add_argument("--block-size", type=int, default=m360.DEFAULT_BLOCK_SIZE, help="logical bytes per block (default 65536)")
+    cm.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="threads for block compression")
 
     mm = sub.add_parser(
         "merge-m360",
@@ -458,6 +468,18 @@ def cmd_merge_m360(args: argparse.Namespace) -> int:
     return Exit.OK
 
 
+def cmd_compress_m360(args: argparse.Namespace) -> int:
+    t0 = time.monotonic()
+    before, after = m360.compress_m360(
+        args.input, args.out, compress=args.compress, block_size=args.block_size, jobs=args.jobs,
+        in_place=args.in_place, progress=lambda msg: print(msg, flush=True))
+    dt = max(time.monotonic() - t0, 1e-9)
+    b, a = before.file_size, after.file_size
+    print(f"Before: {m360.format_size(b)}  After: {m360.format_size(a)}  "
+          f"Saved: {(b - a) / b * 100:.1f}%  Time: {dt:.1f}s  Throughput: {b / dt / 1e6:.0f} MB/s (input)")
+    return Exit.OK
+
+
 HANDLERS = {
     "doctor": cmd_doctor,
     "identify": cmd_identify,
@@ -477,6 +499,7 @@ HANDLERS = {
     "catalog": cmd_catalog,
     "verify-m360": cmd_verify_m360,
     "merge-m360": cmd_merge_m360,
+    "compress-m360": cmd_compress_m360,
 }
 
 

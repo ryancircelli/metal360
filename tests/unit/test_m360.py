@@ -598,6 +598,53 @@ class M360CompressionTests(unittest.TestCase):
             self.assertEqual(m360.merge_m360(v1, v2).header.version, 2)
             m360.verify_m360(v1)
 
+    def test_compress_m360_roundtrip_and_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, payload = self._game(root)
+            (root / "cover.png").write_bytes(b"\x89PNG" + b"c" * 6000)
+            pre = root / "pre"
+            pre.mkdir()
+            (pre / "a.ios.metallib").write_bytes(b"m" * 9000)
+            v1 = root / "v1.m360"
+            m360.pack_m360(v1, game_dir=game, cover=root / "cover.png", shader_prebuild_dirs=[pre],
+                           title_id="415608C3", display_name="T")
+            for codec in ("zlib", "lz4"):
+                if not m360.codec_available(codec):
+                    continue
+                with self.subTest(codec=codec):
+                    v2, back = root / f"{codec}.m360", root / f"{codec}-back.m360"
+                    before, after = m360.compress_m360(v1, v2, compress=codec, jobs=2)
+                    self.assertEqual(after.header.version, 2)
+                    self.assertLess(after.file_size, before.file_size)
+                    self.assertEqual(after.toc.title_id, "415608C3")
+                    self.assertTrue(after.toc.has_shader_prebuild)
+                    ents = {e.path: e for e in after.toc.entries}
+                    self.assertEqual(ents["big.ff"].compression, codec)
+                    self.assertEqual(ents["cover.png"].compression, "none")
+                    self.assertEqual(ents["shader_prebuild/a.ios.metallib"].compression, "none")
+                    m360.compress_m360(v2, back, compress="none")
+                    self.assertEqual(back.read_bytes(), v1.read_bytes())  # byte-for-byte v1 again
+            if m360.codec_available("lz4") and m360.codec_available("zlib"):
+                m360.compress_m360(root / "lz4.m360", root / "x.m360", compress="zlib")  # lz4 -> zlib
+                self.assertEqual({e.compression for e in m360.verify_m360(root / "x.m360").toc.entries} - {"none"}, {"zlib"})
+            # in-place: replaced atomically; a failure leaves the original untouched and no .tmp behind
+            ip = root / "ip.m360"
+            ip.write_bytes(v1.read_bytes())
+            m360.compress_m360(ip, ip, compress="zlib", in_place=True)
+            self.assertEqual(m360.verify_m360(ip).header.version, 2)
+            self.assertFalse((root / "ip.m360.tmp").exists())
+            orig = ip.read_bytes()
+            with self.assertRaises(m360.M360Error):
+                m360.compress_m360(ip, root / "bad.m360", compress="zlib", block_size=1000)
+            with self.assertRaises(m360.M360Error):
+                m360.compress_m360(ip, ip, compress="none")  # same path without in_place
+            self.assertEqual(ip.read_bytes(), orig)
+            with redirect_stdout(io.StringIO()) as buf:
+                rc = cli.main(["compress-m360", str(v1), "--compress", "zlib", "-o", str(root / "c.m360")])
+            self.assertEqual(rc, 0)
+            self.assertIn("Saved:", buf.getvalue())
+
     def test_invalid_args(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
