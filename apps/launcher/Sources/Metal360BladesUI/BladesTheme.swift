@@ -72,37 +72,11 @@ public enum BladesTheme {
         }
     }
 
-    /// The open blade's tab across its width: gel rounded like the spines, brightest down the middle.
-    static func tabGel(_ accent: Color) -> Gradient {
-        let stops = jewelStops(accent)
-        let light = stops[0], dark = stops[stops.count - 1]
-        return Gradient(stops: [
-            .init(color: dark, location: 0),
-            .init(color: light, location: 0.5),
-            .init(color: dark, location: 1),
-        ])
-    }
-
     /// Text on a `jewelFill`. White everywhere; the drop shadow from `aeroText()` keeps it legible on the bright tops.
     public static func onJewel(_ accent: Color) -> Color { .white }
 
     /// Floor seen past the sky's edge: the same reflective silver everywhere.
     public static let obsidian = Color(hex: 0x63666B)
-
-    /// Closed-blade face across its width: moulded pearl-silver plastic, rounded like a cylinder,
-    /// with the specular highlight running down the middle.
-    public static let spineMetal = Gradient(stops: [
-        .init(color: Color(hex: 0x9DA4AC), location: 0.00),
-        .init(color: Color(hex: 0xCFD5DB), location: 0.24),
-        .init(color: Color(hex: 0xEEF1F4), location: 0.44),
-        .init(color: Color(hex: 0xFBFCFD), location: 0.52),
-        .init(color: Color(hex: 0xEEF1F4), location: 0.60),
-        .init(color: Color(hex: 0xCFD5DB), location: 0.80),
-        .init(color: Color(hex: 0x9DA4AC), location: 1.00),
-    ])
-
-    /// The recessed shadow groove between neighbouring blades, from the face into the gap.
-    public static let spineGroove = Gradient(colors: [Color(hex: 0x2E3338), Color(hex: 0x161A1E)])
 
     /// Smoky translucent glass behind lists and cards; the sky and floor tint it from behind.
     public static let gunmetal = LinearGradient(
@@ -221,111 +195,244 @@ extension BladeTab {
     }
 }
 
-// MARK: - Blade geometry
+// MARK: - Blade rig (widescreen)
 
-/// A closed blade: a sheet of metal of constant width, bent so both long edges follow the same curve.
-/// `curve > 0` bows the middle to the right (the left-hand stack), `curve < 0` to the left (the right-hand stack),
-/// so neighbouring spines nest edge to edge when laid out with `spacing: -abs(curve)`.
-public struct BladeSpineShape: Shape {
-    public var curve: CGFloat
+/// One hub's open-blade colours: the luminous folder tab, the deeper sheet (hood, lips, shelf), and dark ink for the tab label.
+struct BladeSheetColors {
+    let tab: [Color]
+    let sheet: [Color]
+    let ink: Color
+}
 
-    public init(curve: CGFloat) {
-        self.curve = curve
+extension BladesTheme {
+    static func sheet(for blade: BladeTab) -> BladeSheetColors {
+        switch blade {
+        case .home, .games:
+            return .init(tab: [Color(hex: 0xC4F598), Color(hex: 0x9EE855)], sheet: [Color(hex: 0x3F9A1F), Color(hex: 0x2A6E12)], ink: Color(hex: 0x1F4A0A))
+        case .saveStates:
+            return .init(tab: [Color(hex: 0xD6ECFF), Color(hex: 0x9CCFF5)], sheet: [Color(hex: 0x2C6FB5), Color(hex: 0x1D5296)], ink: Color(hex: 0x0F3556))
+        case .splitScreen:
+            return .init(tab: [Color(hex: 0xC8F6F9), Color(hex: 0x86DEE8)], sheet: [Color(hex: 0x1C8499), Color(hex: 0x136577)], ink: Color(hex: 0x0B4650))
+        case .settings:
+            return .init(tab: [Color(hex: 0xF6ECCF), Color(hex: 0xDCC592)], sheet: [Color(hex: 0x86764C), Color(hex: 0x5E5236)], ink: Color(hex: 0x4A3A12))
+        }
     }
 
-    public func path(in rect: CGRect) -> Path {
-        let c = max(-rect.width * 0.45, min(curve, rect.width * 0.45))
-        let left = c > 0 ? rect.minX : rect.minX - c
-        let right = c > 0 ? rect.maxX - c : rect.maxX
+    /// Closed-blade face across its visible strip: matte pearl white to silver.
+    static let pearl = Gradient(stops: [
+        .init(color: Color(hex: 0xAEB5BC), location: 0),
+        .init(color: Color(hex: 0xF2F4F6), location: 0.3),
+        .init(color: Color(hex: 0xD4D9DE), location: 0.75),
+        .init(color: Color(hex: 0xAEB5BC), location: 1),
+    ])
+
+    /// Recessed shadow where a nearer blade overlaps, from the open face into the deepest point under the overlap.
+    static let groove = Gradient(colors: [Color(hex: 0x3A4046).opacity(0), Color(hex: 0x3A4046), Color(hex: 0x14181C)])
+}
+
+/// The geometry of the widescreen blades, in full-screen points.
+///
+/// The open blade is a well between two bowed inner edges. Every blade, open or closed, is a sheet whose
+/// outer edge sits `lip + depth × strip` out from the well, and steps out by `tab` into a folder tab over a
+/// band of rows. Blades further from the open one have their tab lower down, so the tabs fall in a waterfall.
+struct BladeRig {
+    enum Side { case left, right }
+
+    let size: CGSize
+    let safe: EdgeInsets
+    let leftCount: Int
+    let rightCount: Int
+    let roomy: Bool
+    let hasFooter: Bool
+
+    var strip: CGFloat { roomy ? 46 : 36 }
+    var tab: CGFloat { (strip * 0.68).rounded() }
+    var lip: CGFloat { strip - tab }
+    var bow: CGFloat { roomy ? 16 : 10 }
+    var groove: CGFloat { roomy ? 6 : 5 }
+    var shoulder: CGFloat { roomy ? 26 : 18 }
+    /// Bottom of the header hood across the top of the open blade.
+    var hood: CGFloat { safe.top + (roomy ? 104 : 58) }
+    /// Height of the shelf along the bottom of the open blade.
+    var shelf: CGFloat { safe.bottom + (hasFooter ? 40 : 16) }
+
+    private func edgePad(_ side: Side) -> CGFloat { 6 + (side == .left ? safe.leading : safe.trailing) * 0.4 }
+    var leftBase: CGFloat { edgePad(.left) + lip + tab + CGFloat(leftCount) * strip }
+    var rightBase: CGFloat { edgePad(.right) + lip + (rightCount > 0 ? tab : 0) + CGFloat(rightCount) * strip }
+
+    private func sag(_ y: CGFloat) -> CGFloat {
+        let t = y / max(size.height, 1)
+        return bow * 4 * t * (1 - t)
+    }
+
+    /// The well's edge on `side` at height `y`; both edges bow in towards the middle of the screen.
+    func edge(_ side: Side, _ y: CGFloat) -> CGFloat {
+        side == .left ? leftBase + sag(y) : size.width - rightBase - sag(y)
+    }
+
+    func tabTop(depth: Int) -> CGFloat { hood - shoulder * 0.5 + CGFloat(depth) * size.height * 0.035 }
+    func tabBottom(depth: Int) -> CGFloat { size.height * 0.66 + CGFloat(depth) * size.height * 0.06 }
+
+    /// 0 to 1: how far blade `depth` has stepped out into its tab at height `y`, with rounded shoulders.
+    func tabAmount(depth: Int, y: CGFloat) -> CGFloat {
+        func smooth(_ x: CGFloat) -> CGFloat {
+            let c = min(max(x, 0), 1)
+            return c * c * (3 - 2 * c)
+        }
+        return smooth((y - tabTop(depth: depth)) / shoulder) * (1 - smooth((y - tabBottom(depth: depth)) / shoulder))
+    }
+
+    /// Outer edge of blade `depth` (0 is the open blade, which has its tab on the left only).
+    func outer(_ side: Side, depth: Int, y: CGFloat) -> CGFloat {
+        let stepsOut = side == .left || depth > 0
+        let step = lip + CGFloat(depth) * strip + (stepsOut ? tab * tabAmount(depth: depth, y: y) : 0)
+        return side == .left ? edge(.left, y) - step : edge(.right, y) + step
+    }
+
+    /// The visible strip of blade `depth` at `y`: from its outer edge to the next blade in (or the well).
+    func span(_ side: Side, depth: Int, y: CGFloat) -> ClosedRange<CGFloat> {
+        let out = outer(side, depth: depth, y: y)
+        let inner = depth == 0 ? edge(side, y) : outer(side, depth: depth - 1, y: y)
+        return min(out, inner)...max(out, inner)
+    }
+
+    /// Where a blade's label goes: centred across its tab, starting below the top shoulder, tilted with the bow.
+    func label(_ side: Side, depth: Int) -> (x: CGFloat, top: CGFloat, angle: Double) {
+        let top = tabTop(depth: depth) + shoulder + 6
+        let probe = top + (roomy ? 34 : 26)
+        let range = span(side, depth: depth, y: probe)
+        let t = probe / max(size.height, 1)
+        let slope = bow * 4 * (1 - 2 * t) / max(size.height, 1) * (side == .left ? 1 : -1)
+        return ((range.lowerBound + range.upperBound) / 2, top, 90 - Double(atan(slope)) * 180 / .pi)
+    }
+
+    /// Rows from the top to the bottom of the screen, for tracing edges.
+    var rows: StrideThrough<CGFloat> { stride(from: 0, through: size.height, by: 3) }
+}
+
+/// The tappable visible strip of one closed blade.
+struct BladeStripShape: Shape {
+    let rig: BladeRig
+    let side: BladeRig.Side
+    let depth: Int
+
+    func path(in rect: CGRect) -> Path {
+        let rows = Array(rig.rows)
         var path = Path()
-        path.move(to: CGPoint(x: left, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: left, y: rect.maxY), control: CGPoint(x: left + 2 * c, y: rect.midY))
-        path.addLine(to: CGPoint(x: right, y: rect.maxY))
-        path.addQuadCurve(to: CGPoint(x: right, y: rect.minY), control: CGPoint(x: right + 2 * c, y: rect.midY))
+        path.addLines(rows.map { CGPoint(x: rig.span(side, depth: depth, y: $0).lowerBound, y: $0) }
+            + rows.reversed().map { CGPoint(x: rig.span(side, depth: depth, y: $0).upperBound, y: $0) })
         path.closeSubpath()
         return path
     }
 }
 
-/// Only the edge of `BladeSpineShape` that faces the open blade, for the neon glow and the specular lip.
-public struct BladeSpineEdge: Shape {
-    public var curve: CGFloat
-
-    public init(curve: CGFloat) {
-        self.curve = curve
-    }
-
-    public func path(in rect: CGRect) -> Path {
-        let c = max(-rect.width * 0.45, min(curve, rect.width * 0.45))
-        let x = c > 0 ? rect.maxX - c : rect.minX - c
-        var path = Path()
-        path.move(to: CGPoint(x: x, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: x + 2 * c, y: rect.midY))
-        return path
-    }
-}
-
-/// The open blade: both long edges curve inwards to meet the closed spines on either side.
-public struct CurvedBladePanel: InsettableShape {
-    public var curve: CGFloat
-    var inset: CGFloat = 0
-
-    public init(curve: CGFloat) {
-        self.curve = curve
-    }
-
-    public func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
-        let c = min(curve, r.width * 0.2)
-        var path = Path()
-        path.move(to: CGPoint(x: r.minX, y: r.minY))
-        path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        path.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY), control: CGPoint(x: r.maxX - 2 * c, y: r.midY))
-        path.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        path.addQuadCurve(to: CGPoint(x: r.minX, y: r.minY), control: CGPoint(x: r.minX + 2 * c, y: r.midY))
-        path.closeSubpath()
-        return path
-    }
-
-    public func inset(by amount: CGFloat) -> CurvedBladePanel {
-        var copy = self
-        copy.inset += amount
-        return copy
-    }
-}
-
-/// Shading that follows a `BladeSpineShape` bend. Each scanline, from the outer edge to the edge facing the
-/// open blade: `outer` points of plain edge colour (the part tucked under the screen edge), the rounded
-/// `gradient` face, then a `groove` of recessed shadow at the lip.
-struct CurvedMetalFill: View {
-    let curve: CGFloat
-    let gradient: Gradient
-    var groove: CGFloat = 0
-    var outer: CGFloat = 0
+/// Draws the blades: pearl closed blades with recessed grooves, and the open blade as one continuous coloured
+/// sheet (folder tab, side lips, header hood and bottom shelf) around a clear well.
+struct BladeRigChrome: View {
+    let rig: BladeRig
+    let active: BladeTab
 
     var body: some View {
         Canvas { ctx, size in
-            let c = max(-size.width * 0.45, min(curve, size.width * 0.45))
-            let band = size.width - abs(c)
-            let face = max(band - groove - outer, 1)
-            let base: CGFloat = c > 0 ? 0 : -c
-            // The left-hand stack faces the open blade on its right, the right-hand stack on its left.
-            let edge = gradient.stops.first?.color ?? .gray
-            let grooveStops = c > 0 ? BladesTheme.spineGroove : Gradient(stops: BladesTheme.spineGroove.stops.reversed().map { .init(color: $0.color, location: 1 - $0.location) })
-            var y: CGFloat = 0
-            while y < size.height {
-                let t = y / max(size.height, 1)
-                let x = base + c * 4 * t * (1 - t)
-                let (outerX, faceX, grooveX) = c > 0 ? (x, x + outer, x + outer + face) : (x + groove + face, x + groove, x)
-                if outer > 0 { ctx.fill(Path(CGRect(x: outerX, y: y, width: outer, height: 2.5)), with: .color(edge)) }
-                ctx.fill(Path(CGRect(x: faceX, y: y, width: face, height: 2.5)),
-                         with: .linearGradient(gradient, startPoint: CGPoint(x: faceX, y: y), endPoint: CGPoint(x: faceX + face, y: y)))
-                if groove > 0 {
-                    ctx.fill(Path(CGRect(x: grooveX, y: y, width: groove, height: 2.5)),
-                             with: .linearGradient(grooveStops, startPoint: CGPoint(x: grooveX, y: y), endPoint: CGPoint(x: grooveX + groove, y: y)))
-                }
-                y += 2
+            let colors = BladesTheme.sheet(for: active)
+            let rows = Array(rig.rows)
+            // Shading rows abut exactly (1 pt), so translucent grooves never double up into bands.
+            let shadeRows = Array(stride(from: CGFloat(0), through: size.height, by: 1))
+            let sides: [(BladeRig.Side, Int)] = [(.left, rig.leftCount), (.right, rig.rightCount)]
+
+            func row(_ c: GraphicsContext, _ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat, _ shading: GraphicsContext.Shading) {
+                guard x1 > x0 else { return }
+                c.fill(Path(CGRect(x: x0, y: y, width: x1 - x0, height: 1)), with: shading)
             }
+            func across(_ g: Gradient, _ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat) -> GraphicsContext.Shading {
+                .linearGradient(g, startPoint: CGPoint(x: x0, y: y), endPoint: CGPoint(x: x1, y: y))
+            }
+            func trace(_ x: (CGFloat) -> CGFloat) -> Path {
+                var p = Path()
+                p.addLines(rows.map { CGPoint(x: x($0), y: $0) })
+                return p
+            }
+
+            // Closed blades and the chassis beyond them, outermost first; each strip shades as its own moulded face,
+            // with a shadow groove where the next blade in overlaps it.
+            for (side, count) in sides {
+                let backing = Gradient(colors: [Color(hex: 0x8E959D), Color(hex: 0xAEB5BC)])
+                var chassis = Path()
+                let screenEdge: CGFloat = side == .left ? 0 : size.width
+                chassis.addLines([CGPoint(x: screenEdge, y: 0)] + rows.map { CGPoint(x: rig.outer(side, depth: count, y: $0), y: $0) }
+                    + [CGPoint(x: screenEdge, y: size.height)])
+                chassis.closeSubpath()
+                ctx.fill(chassis, with: .linearGradient(backing, startPoint: CGPoint(x: screenEdge, y: 0),
+                                                        endPoint: CGPoint(x: rig.outer(side, depth: count, y: 0), y: 0)))
+                for depth in stride(from: count, through: 1, by: -1) {
+                    var face = ctx
+                    face.clip(to: BladeStripShape(rig: rig, side: side, depth: depth).path(in: .zero))
+                    for y in shadeRows {
+                        let s = rig.span(side, depth: depth, y: y)
+                        let (from, to) = side == .left ? (s.lowerBound, s.upperBound) : (s.upperBound, s.lowerBound)
+                        row(face, s.lowerBound - 4, s.upperBound + 4, y, across(BladesTheme.pearl, from, to, y))
+                        let g = min(rig.groove, s.upperBound - s.lowerBound)
+                        side == .left
+                            ? row(face, to - g, to + 4, y, across(BladesTheme.groove, to - g, to, y))
+                            : row(face, to - 4, to + g, y, across(BladesTheme.groove, to + g, to, y))
+                    }
+                    // Glossy catch-light hugging the outer edge and its tab shoulders.
+                    ctx.stroke(trace { rig.outer(side, depth: depth, y: $0) + (side == .left ? 1 : -1) },
+                               with: .color(.white.opacity(0.85)), lineWidth: 1.4)
+                }
+            }
+
+            // The open blade: one sheet from the left tab, over the hood, down the right lip and along the shelf.
+            let hoodSag: CGFloat = rig.roomy ? 16 : 10
+            let shelfTop = size.height - rig.shelf
+            var sheet = Path()
+            sheet.addLines(rows.map { CGPoint(x: rig.outer(.left, depth: 0, y: $0), y: $0) }
+                + rows.reversed().map { CGPoint(x: rig.outer(.right, depth: 0, y: $0), y: $0) })
+            sheet.closeSubpath()
+            var well = Path()
+            let wellRows = rows.filter { $0 > rig.hood && $0 < shelfTop }
+            well.move(to: CGPoint(x: rig.edge(.left, rig.hood), y: rig.hood))
+            well.addQuadCurve(to: CGPoint(x: rig.edge(.right, rig.hood), y: rig.hood),
+                              control: CGPoint(x: size.width / 2, y: rig.hood + 2 * hoodSag))
+            // One subpath throughout: `addLines` would start a new one.
+            for y in wellRows + [shelfTop] { well.addLine(to: CGPoint(x: rig.edge(.right, y), y: y)) }
+            well.addQuadCurve(to: CGPoint(x: rig.edge(.left, shelfTop), y: shelfTop),
+                              control: CGPoint(x: size.width / 2, y: shelfTop - 2 * hoodSag * 0.7))
+            for y in wellRows.reversed() { well.addLine(to: CGPoint(x: rig.edge(.left, y), y: y)) }
+            well.closeSubpath()
+            var frame = sheet
+            frame.addPath(well)
+            ctx.fill(frame, with: .linearGradient(Gradient(colors: colors.sheet), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)),
+                     style: FillStyle(eoFill: true))
+
+            // The folder tab glows lighter where the sheet steps out.
+            var tabFace = ctx
+            tabFace.clip(to: sheet)
+            for y in shadeRows {
+                let amount = rig.tabAmount(depth: 0, y: y)
+                guard amount > 0.01 else { continue }
+                let x0 = rig.outer(.left, depth: 0, y: y), x1 = rig.edge(.left, y) - 1
+                var tabRow = tabFace
+                tabRow.opacity = Double(amount)
+                tabRow.fill(Path(CGRect(x: x0 - 4, y: y, width: x1 - x0 + 4, height: 1)),
+                            with: across(Gradient(colors: colors.tab), x0, x1, y))
+            }
+
+            // Gloss over the hood, a soft one over the shelf, catch-lights on the sheet's outer edges, and a recessed rim round the well.
+            var gloss = ctx
+            gloss.clip(to: frame, style: FillStyle(eoFill: true))
+            gloss.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: rig.hood * 0.55)),
+                       with: .linearGradient(Gradient(colors: [.white.opacity(0.42), .white.opacity(0.1)]),
+                                             startPoint: .zero, endPoint: CGPoint(x: 0, y: rig.hood * 0.55)))
+            gloss.fill(Path(CGRect(x: 0, y: shelfTop - 2 * hoodSag, width: size.width, height: 2 * hoodSag + 12)),
+                       with: .linearGradient(Gradient(colors: [.white.opacity(0.0), .white.opacity(0.22), .white.opacity(0)]),
+                                             startPoint: CGPoint(x: 0, y: shelfTop - 2 * hoodSag), endPoint: CGPoint(x: 0, y: shelfTop + 12)))
+            ctx.stroke(trace { rig.outer(.left, depth: 0, y: $0) + 1 }, with: .color(.white.opacity(0.8)), lineWidth: 1.4)
+            ctx.stroke(trace { rig.outer(.right, depth: 0, y: $0) - 1 }, with: .color(.white.opacity(0.6)), lineWidth: 1.2)
+            var rim = ctx
+            rim.addFilter(.blur(radius: 2))
+            rim.stroke(well, with: .color(.black.opacity(0.35)), lineWidth: 3)
+            ctx.stroke(well, with: .color(.white.opacity(0.55)), lineWidth: 1)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
