@@ -686,6 +686,80 @@ class Packer:
             if "@executable_path/Frameworks" not in self.tools.rpaths(binary):
                 raise PackError(f"--app-store: {binary.name} lacks LC_RPATH @executable_path/Frameworks")
 
+    def embed_engine(self, app: Path, info: dict, executable: Path, engine_dir: Path | None, modules: list[GameModule],
+                     *, universal_vm: bool, keep_fallback_backends: bool, app_store: bool) -> set[str]:
+        """Copies the engine (+ game) dylibs into app/Frameworks, rewrites them to @rpath and, for App Store, wraps them
+        into .framework bundles. Shared with tools/ios/archive_appstore.py. Returns the embedded dylib names."""
+        frameworks = app / "Frameworks"
+        frameworks.mkdir(exist_ok=True)
+
+        engine_libs: dict[str, Path] = {}
+        aliases: dict[str, str] = {}
+        if engine_dir is not None:
+            self.log(f"==> Collecting engine dylibs from {engine_dir}")
+            engine_libs, aliases = self.collect_engine(engine_dir, keep_fallback_backends=keep_fallback_backends)
+        if universal_vm:
+            missing = [n for n in UNIVERSAL_VM_LIBS if n not in engine_libs]
+            if missing:
+                raise PackError(f"--universal-vm: engine dir lacks {', '.join(missing)}")
+
+        to_embed: dict[str, Path] = dict(engine_libs)
+        for module in modules:
+            for dylib_name, dylib_src in sorted(module.all_dylibs().items()):
+                self.check_ios_arm64(dylib_src, "game dylib")
+                if dylib_name in to_embed:
+                    if sha256(to_embed[dylib_name]) == sha256(dylib_src):
+                        self.log(f"   dedup {dylib_name} (identical to already staged copy)")
+                        continue
+                    raise PackError(f"{dylib_name} conflicts with an engine or other game library")
+                if dylib_name != module.dylib_name:
+                    self.log(f"   embed companion dylib {dylib_name} (from {module.game_id})")
+                to_embed[dylib_name] = dylib_src
+
+        for name, src in sorted(to_embed.items()):
+            dst = frameworks / name
+            shutil.copyfile(src, dst)
+            dst.chmod(0o755)
+        embedded = {p.name for p in frameworks.glob("*.dylib")}
+
+        self.log(f"==> Rewriting install names for {len(to_embed)} dylib(s) -> @rpath")
+        for name in sorted(to_embed):
+            self.fixup(frameworks / name, is_dylib=True, embedded=embedded, aliases=aliases)
+        if to_embed and "@executable_path/Frameworks" not in self.tools.rpaths(executable):
+            self.tools.rewrite(executable, new_id=None, changes={}, delete_rpaths=[],
+                               add_rpaths=["@executable_path/Frameworks"])
+
+        if app_store:
+            self.log("==> App Store: wrapping dylibs into .framework bundles (ITMS-90171)")
+            wrapped = self.wrap_frameworks(frameworks, executable, info)
+            self.log(f"   wrapped {len(wrapped)} framework(s)")
+        return embedded
+
+    def verify_embedded(self, frameworks: Path, executable: Path, *, universal_vm: bool, app_store: bool) -> None:
+        self.log("==> Verifying arm64 iphoneos Mach-O + @rpath cleanliness")
+        for dylib in embedded_binaries(frameworks):
+            self.check_ios_arm64(dylib, "embedded dylib")
+            self.verify_links(dylib, frameworks)
+        self.verify_links(executable, frameworks)
+        if app_store:
+            self.verify_wrapped(frameworks, executable)
+        if universal_vm:
+            for lib, symbols in UNIVERSAL_VM_EXPORTS.items():
+                missing = [s for s in symbols if s not in self.tools.exports(find_library(frameworks, lib))]
+                if missing:
+                    raise PackError(f"--universal-vm: {lib} does not export {', '.join(missing)}")
+
+    def finalize_app_store(self, app: Path, info: dict) -> None:
+        """Drops title catalogs, sets the Metal360AppStore Info.plist key (in `info`; the caller writes it) and refuses
+        any file an App Store build must not ship."""
+        for f in sorted(p for p in app.rglob("*.json") if CATALOG_RE.search(p.name)):
+            self.log(f"==> App Store: dropping {f.relative_to(app)}")
+            f.unlink()
+        info[APP_STORE_INFO_KEY] = True
+        bad = app_store_violations(app)
+        if bad:
+            raise PackError(f"--app-store: the app still holds {len(bad)} disallowed file(s): {', '.join(bad[:5])}")
+
     # ---- main entry ----
 
     def pack(
@@ -758,48 +832,8 @@ class Packer:
             self.check_ios_arm64(executable, "app executable")
 
             frameworks = app / "Frameworks"
-            frameworks.mkdir(exist_ok=True)
-
-            engine_libs: dict[str, Path] = {}
-            aliases: dict[str, str] = {}
-            if engine_dir is not None:
-                self.log(f"==> Collecting engine dylibs from {engine_dir}")
-                engine_libs, aliases = self.collect_engine(engine_dir, keep_fallback_backends=keep_fallback_backends)
-            if universal_vm:
-                missing = [n for n in UNIVERSAL_VM_LIBS if n not in engine_libs]
-                if missing:
-                    raise PackError(f"--universal-vm: engine dir lacks {', '.join(missing)}")
-
-            to_embed: dict[str, Path] = dict(engine_libs)
-            for module in modules:
-                for dylib_name, dylib_src in sorted(module.all_dylibs().items()):
-                    self.check_ios_arm64(dylib_src, "game dylib")
-                    if dylib_name in to_embed:
-                        if sha256(to_embed[dylib_name]) == sha256(dylib_src):
-                            self.log(f"   dedup {dylib_name} (identical to already staged copy)")
-                            continue
-                        raise PackError(f"{dylib_name} conflicts with an engine or other game library")
-                    if dylib_name != module.dylib_name:
-                        self.log(f"   embed companion dylib {dylib_name} (from {module.game_id})")
-                    to_embed[dylib_name] = dylib_src
-
-            for name, src in sorted(to_embed.items()):
-                dst = frameworks / name
-                shutil.copyfile(src, dst)
-                dst.chmod(0o755)
-            embedded = {p.name for p in frameworks.glob("*.dylib")}
-
-            self.log(f"==> Rewriting install names for {len(to_embed)} dylib(s) -> @rpath")
-            for name in sorted(to_embed):
-                self.fixup(frameworks / name, is_dylib=True, embedded=embedded, aliases=aliases)
-            if to_embed and "@executable_path/Frameworks" not in self.tools.rpaths(executable):
-                self.tools.rewrite(executable, new_id=None, changes={}, delete_rpaths=[],
-                                   add_rpaths=["@executable_path/Frameworks"])
-
-            if app_store:
-                self.log("==> App Store: wrapping dylibs into .framework bundles (ITMS-90171)")
-                wrapped = self.wrap_frameworks(frameworks, executable, info)
-                self.log(f"   wrapped {len(wrapped)} framework(s)")
+            embedded = self.embed_engine(app, info, executable, engine_dir, modules, universal_vm=universal_vm,
+                                         keep_fallback_backends=keep_fallback_backends, app_store=app_store)
 
             for module in modules:
                 mod_dir = app / "GameModules" / module.game_id
@@ -837,18 +871,7 @@ class Packer:
                 result.shader_seeds = sorted(copied_seeds)
                 self.log(f"==> Shader seed -> shader_seed/ ({len(result.shader_seeds)} file(s))")
 
-            self.log("==> Verifying arm64 iphoneos Mach-O + @rpath cleanliness")
-            for dylib in embedded_binaries(frameworks):
-                self.check_ios_arm64(dylib, "embedded dylib")
-                self.verify_links(dylib, frameworks)
-            self.verify_links(executable, frameworks)
-            if app_store:
-                self.verify_wrapped(frameworks, executable)
-            if universal_vm:
-                for lib, symbols in UNIVERSAL_VM_EXPORTS.items():
-                    missing = [s for s in symbols if s not in self.tools.exports(find_library(frameworks, lib))]
-                    if missing:
-                        raise PackError(f"--universal-vm: {lib} does not export {', '.join(missing)}")
+            self.verify_embedded(frameworks, executable, universal_vm=universal_vm, app_store=app_store)
 
             pack_manifest = {
                 "schema": 1,
@@ -881,13 +904,7 @@ class Packer:
 
             info["Metal360EmbeddedGames"] = ids
             if app_store:
-                for f in sorted(p for p in app.rglob("*.json") if CATALOG_RE.search(p.name)):
-                    self.log(f"==> App Store: dropping {f.relative_to(app)}")
-                    f.unlink()
-                info[APP_STORE_INFO_KEY] = True
-                bad = app_store_violations(app)
-                if bad:
-                    raise PackError(f"--app-store: the app still holds {len(bad)} disallowed file(s): {', '.join(bad[:5])}")
+                self.finalize_app_store(app, info)
             if standalone:
                 module = modules[0]
                 name = display_name or module.manifest["displayName"]

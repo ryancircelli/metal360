@@ -77,7 +77,7 @@ The App Store build is the **Universal Zero-JIT VM** flavour: one engine, about 
    This writes `Metal360-AppStore-Universal.ipa`. Use `--help` for the exact flags. The packer refuses to add game modules in this mode.
 
    `--app-store` also wraps every engine dynamic library into a `.framework` bundle automatically (`Frameworks/lib<name>.dylib` becomes `Frameworks/<name>.framework/<name>` plus an `Info.plist`) and rewrites every install name and load command to match. App Store Connect rejects loose `.dylib` files (error `ITMS-90171`), so this step is what makes the upload pass. Builds without `--app-store` keep the plain `.dylib` layout for sideloading.
-5. **Product → Archive** in Xcode, or from the shell:
+5. **One command (recommended):** `python3 tools/ios/archive_appstore.py` archives the app, wraps the engine libraries into `.framework` bundles, re-signs everything inside-out with the kernel entitlements, exports the `.ipa` and runs the audit. Add `--unsigned-dry-run` to try it before you have signed in to Xcode, `--method development` for a direct iPhone install, and `--upload` to send it to App Store Connect (needs `ASC_API_KEY_ID` and `ASC_API_ISSUER_ID`). A plain Product → Archive or `xcodebuild archive` does **not** embed the engine libraries, so it is not enough on its own. The manual route is:
 
    ```sh
    xcodebuild -project apps/launcher/ios/Metal360Launcher.xcodeproj -scheme Metal360Launcher \
