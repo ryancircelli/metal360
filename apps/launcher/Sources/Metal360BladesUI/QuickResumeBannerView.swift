@@ -27,27 +27,28 @@ struct QuickResumeBannerView: View {
 
     private let accent = BladesTheme.accent(for: .games)
 
+    init(viewModel: BladesLauncherViewModel, gameID: String? = nil) {
+        self.viewModel = viewModel
+        self.gameID = gameID
+        let initial = viewModel.isGameHostPresented ? nil : viewModel.quickResume(gameID: gameID)
+        self._current = State(initialValue: initial)
+    }
+
     var body: some View {
         Group {
             if let current {
                 BladeCard(accent: accent, isHighlighted: true) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "bolt.horizontal.circle.fill")
-                            .font(.system(size: 30))
-                            .foregroundStyle(accent)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Quick Resume")
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
-                                .foregroundStyle(BladesTheme.textPrimary)
-                            Text("\(current.entry.displayName) · saved \(current.entry.savedAt.formatted(.relative(presentation: .named)))")
-                                .font(.system(size: 12))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                                .lineLimit(1)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            bannerSummary(current)
+                            Spacer(minLength: 8)
+                            bannerActions(current)
                         }
-                        Spacer(minLength: 8)
-                        BladeActionButton("Resume", systemImage: "play.fill", accent: accent) { resume(current) }
-                        BladeActionButton("Dismiss", systemImage: "xmark", accent: accent, isPrimary: false) { dismiss(current) }
+                        VStack(alignment: .leading, spacing: 10) {
+                            bannerSummary(current)
+                            bannerActions(current)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -57,6 +58,34 @@ struct QuickResumeBannerView: View {
         .onAppear(perform: reload)
         .onChange(of: viewModel.isGameHostPresented) { _, _ in reload() }
         .onChange(of: viewModel.games) { _, _ in reload() }
+    }
+
+    private func bannerSummary(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bolt.horizontal.circle.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Quick Resume")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                    .lineLimit(1)
+                Text("\(item.entry.displayName) · saved \(item.entry.savedAt.formatted(.relative(presentation: .named)))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func bannerActions(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
+        HStack(spacing: 8) {
+            BladeActionButton("Resume", systemImage: "play.fill", accent: accent) { resume(item) }
+                .fixedSize(horizontal: true, vertical: false)
+            BladeActionButton("Dismiss", systemImage: "xmark", accent: accent, isPrimary: false) { dismiss(item) }
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     private func reload() {
