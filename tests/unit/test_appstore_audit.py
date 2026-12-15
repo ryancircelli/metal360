@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -111,6 +112,72 @@ class AuditTests(unittest.TestCase):
         r = {c.name: c.status for c in audit.repo_checks(REPO)}
         self.assertEqual(r["PrivacyInfo.xcprivacy (repo)"], audit.PASS)
         self.assertEqual(r[".m360 UTI + document type (repo)"], audit.PASS)
+
+
+MAGIC = b"\xcf\xfa\xed\xfe"
+FW_INFO = {"CFBundleExecutable": "rexbase", "CFBundleIdentifier": "io.metal360.framework.rexbase", "CFBundlePackageType": "FMWK",
+           "CFBundleVersion": "1", "CFBundleShortVersionString": "0.5.0", "MinimumOSVersion": "17.0"}
+
+
+def framework(stem="rexbase", info=None, binary=MAGIC + b"x") -> dict[str, bytes]:
+    """Frameworks/<stem>.framework files as {path inside the .app: bytes}."""
+    info = {**FW_INFO, "CFBundleExecutable": stem, **(info or {})}
+    return {f"Frameworks/{stem}.framework/Info.plist": plistlib.dumps(info), f"Frameworks/{stem}.framework/{stem}": binary}
+
+
+class FrameworkAuditTests(unittest.TestCase):
+    def fake_otool(self, ident=None, deps=()):
+        return mock.patch.object(audit, "macho_info", lambda data: (ident, list(deps)))
+
+    def test_valid_framework_passes(self):
+        with self.fake_otool("@rpath/rexbase.framework/rexbase"):
+            self.assertEqual(audit.framework_problems(framework()), [])
+
+    def test_missing_or_broken_info_plist_fails(self):
+        files = framework()
+        del files["Frameworks/rexbase.framework/Info.plist"]
+        self.assertIn("rexbase.framework: no Info.plist", audit.framework_problems(files))
+        files["Frameworks/rexbase.framework/Info.plist"] = b"not a plist"
+        self.assertRegex(audit.framework_problems(files)[0], "Info.plist")
+
+    def test_executable_must_exist_and_be_macho_and_named_like_the_bundle(self):
+        files = framework(info={"CFBundleExecutable": "other"})
+        files["Frameworks/rexbase.framework/Info.plist"] = plistlib.dumps({**FW_INFO, "CFBundleExecutable": "other"})
+        self.assertRegex(audit.framework_problems(files)[0], "CFBundleExecutable 'other' is not in the bundle")
+        self.assertRegex(audit.framework_problems(framework(binary=b"text"))[0], "not a Mach-O")
+        with self.fake_otool("@rpath/rexbase.framework/other"):
+            files = framework("rexbase")
+            files["Frameworks/rexbase.framework/Info.plist"] = plistlib.dumps({**FW_INFO, "CFBundleExecutable": "rexbase"})
+            self.assertRegex(audit.framework_problems(files)[0], "LC_ID_DYLIB")
+
+    def test_wrong_install_name_and_missing_keys_fail(self):
+        with self.fake_otool("@rpath/librexbase.dylib"):
+            self.assertRegex(audit.framework_problems(framework())[0], "LC_ID_DYLIB is '@rpath/librexbase.dylib'")
+        with self.fake_otool("@rpath/rexbase.framework/rexbase"):
+            bad = audit.framework_problems(framework(info={"MinimumOSVersion": "", "CFBundlePackageType": "APPL"}))
+            self.assertEqual(len(bad), 2)
+
+    def test_dangling_rpath_dylib_refs_are_found_in_frameworks_and_the_app_executable(self):
+        files = {**framework(), "App": MAGIC}
+        deps = ["/usr/lib/libc++.1.dylib", "@rpath/librexkernel.dylib", "@rpath/rexbase.framework/rexbase"]
+        with self.fake_otool("@rpath/rexbase.framework/rexbase", deps):
+            found = audit.dangling_rpath_libs(files, "App")
+        self.assertEqual(found, ["App: @rpath/librexkernel.dylib",
+                                 "Frameworks/rexbase.framework/rexbase: @rpath/librexkernel.dylib"])
+        with self.fake_otool("@rpath/rexbase.framework/rexbase", deps[:1] + deps[2:]):
+            self.assertEqual(audit.dangling_rpath_libs(files, "App"), [])
+
+    def test_ipa_level_checks_report_framework_and_dangling_failures(self):
+        with tempfile.TemporaryDirectory() as d:
+            def run(extra):
+                return {c.name: c.status for c in audit.ipa_checks(make_ipa(Path(d) / "a.ipa", extra=extra))}
+            with self.fake_otool("@rpath/rexbase.framework/rexbase"):
+                good = run({f: v for f, v in framework().items()})
+            self.assertEqual(set(good.values()), {audit.PASS})
+            with self.fake_otool("@rpath/rexbase.framework/rexbase", ["@rpath/libx.dylib"]):
+                self.assertEqual(run(framework())["No @rpath/lib*.dylib load commands (IPA)"], audit.FAIL)
+            self.assertEqual(run({"Frameworks/rexbase.framework/rexbase": MAGIC})["Framework bundles valid (IPA)"], audit.FAIL)
+            self.assertEqual(run({"Frameworks/librexbase.dylib": MAGIC})["Frameworks are .framework bundles (IPA)"], audit.FAIL)
 
 
 if __name__ == "__main__":

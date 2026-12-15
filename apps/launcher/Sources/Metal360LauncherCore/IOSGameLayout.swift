@@ -887,7 +887,7 @@ public struct IOSGameLaunchPlanner: Sendable {
             throw wantedAOT ? IOSGameSessionError.missingDylib(aotDylibURL) : .universalVMUnavailable
         }
         let dylibURL = kind == .universalVM
-            ? layout.frameworksURL.appendingPathComponent(Metal360RuntimeBridge.enginePpcVmLibraryName, isDirectory: false)
+            ? Metal360RuntimeBridge.resolveLibrary(named: Metal360RuntimeBridge.enginePpcVmLibraryName, in: layout.frameworksURL, fileManager: fm)
             : aotDylibURL
 
         let resolved: (url: URL?, source: IOSAssetSource, securityScopedRootURL: URL?)

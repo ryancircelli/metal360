@@ -6,7 +6,8 @@
 
 Checks the repo (privacy manifest, .m360 document type, entitlements, UI strings) and, when an
 IPA is given, what is inside it (no game modules, archives, seed saves, cover art or title
-catalogs). An unsigned IPA cannot carry entitlements yet, so that row is SKIP (applied at signing
+catalogs), that Frameworks/ holds only valid .framework bundles (Info.plist, matching executable and
+LC_ID_DYLIB) and that no Mach-O still loads an @rpath/lib*.dylib. An unsigned IPA cannot carry entitlements yet, so that row is SKIP (applied at signing
 from the repo file). Exit 0 when nothing fails, 1 when any check fails."""
 
 from __future__ import annotations
@@ -34,6 +35,9 @@ TRADEMARKS = ("xbox", "microsoft", "kinect")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic")
 # Calls whose first string literal is shown to the user.
 UI_LITERAL = re.compile(r'\b(?:Text|Label|Button|Toggle|Section|Picker|TextField|navigationTitle|Link)\(\s*"((?:[^"\\]|\\.)*)"')
+
+MACHO_MAGICS = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}
+LOOSE_DEP = re.compile(r"^@rpath/lib[^/]*\.dylib$")
 
 PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 
@@ -92,6 +96,67 @@ def check_ats(info: dict, where: str) -> Check:
 def loose_frameworks_dylibs(inner: list[str]) -> list[str]:
     """Mach-O libraries sitting directly in Frameworks/ instead of inside a .framework bundle (ITMS-90171)."""
     return [n for n in inner if n.startswith("Frameworks/") and n.count("/") == 1 and n.endswith(".dylib")]
+
+
+def macho_info(data: bytes) -> tuple[str | None, list[str]] | None:
+    """(LC_ID_DYLIB or None, dependent libraries) from `otool`, or None when `data` is not a Mach-O / otool is missing."""
+    if data[:4] not in MACHO_MAGICS or not shutil.which("otool"):
+        return None
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        ident = subprocess.run(["otool", "-D", f.name], capture_output=True, text=True).stdout.splitlines()[1:]
+        deps = subprocess.run(["otool", "-L", f.name], capture_output=True, text=True).stdout.splitlines()[1:]
+    ident_name = ident[0].strip() if ident else None
+    names = [re.sub(r"\s+\(compatibility version.*\)$", "", ln.strip()) for ln in deps if ln.strip()]
+    return ident_name, [n for n in names if n != ident_name]
+
+
+def framework_problems(files: dict[str, bytes]) -> list[str]:
+    """Problems with each Frameworks/<stem>.framework in `files` ({path inside the .app: bytes}); empty = valid."""
+    bad = []
+    bundles = sorted({n.split("/")[1] for n in files if n.startswith("Frameworks/") and n.count("/") >= 2
+                      and n.split("/")[1].endswith(".framework")})
+    for b in bundles:
+        stem = b.removesuffix(".framework")
+        raw = files.get(f"Frameworks/{b}/Info.plist")
+        if raw is None:
+            bad.append(f"{b}: no Info.plist")
+            continue
+        if (err := lint_plist(raw)):
+            bad.append(f"{b}: Info.plist: {err}")
+            continue
+        info = plistlib.loads(raw)
+        exe = info.get("CFBundleExecutable")
+        if not exe or f"Frameworks/{b}/{exe}" not in files:
+            bad.append(f"{b}: CFBundleExecutable {exe!r} is not in the bundle")
+            continue
+        for key in ("CFBundleIdentifier", "CFBundleVersion", "CFBundleShortVersionString", "MinimumOSVersion"):
+            if not info.get(key):
+                bad.append(f"{b}: Info.plist lacks {key}")
+        if info.get("CFBundlePackageType") != "FMWK":
+            bad.append(f"{b}: CFBundlePackageType is not FMWK")
+        data = files[f"Frameworks/{b}/{exe}"]
+        if data[:4] not in MACHO_MAGICS:
+            bad.append(f"{b}/{exe}: not a Mach-O file")
+            continue
+        got = macho_info(data)
+        if got is not None and got[0] != f"@rpath/{b}/{exe}":
+            bad.append(f"{b}/{exe}: LC_ID_DYLIB is {got[0]!r}, expected '@rpath/{b}/{exe}'")
+        if exe != stem:
+            bad.append(f"{b}: executable {exe!r} should be named {stem!r}")
+    return bad
+
+
+def dangling_rpath_libs(files: dict[str, bytes], app_executable: str | None) -> list[str]:
+    """`file: @rpath/lib*.dylib` load commands across the app executable and every framework binary."""
+    out = []
+    targets = [n for n in files if n.startswith("Frameworks/") and n.count("/") == 2 and n.split("/")[1].endswith(".framework")
+               and not n.endswith("/Info.plist")]
+    for n in sorted(targets + ([app_executable] if app_executable in files else [])):
+        got = macho_info(files[n])
+        out += [f"{n}: {d}" for d in (got[1] if got else []) if LOOSE_DEP.match(d)]
+    return out
 
 
 def privacy_problems(data: bytes) -> list[str]:
@@ -185,6 +250,15 @@ def ipa_checks(ipa: Path) -> list[Check]:
         out.append(Check("Frameworks are .framework bundles (IPA)", FAIL if loose else PASS,
                          f"{len(loose)} loose .dylib in Frameworks/ (App Store Connect rejects these, ITMS-90171), "
                          f"e.g. {', '.join(loose[:3])}" if loose else "none loose"))
+        files = {n: z.read(base + n) for n in inner if n.startswith("Frameworks/") or n == info.get("CFBundleExecutable")}
+        bad = framework_problems(files)
+        out.append(Check("Framework bundles valid (IPA)", FAIL if bad else PASS,
+                         "; ".join(bad[:3]) + (f" (+{len(bad) - 3} more)" if len(bad) > 3 else "") if bad
+                         else "Info.plist, executable and LC_ID_DYLIB ok" if any(n.endswith(".framework/Info.plist") for n in files)
+                         else "no frameworks"))
+        dangling = dangling_rpath_libs(files, info.get("CFBundleExecutable"))
+        out.append(Check("No @rpath/lib*.dylib load commands (IPA)", FAIL if dangling else PASS,
+                         f"{len(dangling)} found, e.g. {', '.join(dangling[:2])}" if dangling else "none"))
         mods = [n for n in inner if re.search(r"(^|/)libgame_[^/]*\.dylib$", n) or n.endswith(".m360")
                 or n.startswith("SeedSupport/") or n.startswith("GameData/") or n.startswith("GameModules/")]
         out.append(Check("No game modules / .m360 / SeedSupport (IPA)", FAIL if mods else PASS,

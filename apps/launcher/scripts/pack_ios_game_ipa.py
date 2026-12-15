@@ -38,7 +38,9 @@ Metal360-Universal.ipa.
 App Store mode (--universal-vm --app-store) also drops the bundled title catalog (content-catalog.json), refuses
 shader prebuilds, shader seeds, seed saves and bundled data, sets the Metal360AppStore Info.plist key (the app then
 starts with an empty library and never loads a game dylib), and verifies the bundle holds no libgame_*.dylib, .m360,
-SeedSupport/ or cover art. Output defaults to Metal360-AppStore-Universal.ipa.
+SeedSupport/ or cover art. It also wraps every Frameworks/lib<stem>.dylib into Frameworks/<stem>.framework/<stem> with an
+Info.plist (App Store Connect rejects loose dylibs, ITMS-90171) and rewrites every install name and load command to
+@rpath/<stem>.framework/<stem>. Output defaults to Metal360-AppStore-Universal.ipa.
 
 The null GPU and SDL3 audio backends are left out by default: no engine library links them, and on iOS the engine
 always loads rexgpu-xenos-metal (--gpu.driver=metal) and rexapu-coreaudio (audio "auto" on Apple). Pass
@@ -85,6 +87,10 @@ UNIVERSAL_VM_EXPORTS = {
 UNIVERSAL_IPA_NAME = "Metal360-Universal.ipa"
 APP_STORE_IPA_NAME = "Metal360-AppStore-Universal.ipa"
 APP_STORE_INFO_KEY = "Metal360AppStore"
+FRAMEWORK_MIN_OS = "17.0"
+# A wrapped binary sits one level down (Frameworks/<stem>.framework/<stem>), so siblings are at @loader_path/..
+FRAMEWORK_RPATHS = ("@executable_path/Frameworks", "@loader_path/..")
+LOOSE_ENGINE_DEP_RE = re.compile(r"^@rpath/lib[^/]*\.dylib$")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic")
 CATALOG_RE = re.compile(r"catalog[^/]*\.json$", re.I)
 
@@ -94,11 +100,48 @@ def app_store_violations(app: Path) -> list[str]:
     bad = []
     for f in sorted(p for p in app.rglob("*") if p.is_file()):
         rel = f.relative_to(app).as_posix()
-        if (re.search(r"(^|/)libgame_[^/]*\.dylib$", rel) or rel.endswith(".m360") or CATALOG_RE.search(rel)
+        if (re.search(r"(^|/)libgame_[^/]*\.dylib$", rel) or rel.endswith(".m360") or re.fullmatch(r"Frameworks/[^/]+\.dylib", rel) or CATALOG_RE.search(rel)
                 or rel.split("/", 1)[0] in ("SeedSupport", "GameData", "GameModules", "Data", "ShaderPrebuild", "shader_seed")
                 or (rel.lower().endswith(IMAGE_EXTS) and not f.name.startswith(("AppIcon", "LaunchImage")))):
             bad.append(rel)
     return bad
+
+
+def framework_stem(dylib_name: str) -> str:
+    """`librexbase.dylib` -> `rexbase`."""
+    return dylib_name.removeprefix("lib").removesuffix(".dylib")
+
+
+def framework_bundle_id(stem: str) -> str:
+    return "io.metal360.framework." + re.sub(r"[^A-Za-z0-9.-]", "-", stem)
+
+
+def framework_info(stem: str, app_info: dict) -> dict:
+    return {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": stem,
+        "CFBundleIdentifier": framework_bundle_id(stem),
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": stem,
+        "CFBundlePackageType": "FMWK",
+        "CFBundleShortVersionString": str(app_info.get("CFBundleShortVersionString", "1.0")),
+        "CFBundleVersion": str(app_info.get("CFBundleVersion", "1")),
+        "MinimumOSVersion": FRAMEWORK_MIN_OS,
+        "CFBundleSupportedPlatforms": ["iPhoneOS"],
+    }
+
+
+def embedded_binaries(frameworks: Path) -> list[Path]:
+    """Every engine Mach-O in Frameworks/, whether a loose lib*.dylib or a <stem>.framework/<stem> binary."""
+    return sorted(frameworks.glob("*.dylib")) + sorted(d / d.stem for d in frameworks.glob("*.framework") if (d / d.stem).is_file())
+
+
+def find_library(frameworks: Path, dylib_name: str) -> Path:
+    """Path of `lib<stem>.dylib` in either layout (the .framework binary when wrapped)."""
+    loose = frameworks / dylib_name
+    stem = framework_stem(dylib_name)
+    wrapped = frameworks / f"{stem}.framework" / stem
+    return loose if loose.is_file() or not wrapped.is_file() else wrapped
 
 
 class PackError(Exception):
@@ -595,6 +638,54 @@ class Packer:
             if not rp.startswith(RELATIVE_RPATHS + SYSTEM_PREFIXES):
                 raise PackError(f"{path.name}: absolute LC_RPATH '{rp}' leaked into the bundle")
 
+    def wrap_frameworks(self, frameworks: Path, executable: Path, app_info: dict) -> list[str]:
+        """Moves each Frameworks/lib<stem>.dylib to Frameworks/<stem>.framework/<stem> (+ Info.plist) and rewrites the
+        install name plus every @rpath/lib*.dylib load command in the wrapped binaries and the app executable."""
+        stems = {p.name: framework_stem(p.name) for p in sorted(frameworks.glob("lib*.dylib")) if p.is_file()}
+        ids = [framework_bundle_id(s) for s in stems.values()]
+        if len(set(ids)) != len(ids):
+            raise PackError("framework bundle ids collide after sanitising: " + ", ".join(sorted(stems.values())))
+        remap = {f"@rpath/{name}": f"@rpath/{stem}.framework/{stem}" for name, stem in stems.items()}
+        binaries: list[Path] = []
+        for name, stem in stems.items():
+            bundle = frameworks / f"{stem}.framework"
+            bundle.mkdir()
+            binary = bundle / stem
+            (frameworks / name).rename(binary)
+            with (bundle / "Info.plist").open("wb") as fh:
+                plistlib.dump(framework_info(stem, app_info), fh, fmt=plistlib.FMT_XML, sort_keys=True)
+            self.tools.plutil_lint(bundle / "Info.plist")
+            binaries.append(binary)
+        for binary in binaries:
+            self.tools.remove_signature(binary)
+            rpaths = self.tools.rpaths(binary)
+            self.tools.rewrite(
+                binary, new_id=f"@rpath/{binary.parent.name}/{binary.name}",
+                changes={d: remap[d] for d in self.tools.deps(binary) if d in remap},
+                delete_rpaths=[rp for rp in rpaths if rp == "@loader_path"],
+                add_rpaths=[rp for rp in FRAMEWORK_RPATHS if rp not in rpaths])
+        changes = {d: remap[d] for d in self.tools.deps(executable) if d in remap}
+        if changes:
+            self.tools.remove_signature(executable)
+            self.tools.rewrite(executable, new_id=None, changes=changes, delete_rpaths=[], add_rpaths=[])
+        return sorted(stems.values())
+
+    def verify_wrapped(self, frameworks: Path, executable: Path) -> None:
+        """App Store layout: no loose dylib, no @rpath/lib*.dylib load command, every binary resolves its siblings."""
+        loose = sorted(p.name for p in frameworks.glob("*.dylib"))
+        if loose:
+            raise PackError(f"--app-store: loose dylib(s) left in Frameworks/: {', '.join(loose[:5])}")
+        for binary in embedded_binaries(frameworks) + [executable]:
+            dangling = [d for d in self.tools.deps(binary) if LOOSE_ENGINE_DEP_RE.match(d)]
+            if dangling:
+                raise PackError(f"--app-store: {binary.name} still loads {', '.join(dangling[:3])}")
+            if binary != executable:
+                ident = f"@rpath/{binary.parent.name}/{binary.name}"
+                if self.tools.install_name(binary) != ident:
+                    raise PackError(f"--app-store: {binary.name} install name must be {ident}")
+            if "@executable_path/Frameworks" not in self.tools.rpaths(binary):
+                raise PackError(f"--app-store: {binary.name} lacks LC_RPATH @executable_path/Frameworks")
+
     # ---- main entry ----
 
     def pack(
@@ -705,6 +796,11 @@ class Packer:
                 self.tools.rewrite(executable, new_id=None, changes={}, delete_rpaths=[],
                                    add_rpaths=["@executable_path/Frameworks"])
 
+            if app_store:
+                self.log("==> App Store: wrapping dylibs into .framework bundles (ITMS-90171)")
+                wrapped = self.wrap_frameworks(frameworks, executable, info)
+                self.log(f"   wrapped {len(wrapped)} framework(s)")
+
             for module in modules:
                 mod_dir = app / "GameModules" / module.game_id
                 mod_dir.mkdir(parents=True, exist_ok=True)
@@ -742,13 +838,15 @@ class Packer:
                 self.log(f"==> Shader seed -> shader_seed/ ({len(result.shader_seeds)} file(s))")
 
             self.log("==> Verifying arm64 iphoneos Mach-O + @rpath cleanliness")
-            for dylib in sorted(frameworks.glob("*.dylib")):
+            for dylib in embedded_binaries(frameworks):
                 self.check_ios_arm64(dylib, "embedded dylib")
                 self.verify_links(dylib, frameworks)
             self.verify_links(executable, frameworks)
+            if app_store:
+                self.verify_wrapped(frameworks, executable)
             if universal_vm:
                 for lib, symbols in UNIVERSAL_VM_EXPORTS.items():
-                    missing = [s for s in symbols if s not in self.tools.exports(frameworks / lib)]
+                    missing = [s for s in symbols if s not in self.tools.exports(find_library(frameworks, lib))]
                     if missing:
                         raise PackError(f"--universal-vm: {lib} does not export {', '.join(missing)}")
 
@@ -771,7 +869,7 @@ class Packer:
                     for m in modules
                 ],
                 "frameworks": [
-                    {"name": p.name, "sha256": sha256(p)} for p in sorted(frameworks.glob("*.dylib"))
+                    {"name": p.relative_to(frameworks).as_posix(), "sha256": sha256(p)} for p in embedded_binaries(frameworks)
                 ],
                 "shaderSeedFiles": result.shader_seeds,
                 "entrySymbol": "rex_ios_run_title_vm" if universal_vm else "rex_ios_run_title",

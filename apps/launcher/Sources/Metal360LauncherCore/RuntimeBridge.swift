@@ -705,27 +705,41 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         return runTitleVMFn
     }
 
-    /// Default candidate for `librexppc-vm.dylib` (`<App>.app/Frameworks/`).
+    /// On-disk candidates for one engine library, framework layout first: `Frameworks/<stem>.framework/<stem>`
+    /// (App Store builds, ITMS-90171) then `Frameworks/lib<stem>.dylib` (sideloaded builds). `name` is `lib<stem>.dylib`.
+    public static func libraryURLs(named name: String, in frameworks: URL) -> [URL] {
+        var stem = name
+        if stem.hasSuffix(".dylib") { stem.removeLast(".dylib".count) }
+        if stem.hasPrefix("lib") { stem.removeFirst("lib".count) }
+        return [
+            frameworks.appendingPathComponent("\(stem).framework", isDirectory: true)
+                .appendingPathComponent(stem, isDirectory: false),
+            frameworks.appendingPathComponent(name, isDirectory: false),
+        ]
+    }
+
+    /// The layout of `name` that exists in `frameworks`; the loose `.dylib` path when neither does.
+    public static func resolveLibrary(named name: String, in frameworks: URL, fileManager: FileManager = .default) -> URL {
+        let candidates = libraryURLs(named: name, in: frameworks)
+        return candidates.first { fileManager.fileExists(atPath: $0.path) } ?? candidates[1]
+    }
+
+    /// Default candidates for `librexppc-vm` (`<App>.app/Frameworks/`, either layout).
     public static func defaultUniversalVMLibraries(bundle: Bundle = .main) -> [URL] {
         guard let frameworks = bundle.privateFrameworksURL else { return [] }
-        return [frameworks.appendingPathComponent(enginePpcVmLibraryName, isDirectory: false)]
+        return libraryURLs(named: enginePpcVmLibraryName, in: frameworks)
     }
 
-    /// Default candidate locations for `librexbase.dylib` (`<App>.app/Frameworks/`).
+    /// Default candidate locations for `librexbase` (`<App>.app/Frameworks/`, either layout).
     public static func defaultCandidateLibraries(bundle: Bundle = .main) -> [URL] {
-        var urls: [URL] = []
-        if let frameworks = bundle.privateFrameworksURL {
-            urls.append(frameworks.appendingPathComponent(engineBaseLibraryName, isDirectory: false))
-        }
-        return urls
+        guard let frameworks = bundle.privateFrameworksURL else { return [] }
+        return libraryURLs(named: engineBaseLibraryName, in: frameworks)
     }
 
-    /// Default candidates for the headless precompile ABI (`<App>.app/Frameworks/`).
+    /// Default candidates for the headless precompile ABI (`<App>.app/Frameworks/`, either layout).
     public static func defaultShaderPrecompileLibraries(bundle: Bundle = .main) -> [URL] {
         guard let frameworks = bundle.privateFrameworksURL else { return [] }
-        return [engineBaseLibraryName, engineMetalLibraryName].map {
-            frameworks.appendingPathComponent($0, isDirectory: false)
-        }
+        return [engineBaseLibraryName, engineMetalLibraryName].flatMap { libraryURLs(named: $0, in: frameworks) }
     }
 
     /// Converts a SwiftUI snapshot into the clamped C ABI payload.

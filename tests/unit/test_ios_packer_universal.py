@@ -133,3 +133,93 @@ if __name__ == "__main__":
     import unittest
 
     unittest.main()
+
+
+class AppStoreFrameworkWrapTests(UniversalPackerTests):
+    """--app-store turns every Frameworks/lib<stem>.dylib into Frameworks/<stem>.framework/<stem> (ITMS-90171)."""
+
+    EXE = {"deps": ["/usr/lib/libSystem.B.dylib", "@rpath/librexbase.dylib"], "rpaths": ["@executable_path/Frameworks"]}
+
+    def app_store_pack(self, **kw):
+        self.result = self.packer.pack(
+            base_ipa=self.make_base_ipa(self.EXE), output=self.root / pack.APP_STORE_IPA_NAME,
+            engine_dir=self.make_full_engine(), game_modules=[], universal_vm=True, app_store=True, **kw)
+        return self.unzip(self.result.output)
+
+    def facts(self, path: Path) -> dict:
+        return json.loads(path.read_text())
+
+    def test_every_dylib_becomes_a_framework_with_rewritten_load_commands(self):
+        app = self.app_store_pack()
+        frameworks = app / "Frameworks"
+        self.assertEqual(sorted(p.name for p in frameworks.glob("*.dylib")), [])
+        stems = sorted(p.name.removesuffix(".framework") for p in frameworks.glob("*.framework"))
+        self.assertEqual(stems, ["SDL3.0", "rexapu-coreaudio", "rexbase", "rexgpu-xenos-metal", "rexkernel", "rexppc-vm"])
+        for stem in stems:
+            binary = frameworks / f"{stem}.framework" / stem
+            facts = self.facts(binary)
+            self.assertEqual(facts["id"], f"@rpath/{stem}.framework/{stem}")
+            self.assertEqual([d for d in facts.get("deps", []) if d.startswith("@rpath/lib")], [])
+            self.assertIn("@executable_path/Frameworks", facts["rpaths"])
+            self.assertIn("@loader_path/..", facts["rpaths"])
+            self.assertNotIn("@loader_path", facts["rpaths"])
+        self.assertEqual(self.facts(frameworks / "rexppc-vm.framework" / "rexppc-vm")["deps"],
+                         ["@rpath/rexbase.framework/rexbase", "@rpath/rexkernel.framework/rexkernel"])
+        self.assertEqual(self.facts(app / "Metal360Launcher")["deps"],
+                         ["/usr/lib/libSystem.B.dylib", "@rpath/rexbase.framework/rexbase"])
+
+    def test_framework_info_plist_is_minimal_and_matches_the_executable(self):
+        app = self.app_store_pack()
+        with (app / "Info.plist").open("rb") as fh:
+            app_info = plistlib.load(fh)
+        with (app / "Frameworks" / "rexgpu-xenos-metal.framework" / "Info.plist").open("rb") as fh:
+            info = plistlib.load(fh)
+        self.assertEqual(info, {
+            "CFBundleDevelopmentRegion": "en", "CFBundleExecutable": "rexgpu-xenos-metal",
+            "CFBundleIdentifier": "io.metal360.framework.rexgpu-xenos-metal", "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleName": "rexgpu-xenos-metal", "CFBundlePackageType": "FMWK",
+            "CFBundleShortVersionString": app_info.get("CFBundleShortVersionString", "1.0"),
+            "CFBundleVersion": app_info.get("CFBundleVersion", "1"),
+            "MinimumOSVersion": "17.0", "CFBundleSupportedPlatforms": ["iPhoneOS"]})
+        self.assertTrue((app / "Frameworks" / "rexgpu-xenos-metal.framework" / info["CFBundleExecutable"]).is_file())
+
+    def test_manifest_lists_framework_binaries(self):
+        manifest = json.loads((self.app_store_pack() / "manifest.ios.json").read_text())
+        names = [f["name"] for f in manifest["frameworks"]]
+        self.assertIn("rexbase.framework/rexbase", names)
+        self.assertFalse([n for n in names if n.endswith(".dylib")])
+
+    def test_bundle_id_replaces_underscores_and_other_characters(self):
+        self.assertEqual(pack.framework_bundle_id("rex_a+b"), "io.metal360.framework.rex-a-b")
+        self.assertEqual(pack.framework_stem("librexppc-vm.dylib"), "rexppc-vm")
+        self.assertEqual(pack.framework_info("x", {})["CFBundleVersion"], "1")
+
+    def test_colliding_bundle_ids_are_refused(self):
+        frameworks = self.root / "Frameworks"
+        macho(frameworks / "libfoo_bar.dylib")
+        macho(frameworks / "libfoo-bar.dylib")
+        with self.assertRaisesRegex(pack.PackError, "collide"):
+            self.packer.wrap_frameworks(frameworks, macho(self.root / "exe"), {})
+
+    def test_verify_wrapped_rejects_dangling_loose_and_missing_rpath(self):
+        frameworks = self.root / "Frameworks"
+        exe = macho(self.root / "exe", rpaths=["@executable_path/Frameworks"])
+        macho(frameworks / "rexbase.framework" / "rexbase", id="@rpath/rexbase.framework/rexbase",
+              rpaths=["@executable_path/Frameworks"])
+        self.packer.verify_wrapped(frameworks, exe)
+        macho(frameworks / "rexbase.framework" / "rexbase", id="@rpath/rexbase.framework/rexbase",
+              deps=["@rpath/libx.dylib"], rpaths=["@executable_path/Frameworks"])
+        with self.assertRaisesRegex(pack.PackError, "still loads @rpath/libx.dylib"):
+            self.packer.verify_wrapped(frameworks, exe)
+        macho(frameworks / "rexbase.framework" / "rexbase", id="@rpath/rexbase.framework/rexbase", rpaths=[])
+        with self.assertRaisesRegex(pack.PackError, "lacks LC_RPATH"):
+            self.packer.verify_wrapped(frameworks, exe)
+        macho(frameworks / "libloose.dylib")
+        with self.assertRaisesRegex(pack.PackError, "loose dylib"):
+            self.packer.verify_wrapped(frameworks, exe)
+
+    def test_sideloaded_universal_ipa_keeps_loose_dylibs(self):
+        result = self.packer.pack(base_ipa=self.make_base_ipa(self.EXE), output=self.root / "u.ipa",
+                                  engine_dir=self.make_full_engine(), game_modules=[], universal_vm=True)
+        self.assertIn("librexbase.dylib", self.frameworks(result.output))
+        self.assertFalse(list(self.unzip(result.output).glob("Frameworks/*.framework")))

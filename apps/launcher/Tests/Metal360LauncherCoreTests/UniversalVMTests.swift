@@ -247,6 +247,43 @@ final class UniversalVMTests: XCTestCase {
         XCTAssertEqual(bridge.runTitleVM(argv: ["g", "--a=b"]), 42)
     }
 
+    // MARK: Framework / dylib layouts
+
+    func testLibraryURLsListFrameworkLayoutThenDylib() {
+        let frameworks = root.appendingPathComponent("Frameworks", isDirectory: true)
+        let urls = Metal360RuntimeBridge.libraryURLs(named: "librexppc-vm.dylib", in: frameworks)
+        XCTAssertEqual(urls.map { $0.path.replacingOccurrences(of: frameworks.path + "/", with: "") },
+                       ["rexppc-vm.framework/rexppc-vm", "librexppc-vm.dylib"])
+    }
+
+    func testResolveLibraryPrefersWhicheverLayoutExists() throws {
+        let frameworks = root.appendingPathComponent("Frameworks", isDirectory: true)
+        let bundleDir = frameworks.appendingPathComponent("rexbase.framework", isDirectory: true)
+        try fm.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+        let name = Metal360RuntimeBridge.engineBaseLibraryName
+        // Neither exists: falls back to the loose dylib path (so the "missing" error names a real file).
+        XCTAssertEqual(Metal360RuntimeBridge.resolveLibrary(named: name, in: frameworks).lastPathComponent, name)
+        let dylib = frameworks.appendingPathComponent(name)
+        try Data("x".utf8).write(to: dylib)
+        XCTAssertEqual(Metal360RuntimeBridge.resolveLibrary(named: name, in: frameworks), dylib)
+        let binary = bundleDir.appendingPathComponent("rexbase")
+        try Data("x".utf8).write(to: binary)
+        XCTAssertEqual(Metal360RuntimeBridge.resolveLibrary(named: name, in: frameworks), binary)
+    }
+
+    func testBridgeBindsUniversalVMFromFrameworkBundle() throws {
+        let frameworks = root.appendingPathComponent("Frameworks", isDirectory: true)
+        let binary = Metal360RuntimeBridge.libraryURLs(named: Metal360RuntimeBridge.enginePpcVmLibraryName, in: frameworks)[0]
+        try fm.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: binary)
+        let resolver = VMResolver()
+        resolver.afterOpen[Metal360RuntimeSymbol.iosRunTitleVM] = unsafeBitCast(fakeVMRun, to: UnsafeMutableRawPointer.self)
+        let bridge = Metal360RuntimeBridge(resolver: resolver)
+        let candidates = Metal360RuntimeBridge.libraryURLs(named: Metal360RuntimeBridge.enginePpcVmLibraryName, in: frameworks)
+        XCTAssertTrue(bridge.bindUniversalVM(candidateLibraries: candidates))
+        XCTAssertEqual(resolver.opened, [binary.path])
+    }
+
     // MARK: FPS telemetry
 
     func testRexFpsTelemetryLayoutMatchesCABI() {

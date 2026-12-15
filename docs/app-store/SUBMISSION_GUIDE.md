@@ -70,11 +70,13 @@ The App Store build is the **Universal Zero-JIT VM** flavour: one engine, about 
 4. Pack the engine into the universal flavour with no game modules:
 
    ```sh
-   python3 apps/launcher/scripts/pack_ios_game_ipa.py --universal-vm \
+   python3 apps/launcher/scripts/pack_ios_game_ipa.py --universal-vm --app-store \
      --base-ipa ./out/Metal360Launcher.ipa --engine-dylib-dir <engine dylib dir>
    ```
 
-   This writes `Metal360-Universal.ipa`. Use `--help` for the exact flags. The packer refuses to add game modules in this mode.
+   This writes `Metal360-AppStore-Universal.ipa`. Use `--help` for the exact flags. The packer refuses to add game modules in this mode.
+
+   `--app-store` also wraps every engine dynamic library into a `.framework` bundle automatically (`Frameworks/lib<name>.dylib` becomes `Frameworks/<name>.framework/<name>` plus an `Info.plist`) and rewrites every install name and load command to match. App Store Connect rejects loose `.dylib` files (error `ITMS-90171`), so this step is what makes the upload pass. Builds without `--app-store` keep the plain `.dylib` layout for sideloading.
 5. **Product → Archive** in Xcode, or from the shell:
 
    ```sh
@@ -85,7 +87,7 @@ The App Store build is the **Universal Zero-JIT VM** flavour: one engine, about 
 
 6. Re-run the audit on the result (step 4, `--ipa`).
 
-Check: the archive's size is about 10 MiB, and `unzip -l` on the IPA shows no `libgame_*.dylib`, no `.m360`, no `SeedSupport` folder and no cover images.
+Check: the archive's size is about 10 MiB, and `unzip -l` on the IPA shows no `.dylib` directly inside `Frameworks/` (only `*.framework` folders), no `libgame_*.dylib`, no `.m360`, no `SeedSupport` folder and no cover images.
 
 ## 6. Upload to TestFlight
 

@@ -664,10 +664,10 @@ public final class IOSGameSessionController: ObservableObject {
         }
         // Ensure librexbase.dylib is opened globally (RTLD_GLOBAL) so C-ABI hooks are visible via
         // RTLD_DEFAULT even though each libgame_*.dylib is loaded with RTLD_LOCAL.
-        let siblingEngineBase = plan.dylibURL
-            .deletingLastPathComponent()
-            .appendingPathComponent(Metal360RuntimeBridge.engineBaseLibraryName, isDirectory: false)
-        var engineCandidates = [siblingEngineBase]
+        var engineCandidates = Metal360RuntimeBridge.libraryURLs(
+            named: Metal360RuntimeBridge.engineBaseLibraryName,
+            in: plan.dylibURL.deletingLastPathComponent()
+        )
         for url in Metal360RuntimeBridge.defaultCandidateLibraries() where !engineCandidates.contains(url) {
             engineCandidates.append(url)
         }
