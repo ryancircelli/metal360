@@ -31,16 +31,14 @@ The runtime keeps process-wide state, so only one title can run per app process.
 Metal360Launcher.app/
   Frameworks/lib*.dylib, libgame_<id>.dylib
   GameModules/<id>/GameModule.json
-  SeedSupport/<title_id>/     first launch: copied to Documents/Metal360/Saves/<title_id>/ only if that folder is absent/empty
   ShaderPrebuild/<id>/            first launch: copied to Saves/<title_id>/cache/ only if absent
-  Data/<id>/                      optional read-only assets (personal sideload builds)
 Documents/Metal360/               visible in Files > On My iPhone > Metal360
-  Games/<title_id>.m360 (or Games/<title_id>/)  Saves/<title_id>/  SaveStates/<id>/
+  Games/<title_id>.m360  Saves/<title_id>/  SaveStates/<id>/
 Library/Application Support/Metal360/   app-internal, not shown in Files
   Bookmarks/  Logs/
 ```
 
-Assets are looked up in this order: `Documents/Metal360/Games/<title_id>/` (it must contain `requiredAssetMarker`, or any file when there is no marker), then bundled `Data/<id>/`.
+Games are looked up in this order: a saved link, then `Documents/Metal360/Games/<title_id>.m360`, then (standalone apps) the embedded `GameData/<TITLE_ID>.m360`.
 
 `GameModule.json`:
 
@@ -60,8 +58,7 @@ apps/launcher/scripts/pack_ios_game_ipa.py \
   --base-ipa <stage-dir>/Metal360Launcher.ipa \
   --engine-dylib-dir <engine>/out/ios-arm64/Release \
   --game-module <dir with GameModule.json + libgame_nfsmw.dylib> \
-  --seed-support-dir <support folder with the career save> \
-  [--shader-prebuild-dir DIR] [--bundled-data-dir DIR] \
+  [--shader-prebuild-dir DIR] \
   --output <stage-dir>/Metal360Launcher-nfsmw.ipa
 ```
 

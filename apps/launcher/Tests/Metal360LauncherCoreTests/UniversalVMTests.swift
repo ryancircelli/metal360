@@ -64,7 +64,7 @@ final class UniversalVMTests: XCTestCase {
             source: .iOSModule(
                 manifestURL: l.gameModulesURL.appendingPathComponent("\(titleID)/GameModule.json"),
                 dylibURL: l.frameworksURL.appendingPathComponent("libgame_\(titleID).dylib"),
-                assetsURL: l.assetsRootURL.appendingPathComponent("\(titleID).m360"),
+                assetsURL: l.gamesRootURL.appendingPathComponent("\(titleID).m360"),
                 assetsImported: true),
             universalVMOnly: vmOnly)
     }
@@ -117,7 +117,7 @@ final class UniversalVMTests: XCTestCase {
             source: .iOSModule(
                 manifestURL: layout.gameModulesURL.appendingPathComponent("nfsmw/GameModule.json"),
                 dylibURL: layout.frameworksURL.appendingPathComponent("libgame_nfsmw.dylib"),
-                assetsURL: layout.assetsRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
+                assetsURL: layout.gamesRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
         let planner = IOSGameLaunchPlanner(layout: layout)
         let auto = try planner.plan(for: game, universalVMAvailable: true)
         XCTAssertEqual(auto.executionKind, .nativeAOT)
@@ -138,7 +138,7 @@ final class UniversalVMTests: XCTestCase {
             source: .iOSModule(
                 manifestURL: layout.gameModulesURL.appendingPathComponent("nfsmw/GameModule.json"),
                 dylibURL: layout.frameworksURL.appendingPathComponent("libgame_nfsmw.dylib"),
-                assetsURL: layout.assetsRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
+                assetsURL: layout.gamesRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
     }
 
     func testGlobalForceVMRoutesBundledGameToVMAndAutoKeepsAOT() throws {
@@ -213,8 +213,8 @@ final class UniversalVMTests: XCTestCase {
 
     func testScannerSurfacesUnknownM360AsVMOnlyCardAndSkipsKnownTitles() throws {
         try bundleAOT(id: "nfsmw", titleID: "454107D9")
-        try writeM360(to: layout.assetsRootURL.appendingPathComponent("peggle.m360"), titleID: "4D5307E6", name: "Peggle Nights")
-        try writeM360(to: layout.assetsRootURL.appendingPathComponent("nfs.m360"), titleID: "454107D9", name: "NFS")
+        try writeM360(to: layout.gamesRootURL.appendingPathComponent("peggle.m360"), titleID: "4D5307E6", name: "Peggle Nights")
+        try writeM360(to: layout.gamesRootURL.appendingPathComponent("nfs.m360"), titleID: "454107D9", name: "NFS")
         func scan(_ vm: Bool) -> [GameEntry] {
             LauncherLibraryScanner().scanIOSModules(
                 modulesDirectory: layout.gameModulesURL, frameworksDirectory: layout.frameworksURL,

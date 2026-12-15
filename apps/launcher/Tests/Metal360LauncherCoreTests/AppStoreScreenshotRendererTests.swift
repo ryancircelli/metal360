@@ -112,9 +112,9 @@ enum CleanRoomAppStoreCatalog {
     /// Synthetic clean-room homebrew titles (placeholder IDs `00000001`–`00000003`, zero retail metadata).
     static func makeHomebrewGames(in root: URL) -> [GameEntry] {
         let now = Date(timeIntervalSinceNow: -120)
-        let cubeSaveURL = root.appendingPathComponent("Support/00000001/SaveStates/slot1.rexsp")
-        let cubeSave2URL = root.appendingPathComponent("Support/00000001/SaveStates/shaders.rexsp")
-        let synthSaveURL = root.appendingPathComponent("Support/00000002/SaveStates/audio.rexsp")
+        let cubeSaveURL = root.appendingPathComponent("Saves/00000001/SaveStates/slot1.rexsp")
+        let cubeSave2URL = root.appendingPathComponent("Saves/00000001/SaveStates/shaders.rexsp")
+        let synthSaveURL = root.appendingPathComponent("Saves/00000002/SaveStates/audio.rexsp")
 
         let cubeArchiveURL = root.appendingPathComponent("Assets/cube_demo.m360")
         let synthArchiveURL = root.appendingPathComponent("Assets/synth_test.m360")

@@ -179,9 +179,6 @@ class PackIOSGameIPATests(PackerFixture):
                           else self.make_module()],
             shader_specs=[str(self.root / "shaders") if (self.root / "shaders").exists()
                           else str(self.make_dir("shaders", {"metal/pipelines.bin": "shader"}))],
-            seed_specs=[str(self.root / "seed") if (self.root / "seed").exists()
-                        else str(self.make_dir("seed", {"content/0000/career.sav": "career-41"}))],
-            data_specs=[],
         )
 
     def test_full_pack_layout_and_rpath_rewrites(self):
@@ -189,7 +186,6 @@ class PackIOSGameIPATests(PackerFixture):
         self.assertEqual(result.games, ["nfsmw"])
         self.assertEqual(result.embedded, ["libSDL3.0.dylib", "libgame_nfsmw.dylib",
                                            "librexbase.dylib", "librexkernel.dylib"])
-        self.assertEqual(result.seeded_support, ["454107D9"])
 
         with zipfile.ZipFile(result.output) as zf:
             names = zf.namelist()
@@ -219,15 +215,13 @@ class PackIOSGameIPATests(PackerFixture):
 
         manifest = json.loads((app / "GameModules/nfsmw/GameModule.json").read_text())
         self.assertEqual(manifest["dylibName"], "libgame_nfsmw.dylib")
-        self.assertEqual((app / "SeedSupport/454107D9/content/0000/career.sav").read_text(), "career-41")
         self.assertEqual((app / "ShaderPrebuild/nfsmw/metal/pipelines.bin").read_text(), "shader")
-        self.assertFalse((app / "Data").exists())
+        self.assertFalse((app / "Data").exists() or (app / "SeedSupport").exists())
 
         packed = json.loads((app / "manifest.ios.json").read_text())
         self.assertEqual(packed["entrySymbol"], "rex_ios_run_title")
         self.assertEqual(packed["touchABI"], ["rex_touch_input_set", "rex_touch_input_clear"])
         self.assertEqual(packed["games"][0]["id"], "nfsmw")
-        self.assertTrue(packed["games"][0]["seedSupport"])
         self.assertEqual(len(packed["games"][0]["sha256"]), 64)
         self.assertEqual([f["name"] for f in packed["frameworks"]], result.embedded)
 
@@ -241,29 +235,27 @@ class PackIOSGameIPATests(PackerFixture):
         second = self.run_full_pack("b.ipa")
         self.assertEqual(first.output.read_bytes(), second.output.read_bytes())
 
-    def test_bundled_data_and_named_specs(self):
+    def test_named_shader_specs(self):
         self.make_module("nfsmw")
         self.make_module("arena", titleId="41000001")
         result = self.packer.pack(
             base_ipa=self.make_base_ipa(), output=self.root / "multi.ipa", engine_dir=self.make_engine(),
             game_modules=[self.root / "modules/nfsmw", self.root / "modules/arena/GameModule.json"],
-            seed_specs=[f"41000001={self.make_dir('seedA', {'p.sav': 'a'})}"],
-            data_specs=[f"nfsmw={self.make_dir('data', {'GLOBAL/GLOBALA.BUN': 'bun'})}"],
+            shader_specs=[f"arena={self.make_dir('shadersA', {'p.bin': 'a'})}"],
         )
         app = self.unzip(result.output)
-        self.assertEqual((app / "Data/nfsmw/GLOBAL/GLOBALA.BUN").read_text(), "bun")
-        self.assertEqual((app / "SeedSupport/41000001/p.sav").read_text(), "a")
+        self.assertEqual((app / "ShaderPrebuild/arena/p.bin").read_text(), "a")
         self.assertEqual(sorted(p.name for p in (app / "GameModules").iterdir()), ["arena", "nfsmw"])
 
         with self.assertRaisesRegex(pack.PackError, "NAME=DIR"):
             self.packer.pack(base_ipa=self.root / "Metal360Launcher.ipa", output=self.root / "x.ipa",
                              engine_dir=self.root / "engine",
                              game_modules=[self.root / "modules/nfsmw", self.root / "modules/arena"],
-                             seed_specs=[str(self.root / "seedA")])
+                             shader_specs=[str(self.root / "shadersA")])
         with self.assertRaisesRegex(pack.PackError, "does not match"):
             self.packer.pack(base_ipa=self.root / "Metal360Launcher.ipa", output=self.root / "x.ipa",
                              engine_dir=self.root / "engine", game_modules=[self.root / "modules/nfsmw"],
-                             seed_specs=[f"wrong={self.root / 'seedA'}"])
+                             shader_specs=[f"wrong={self.root / 'shadersA'}"])
 
     def test_adds_executable_rpath_when_missing(self):
         ipa = self.make_base_ipa({"deps": ["/usr/lib/libSystem.B.dylib"], "rpaths": []})

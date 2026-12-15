@@ -78,7 +78,7 @@ final class M360URLDownloadModel: ObservableObject {
         diagnostics?.log("url-import download start \(url.absoluteString)", category: "download")
         UIApplication.shared.isIdleTimerDisabled = true
         let downloader = M360URLDownloader(
-            stagingDirectory: layout.assetsRootURL,
+            stagingDirectory: layout.gamesRootURL,
             onProgress: { [weak self] progress in
                 Task { @MainActor in self?.progress = progress }
             },

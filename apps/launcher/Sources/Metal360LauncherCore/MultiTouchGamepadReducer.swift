@@ -192,12 +192,10 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
             marginTop: CGFloat,
             marginBottom: CGFloat
         ) -> CGPoint {
-            // Absolute placements (custom layouts/presets) win over the legacy ±0.25 anchor offsets.
             let base = Self.baseAnchor(for: cluster)
-            let offset = layout.offset(for: cluster)
             let placement = placements[cluster.rawValue]
-            let rawX = playable.minX + playable.width * CGFloat(placement?.x ?? base.x + offset.x)
-            let rawY = playable.minY + playable.height * CGFloat(placement?.y ?? base.y + offset.y)
+            let rawX = playable.minX + playable.width * CGFloat(placement?.x ?? base.x)
+            let rawY = playable.minY + playable.height * CGFloat(placement?.y ?? base.y)
             let minX = playable.minX + min(marginX, playable.width * 0.45)
             let maxX = playable.maxX - min(marginX, playable.width * 0.45)
             let minY = playable.minY + min(marginTop, playable.height * 0.45)

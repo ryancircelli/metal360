@@ -122,7 +122,7 @@ class UniversalPackerTests(PackerFixture):
             self.packer.pack(base_ipa=base, output=self.root / "x.ipa", engine_dir=eng, game_modules=[], app_store=True)
         with self.assertRaisesRegex(pack.PackError, "engine only"):
             self.packer.pack(base_ipa=base, output=self.root / "y.ipa", engine_dir=eng, game_modules=[],
-                             universal_vm=True, app_store=True, seed_specs=["415608C3=/s"])
+                             universal_vm=True, app_store=True, shader_specs=["/s"])
         with self.assertRaisesRegex(pack.PackError, "2 disallowed file.*SeedSupport/415608C3/save.*cover.png"):
             self.packer.pack(base_ipa=base, output=self.root / "z.ipa", engine_dir=eng, game_modules=[],
                              universal_vm=True, app_store=True)

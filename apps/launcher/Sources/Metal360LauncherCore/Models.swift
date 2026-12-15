@@ -276,19 +276,6 @@ public enum TouchStickMode: String, CaseIterable, Identifiable, Codable, Sendabl
     }
 }
 
-/// Normalized offset in [-0.25, 0.25] relative to a cluster's default anchor.
-public struct NormalizedOffset: Equatable, Hashable, Codable, Sendable {
-    public var x: Double
-    public var y: Double
-
-    public init(x: Double = 0, y: Double = 0) {
-        self.x = min(max(x, -0.25), 0.25)
-        self.y = min(max(y, -0.25), 0.25)
-    }
-
-    public static let zero = NormalizedOffset(x: 0, y: 0)
-}
-
 /// Movable clusters on the virtual touch gamepad overlay.
 public enum TouchControlCluster: String, CaseIterable, Identifiable, Codable, Sendable {
     case leftStick
@@ -324,30 +311,19 @@ public struct TouchPadLayout: Equatable, Codable, Sendable {
     public var thumbstickMode: TouchStickMode
     public var hapticFeedbackEnabled: Bool
     public var autoHideWithHardwareController: Bool
-    public var clusterOffsets: [String: NormalizedOffset]
 
     public init(
         opacity: Double = 0.62,
         controlScale: Double = 1.0,
         thumbstickMode: TouchStickMode = .floating,
         hapticFeedbackEnabled: Bool = true,
-        autoHideWithHardwareController: Bool = true,
-        clusterOffsets: [String: NormalizedOffset] = [:]
+        autoHideWithHardwareController: Bool = true
     ) {
         self.opacity = Self.clamp(opacity, to: Self.opacityRange)
         self.controlScale = Self.clamp(controlScale, to: Self.scaleRange)
         self.thumbstickMode = thumbstickMode
         self.hapticFeedbackEnabled = hapticFeedbackEnabled
         self.autoHideWithHardwareController = autoHideWithHardwareController
-        self.clusterOffsets = clusterOffsets
-    }
-
-    public func offset(for cluster: TouchControlCluster) -> NormalizedOffset {
-        clusterOffsets[cluster.rawValue] ?? .zero
-    }
-
-    public mutating func setOffset(_ offset: NormalizedOffset, for cluster: TouchControlCluster) {
-        clusterOffsets[cluster.rawValue] = offset
     }
 
     /// Returns whether the virtual touch overlay should be shown given physical controller state.
@@ -360,17 +336,6 @@ public struct TouchPadLayout: Equatable, Codable, Sendable {
 
     public mutating func resetToDefaults() {
         self = TouchPadLayout()
-    }
-
-    public func clamped() -> TouchPadLayout {
-        TouchPadLayout(
-            opacity: opacity,
-            controlScale: controlScale,
-            thumbstickMode: thumbstickMode,
-            hapticFeedbackEnabled: hapticFeedbackEnabled,
-            autoHideWithHardwareController: autoHideWithHardwareController,
-            clusterOffsets: clusterOffsets.mapValues { NormalizedOffset(x: $0.x, y: $0.y) }
-        )
     }
 
     private static func clamp(_ value: Double, to range: ClosedRange<Double>) -> Double {

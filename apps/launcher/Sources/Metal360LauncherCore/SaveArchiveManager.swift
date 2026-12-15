@@ -8,8 +8,8 @@ import Foundation
 /// Zip layout (identical on macOS and iOS, so a Mac export restores on iPhone and back):
 /// ```
 /// <title_id>-saves/metal360-saves.json   {"titleID": …}
-/// <title_id>-saves/support/…             everything under Support/<title_id> except cache/
-/// <title_id>-saves/savepoints/…          Savepoints/<id> (iOS launcher folder)
+/// <title_id>-saves/Saves/…               everything under Saves/<title_id> except cache/
+/// <title_id>-saves/SaveStates/…          SaveStates/<id> (iOS launcher folder)
 /// ```
 public enum SaveArchiveManager {
     public static let manifestName = "metal360-saves.json"
@@ -69,9 +69,9 @@ public enum SaveArchiveManager {
                 copied += 1
             }
         }
-        try copyChildren(of: supportURL, into: staging.appendingPathComponent("support", isDirectory: true), skippingCache: true)
+        try copyChildren(of: supportURL, into: staging.appendingPathComponent("Saves", isDirectory: true), skippingCache: true)
         if let savepointsURL {
-            try copyChildren(of: savepointsURL, into: staging.appendingPathComponent("savepoints", isDirectory: true), skippingCache: false)
+            try copyChildren(of: savepointsURL, into: staging.appendingPathComponent("SaveStates", isDirectory: true), skippingCache: false)
         }
         guard copied > 0 else { throw ArchiveError.nothingToExport }
         try JSONEncoder().encode(Manifest(titleID: titleID))
@@ -121,8 +121,8 @@ public enum SaveArchiveManager {
                 throw ArchiveError.unsafePath(entry.path)
             }
             var comps = parts
-            if let first = comps.first?.lowercased(), !["support", "savepoints", manifestName].contains(first),
-               comps.count > 1, ["support", "savepoints", manifestName].contains(comps[1].lowercased()) {
+            if let first = comps.first?.lowercased(), !["saves", "savestates", manifestName].contains(first),
+               comps.count > 1, ["saves", "savestates", manifestName].contains(comps[1].lowercased()) {
                 comps.removeFirst()
             }
             guard let head = comps.first?.lowercased() else { continue }
@@ -135,13 +135,13 @@ public enum SaveArchiveManager {
             }
             guard entry.isFile, comps.count > 1 else { continue }
             let relative = Array(comps.dropFirst())
-            if head == "support", relative.first?.lowercased() != "cache" {
+            if head == "saves", relative.first?.lowercased() != "cache" {
                 routed.append((supportURL, relative, entry.data))
-            } else if head == "savepoints", let savepointsURL {
+            } else if head == "savestates", let savepointsURL {
                 routed.append((savepointsURL, relative, entry.data))
             }
         }
-        guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no support/ or savepoints/ files") }
+        guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no Saves/ or SaveStates/ files") }
         let count = try install(routed, fileManager: fm)
         CloudSaveSync.syncInBackground(titleKey: titleID, localDirectory: supportURL) // push restored saves to iCloud
         return count
@@ -184,8 +184,8 @@ public enum SaveArchiveManager {
         return "Metal360-Saves-\(formatter.string(from: date)).zip"
     }
 
-    /// Backs up every game's saves: `Support/` (profiles, title saves, achievements; each `<title>/cache/` skipped)
-    /// and `Savepoints/` into `Metal360-Saves-<stamp>/{Support,Savepoints}/…` inside a zip written to `directory`.
+    /// Backs up every game's saves: `Saves/` (profiles, title saves, achievements; each `<title>/cache/` skipped)
+    /// and `SaveStates/` into `Metal360-Saves-<stamp>/{Saves,SaveStates}/…` inside a zip written to `directory`.
     public static func exportAllSaves(
         supportRoot: URL,
         savepointsRoot: URL,
@@ -207,7 +207,7 @@ public enum SaveArchiveManager {
             try fm.copyItem(at: source, to: dest)
             copied += 1
         }
-        let supportDest = staging.appendingPathComponent("Support", isDirectory: true)
+        let supportDest = staging.appendingPathComponent("Saves", isDirectory: true)
         for title in children(supportRoot) {
             guard (try? title.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
                 try copy(title, to: supportDest.appendingPathComponent(title.lastPathComponent))
@@ -218,7 +218,7 @@ public enum SaveArchiveManager {
             }
         }
         for child in children(savepointsRoot) {
-            try copy(child, to: staging.appendingPathComponent("Savepoints", isDirectory: true).appendingPathComponent(child.lastPathComponent))
+            try copy(child, to: staging.appendingPathComponent("SaveStates", isDirectory: true).appendingPathComponent(child.lastPathComponent))
         }
         guard copied > 0 else { throw ArchiveError.nothingToExport }
         return try zipDirectory(staging, to: directory.appendingPathComponent(name), fileManager: fm)
@@ -234,7 +234,7 @@ public enum SaveArchiveManager {
         savepointsRoot: URL,
         fileManager fm: FileManager = .default
     ) throws -> Int {
-        let roots = ["support": supportRoot, "savepoints": savepointsRoot]
+        let roots = ["saves": supportRoot, "savestates": savepointsRoot]
         var routed: [(root: URL, relative: [String], data: Data)] = []
         for entry in try ZipReader.readEntries(at: zipURL) {
             guard var comps = safeRelativeComponents(entry.path) else { throw ArchiveError.unsafePath(entry.path) }
@@ -246,10 +246,10 @@ public enum SaveArchiveManager {
             let head = comps[0].lowercased()
             guard comps.count > 1, let root = roots[head] else { continue }
             let relative = Array(comps.dropFirst())
-            if head == "support", relative.count > 2, relative[1].lowercased() == "cache" { continue }
+            if head == "saves", relative.count > 2, relative[1].lowercased() == "cache" { continue }
             routed.append((root, relative, entry.data))
         }
-        guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no Support/ or Savepoints/ files") }
+        guard !routed.isEmpty else { throw ArchiveError.invalidArchive("no Saves/ or SaveStates/ files") }
         return try install(routed, fileManager: fm)
     }
 

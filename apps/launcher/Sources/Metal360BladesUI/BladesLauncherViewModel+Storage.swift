@@ -39,7 +39,7 @@ extension BladesLauncherViewModel {
     /// The `.m360` when it is a local copy inside `Documents/Metal360/Games` (never a bookmarked or bundled file).
     public func localArchiveURL(for game: GameEntry) -> URL? {
         guard let layout = iosLayout, let url = archiveLocation(for: game)?.url,
-              GameStorageManager.isLocalArchiveCopy(url, assetsRoot: layout.assetsRootURL)
+              GameStorageManager.isLocalArchiveCopy(url, assetsRoot: layout.gamesRootURL)
         else {
             return nil
         }
@@ -69,7 +69,7 @@ extension BladesLauncherViewModel {
         }
         #if os(iOS)
         if let layout = iosLayout {
-            usage.archiveBytes = GameStorageManager.directorySize(at: layout.assetsRootURL)
+            usage.archiveBytes = GameStorageManager.directorySize(at: layout.gamesRootURL)
             return (usage, GameStorageManager.availableCapacityBytes(at: layout.documentsURL))
         }
         #endif
@@ -83,7 +83,7 @@ extension BladesLauncherViewModel {
             return
         }
         do {
-            let freed = try GameStorageManager.deleteLocalArchive(url, assetsRoot: layout.assetsRootURL)
+            let freed = try GameStorageManager.deleteLocalArchive(url, assetsRoot: layout.gamesRootURL)
             diagnostics?.log("deleted local archive \(url.lastPathComponent) for \(game.gameID) freed=\(freed)", category: "assets")
             refreshLibrary()
             errorMessage = nil
@@ -141,7 +141,7 @@ extension BladesLauncherViewModel {
         do {
             let url = try SaveArchiveManager.exportAllSaves(
                 supportRoot: layout.supportRootURL,
-                savepointsRoot: layout.savepointsRootURL,
+                savepointsRoot: layout.saveStatesRootURL,
                 to: FileManager.default.temporaryDirectory.appendingPathComponent("metal360-save-exports", isDirectory: true)
             )
             diagnostics?.log("exported saves backup -> \(url.lastPathComponent)", category: "saves")
@@ -160,7 +160,7 @@ extension BladesLauncherViewModel {
         defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
         do {
             let count = try SaveArchiveManager.restoreAllSaves(
-                from: zipURL, supportRoot: layout.supportRootURL, savepointsRoot: layout.savepointsRootURL)
+                from: zipURL, supportRoot: layout.supportRootURL, savepointsRoot: layout.saveStatesRootURL)
             diagnostics?.log("restored \(count) save file(s) from \(zipURL.lastPathComponent)", category: "saves")
             refreshLibrary()
             errorMessage = nil

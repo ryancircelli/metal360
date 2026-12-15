@@ -76,26 +76,6 @@ final class TouchLayoutStoreTests: XCTestCase {
         )
     }
 
-    func testDecodeLegacyTouchPadLayoutJSON() throws {
-        var legacy = TouchPadLayout(
-            opacity: 0.48,
-            controlScale: 1.2,
-            autoHideWithHardwareController: false
-        )
-        legacy.setOffset(NormalizedOffset(x: 0.05, y: -0.04), for: .faceButtons)
-        let data = try JSONEncoder().encode(legacy)
-        defaults.set(data, forKey: TouchLayoutStore.globalKey)
-
-        let loaded = store.load(titleKey: bo2ID)
-        XCTAssertEqual(loaded.preset, .standardXbox)
-        XCTAssertEqual(loaded.opacity, 0.48, accuracy: 1e-9)
-        XCTAssertEqual(loaded.scale, 1.2, accuracy: 1e-9)
-        XCTAssertFalse(loaded.autoHideWhenControllerConnected)
-        let baseFace = MultiTouchGamepadGeometry.baseAnchor(for: .faceButtons)
-        XCTAssertEqual(loaded.placement(for: .faceButtons).x, baseFace.x + 0.05, accuracy: 1e-9)
-        XCTAssertEqual(loaded.placement(for: .faceButtons).y, baseFace.y - 0.04, accuracy: 1e-9)
-    }
-
     // MARK: - Per-game isolation & canonical keys
 
     func testPerGameOverrideDoesNotAffectOtherGamesOrGlobalDefault() {

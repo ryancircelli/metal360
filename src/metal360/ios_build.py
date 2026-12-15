@@ -44,8 +44,6 @@ def add_pack_ipa_parser(sub, parser_class) -> None:
                    help="GameModule.json or its folder (with libgame_<id>.dylib); repeatable without --standalone")
     p.add_argument("--bundle-id", help="standalone bundle id (default io.metal360.game.<title_id_lower>)")
     p.add_argument("--display-name", help="standalone Home Screen name (default: the game's displayName)")
-    p.add_argument("--seed-support-dir", action="append", default=[], metavar="[TITLE_ID=]DIR")
-    p.add_argument("--bundled-data-dir", action="append", default=[], metavar="[ID=]DIR")
     p.add_argument("--out", "--output", dest="out", type=Path, help="output .ipa (default: <DisplayName>.ipa when standalone)")
 
 
@@ -66,10 +64,6 @@ def pack_argv(args: argparse.Namespace, *, standalone: bool, game_modules: list[
         argv += ["--shader-seed-dir", str(d)]
     for d in args.shader_prebuild_dir:
         argv += ["--shader-prebuild-dir", str(d)]
-    for d in getattr(args, "seed_support_dir", []):
-        argv += ["--seed-support-dir", d]
-    for d in getattr(args, "bundled_data_dir", []):
-        argv += ["--bundled-data-dir", d]
     return argv
 
 

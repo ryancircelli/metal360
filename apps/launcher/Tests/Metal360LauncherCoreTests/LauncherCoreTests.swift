@@ -385,9 +385,6 @@ final class LauncherCoreTests: XCTestCase {
         layout.autoHideWithHardwareController = false
         XCTAssertTrue(layout.shouldDisplayOverlay(hardwareControllerConnected: true))
 
-        layout.setOffset(NormalizedOffset(x: 0.8, y: -0.9), for: .faceButtons)
-        XCTAssertEqual(layout.offset(for: .faceButtons), NormalizedOffset(x: 0.25, y: -0.25))
-
         let encoded = try JSONEncoder().encode(layout)
         let decoded = try JSONDecoder().decode(TouchPadLayout.self, from: encoded)
         XCTAssertEqual(decoded, layout)
@@ -395,7 +392,6 @@ final class LauncherCoreTests: XCTestCase {
         layout.resetToDefaults()
         XCTAssertEqual(layout.thumbstickMode, .floating)
         XCTAssertTrue(layout.autoHideWithHardwareController)
-        XCTAssertEqual(layout.offset(for: .faceButtons), .zero)
     }
 
     func testBladeTabNavigationBounds() {

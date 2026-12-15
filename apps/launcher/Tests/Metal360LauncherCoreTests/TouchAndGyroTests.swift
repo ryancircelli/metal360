@@ -76,7 +76,7 @@ final class TouchAndGyroTests: XCTestCase {
         XCTAssertTrue(p.placements.isEmpty)
     }
 
-    func testPlacementDrivesGeometryAndLegacySeed() {
+    func testPlacementDrivesGeometry() {
         var p = TouchLayoutProfile()
         p.setPlacement(TouchControlPlacement(x: 0.5, y: 0.5), for: .faceButtons)
         p.scale = 1.4
@@ -86,14 +86,6 @@ final class TouchAndGyroTests: XCTestCase {
         let geom = p.geometry(canvasSize: canvas)
         XCTAssertEqual(geom.faceClusterCenter.x, canvas.width * 0.5, accuracy: 0.5)
         XCTAssertEqual(geom.faceClusterCenter.y, canvas.height * 0.5, accuracy: 0.5)
-
-        var legacy = TouchPadLayout(controlScale: 1.2)
-        legacy.setOffset(NormalizedOffset(x: -0.1, y: 0.05), for: .dpad)
-        let seeded = TouchLayoutProfile(legacy: legacy)
-        XCTAssertEqual(seeded.placement(for: .dpad).x, 0.13 - 0.1, accuracy: 1e-9)
-        XCTAssertEqual(seeded.placement(for: .dpad).y, 0.80 + 0.05, accuracy: 1e-9)
-        XCTAssertEqual(seeded.placement(for: .leftStick).x, 0.085, accuracy: 1e-9)
-        XCTAssertEqual(seeded.scale, 1.2)
     }
 
     // MARK: - Persistence

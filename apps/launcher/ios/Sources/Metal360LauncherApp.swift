@@ -24,7 +24,7 @@ struct Metal360LauncherApp: App {
     init() {
         // Per-launch log + crash breadcrumbs first, before any engine code can install handlers.
         let diagnostics = Metal360IOSLayout.current().flatMap { Metal360IOSBootstrap.startDiagnostics(layout: $0) }
-        // Seed Documents/Metal360 (incl. first-launch SeedSupport saves) before the first scan.
+        // Create Documents/Metal360 (and copy bundled shader caches) before the first scan.
         Self.prepareDocuments()
         // Binds rex_touch_input_* when Frameworks/librexbase.dylib is embedded; no-op otherwise.
         let engineBound = Metal360RuntimeBridge.shared.bind()
@@ -67,14 +67,14 @@ struct Metal360LauncherApp: App {
         }
     }
 
-    /// Creates `Metal360/{Games,Saves,SaveStates}` in Documents (visible in Files), copies
-    /// bundled `SeedSupport/<title_id>/` and shader caches only where nothing exists yet.
+    /// Creates `Metal360/{Games,Saves,SaveStates}` in Documents (visible in Files) and copies
+    /// bundled shader caches only where nothing exists yet.
     private static func prepareDocuments() {
         guard let layout = Metal360IOSLayout.current() else { return }
         let result = Metal360IOSBootstrap.prepare(layout: layout)
-        if !result.seededSupport.isEmpty || !result.seededShaderCaches.isEmpty {
+        if !result.seededShaderCaches.isEmpty {
             DiagnosticLogStore.shared?.log(
-                "seeded support: \(result.seededSupport) shader caches: \(result.seededShaderCaches)",
+                "seeded shader caches: \(result.seededShaderCaches)",
                 category: "seed"
             )
         }

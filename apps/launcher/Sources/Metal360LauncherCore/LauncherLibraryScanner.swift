@@ -160,7 +160,6 @@ public struct LauncherLibraryScanner: Sendable {
         modulesDirectory: URL,
         frameworksDirectory: URL,
         documentsDirectory: URL,
-        bundledDataDirectory: URL? = nil,
         gameDataDirectory: URL? = nil,
         includeUniversalVMArchives: Bool = false
     ) -> [GameEntry] {
@@ -205,14 +204,13 @@ public struct LauncherLibraryScanner: Sendable {
             let bookmarksDir = Metal360IOSLayout.internalRootURL(documentsURL: documentsDirectory)
                 .appendingPathComponent("Bookmarks", isDirectory: true)
 
-            // Saved Security-Scoped Bookmark first, then Documents `.m360` archives matched by title_id/game_id, then bundled Data/.
+            // Saved Security-Scoped Bookmark first, then Documents `.m360` archives matched by title_id/game_id, then the standalone GameData/ archive.
             let resolved = IOSAssetResolver.resolveDetailed(
                 gameID: manifest.id,
                 titleID: manifest.titleId,
                 requiredMarker: manifest.requiredAssetMarker,
                 documentsAssetsURL: assetsURL,
                 documentsDirectory: documentsDirectory,
-                bundledAssetsURL: bundledDataDirectory?.appendingPathComponent(manifest.id, isDirectory: true),
                 gameDataDirectory: gameDataDirectory,
                 bookmarksDirectory: bookmarksDir,
                 fileManager: fm

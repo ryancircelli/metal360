@@ -175,10 +175,6 @@ public final class BladesLauncherViewModel: ObservableObject {
         #if os(iOS)
         guard let layout = iosLayout else { return false }
         let supportDir = layout.supportURL(for: game.titleKey)
-        let marker = supportDir.appendingPathComponent(SeedSupportInstaller.markerFileName)
-        if FileManager.default.fileExists(atPath: marker.path) {
-            return true
-        }
         if let items = try? FileManager.default.contentsOfDirectory(atPath: supportDir.path) {
             return items.contains { !$0.hasPrefix(".") }
         }
@@ -249,7 +245,7 @@ public final class BladesLauncherViewModel: ObservableObject {
         guard let layout = iosLayout else { return nil }
         let fm = FileManager.default
         for stem in IOSAssetResolver.preferredM360Stems(for: game.gameID) {
-            let candidate = layout.assetsRootURL.appendingPathComponent("\(stem).m360", isDirectory: false)
+            let candidate = layout.gamesRootURL.appendingPathComponent("\(stem).m360", isDirectory: false)
             if fm.fileExists(atPath: candidate.path) {
                 return candidate
             }
@@ -352,9 +348,9 @@ public final class BladesLauncherViewModel: ObservableObject {
         let candidate: URL
         switch mode {
         case .m360Copy, .m360Link, .mergeM360:
-            candidate = layout.assetsRootURL
+            candidate = layout.gamesRootURL
         case .saveFiles:
-            candidate = layout.savepointsRootURL
+            candidate = layout.saveStatesRootURL
         }
         return FileManager.default.fileExists(atPath: candidate.path) ? candidate : layout.documentsURL
     }
@@ -383,7 +379,6 @@ public final class BladesLauncherViewModel: ObservableObject {
                 modulesDirectory: layout.gameModulesURL,
                 frameworksDirectory: layout.frameworksURL,
                 documentsDirectory: layout.documentsURL,
-                bundledDataDirectory: layout.bundledDataRootURL,
                 gameDataDirectory: standaloneTitleID == nil ? nil : layout.gameDataURL,
                 includeUniversalVMArchives: true
             )
@@ -1145,7 +1140,6 @@ public final class BladesLauncherViewModel: ObservableObject {
             requiredMarker: nil,
             documentsAssetsURL: layout.assetsURL(for: gameID),
             documentsDirectory: layout.documentsURL,
-            bundledAssetsURL: layout.bundledDataURL(for: gameID),
             bookmarksDirectory: layout.bookmarksRootURL
         )
         guard let baseURL = resolvedBase.url, IOSAssetResolver.isM360File(baseURL) else {

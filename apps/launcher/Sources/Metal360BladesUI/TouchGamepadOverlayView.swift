@@ -64,12 +64,7 @@ public struct TouchGamepadOverlayView: View {
         self.presentation = presentation
         self.onSnapshotChange = onSnapshotChange
         self.onDismiss = onDismiss
-        self._profile = State(
-            initialValue: store.load(
-                titleKey: titleKey,
-                fallback: TouchLayoutProfile(legacy: layout.wrappedValue)
-            )
-        )
+        self._profile = State(initialValue: store.load(titleKey: titleKey))
     }
 
     private var shouldRenderOverlay: Bool {
@@ -86,7 +81,7 @@ public struct TouchGamepadOverlayView: View {
     }
 
     private var activeProfile: TouchLayoutProfile {
-        profile ?? TouchLayoutProfile(legacy: layout)
+        profile ?? TouchLayoutProfile()
     }
 
     private var profileBinding: Binding<TouchLayoutProfile> {
@@ -124,7 +119,6 @@ public struct TouchGamepadOverlayView: View {
                         profile: profileBinding,
                         titleKey: titleKey,
                         gameDisplayName: gameDisplayName,
-                        fallback: TouchLayoutProfile(legacy: layout),
                         store: store
                     ) {
                         isLayoutEditorPresented = false
@@ -185,7 +179,7 @@ public struct TouchGamepadOverlayView: View {
     }
 
     private func loadProfile(for key: String?) {
-        profile = store.load(titleKey: key, fallback: TouchLayoutProfile(legacy: layout))
+        profile = store.load(titleKey: key)
     }
 
     /// Same filter as the launcher: anything exposing a gamepad profile counts as physical.
@@ -230,7 +224,7 @@ public struct TouchGamepadOverlayView: View {
 
                     if shouldRenderOverlay {
                         overlayControls(in: geo.size)
-                            .opacity(layout.opacity)
+                            .opacity(activeProfile.opacity)
                     } else {
                         Label("Auto-hidden while physical controller is connected", systemImage: "gamecontroller.fill")
                             .font(.system(size: 13, weight: .medium, design: .rounded))
@@ -288,17 +282,10 @@ public struct TouchGamepadOverlayView: View {
     }
 
     private func overlayControls(in size: CGSize) -> some View {
-        let scale = layout.controlScale
-        let ls = MultiTouchGamepadGeometry.baseAnchor(for: .leftShoulders)
-        let rs = MultiTouchGamepadGeometry.baseAnchor(for: .rightShoulders)
-        let cc = MultiTouchGamepadGeometry.baseAnchor(for: .centerCluster)
-        let lStick = MultiTouchGamepadGeometry.baseAnchor(for: .leftStick)
-        let dpad = MultiTouchGamepadGeometry.baseAnchor(for: .dpad)
-        let rStick = MultiTouchGamepadGeometry.baseAnchor(for: .rightStick)
-        let face = MultiTouchGamepadGeometry.baseAnchor(for: .faceButtons)
+        let scale = activeProfile.scale
         return ZStack {
             // Top-left shoulders: LT / LB
-            clusterContainer(.leftShoulders, in: size, baseX: ls.x, baseY: ls.y) {
+            clusterContainer(.leftShoulders, in: size) {
                 HStack(spacing: 8) {
                     triggerPill("LT", active: snapshot.leftTrigger > 0.5) { pressed in
                         snapshot.leftTrigger = pressed ? 1.0 : 0.0
@@ -310,7 +297,7 @@ public struct TouchGamepadOverlayView: View {
             }
 
             // Top-right shoulders: RB / RT
-            clusterContainer(.rightShoulders, in: size, baseX: rs.x, baseY: rs.y) {
+            clusterContainer(.rightShoulders, in: size) {
                 HStack(spacing: 8) {
                     shoulderPill("RB", button: .rightShoulder)
                     triggerPill("RT", active: snapshot.rightTrigger > 0.5) { pressed in
@@ -322,7 +309,7 @@ public struct TouchGamepadOverlayView: View {
             }
 
             // Lower-center utility cluster: Back / Guide / Start
-            clusterContainer(.centerCluster, in: size, baseX: cc.x, baseY: cc.y) {
+            clusterContainer(.centerCluster, in: size) {
                 HStack(spacing: 10) {
                     utilityPill("BACK", button: .back)
                     utilityPill("M360", button: .guide, highlighted: true)
@@ -332,7 +319,7 @@ public struct TouchGamepadOverlayView: View {
             }
 
             // Left Thumbstick
-            clusterContainer(.leftStick, in: size, baseX: lStick.x, baseY: lStick.y) {
+            clusterContainer(.leftStick, in: size) {
                 thumbstickView(label: "L", drag: $leftStickDrag) { nx, ny in
                     snapshot.leftX = nx
                     snapshot.leftY = ny
@@ -342,13 +329,13 @@ public struct TouchGamepadOverlayView: View {
             }
 
             // D-Pad
-            clusterContainer(.dpad, in: size, baseX: dpad.x, baseY: dpad.y) {
+            clusterContainer(.dpad, in: size) {
                 dpadView
                     .scaleEffect(scale)
             }
 
             // Right Thumbstick
-            clusterContainer(.rightStick, in: size, baseX: rStick.x, baseY: rStick.y) {
+            clusterContainer(.rightStick, in: size) {
                 thumbstickView(label: "R", drag: $rightStickDrag) { nx, ny in
                     snapshot.rightX = nx
                     snapshot.rightY = ny
@@ -358,7 +345,7 @@ public struct TouchGamepadOverlayView: View {
             }
 
             // ABXY Face Cluster
-            clusterContainer(.faceButtons, in: size, baseX: face.x, baseY: face.y) {
+            clusterContainer(.faceButtons, in: size) {
                 faceButtonsView
                     .scaleEffect(scale)
             }
@@ -368,13 +355,11 @@ public struct TouchGamepadOverlayView: View {
     private func clusterContainer<Content: View>(
         _ cluster: TouchControlCluster,
         in size: CGSize,
-        baseX: Double,
-        baseY: Double,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let offset = layout.offset(for: cluster)
-        let posX = size.width * (baseX + offset.x)
-        let posY = size.height * (baseY + offset.y)
+        let placement = activeProfile.placement(for: cluster)
+        let posX = size.width * placement.x
+        let posY = size.height * placement.y
 
         return content()
             .overlay(
@@ -391,10 +376,17 @@ public struct TouchGamepadOverlayView: View {
                 isEditMode
                     ? DragGesture(coordinateSpace: .named("touchPadCanvas"))
                         .onChanged { value in
-                            let nx = (value.location.x / max(size.width, 1)) - baseX
-                            let ny = (value.location.y / max(size.height, 1)) - baseY
-                            layout.setOffset(NormalizedOffset(x: nx, y: ny), for: cluster)
+                            var next = activeProfile
+                            next.setPlacement(
+                                TouchControlPlacement(
+                                    x: value.location.x / max(size.width, 1),
+                                    y: value.location.y / max(size.height, 1)
+                                ),
+                                for: cluster
+                            )
+                            profile = next
                         }
+                        .onEnded { _ in store.save(activeProfile, titleKey: titleKey) }
                     : nil
             )
     }
@@ -568,14 +560,18 @@ public struct TouchGamepadOverlayView: View {
                     Text("Opacity")
                         .font(.caption)
                         .foregroundStyle(BladesTheme.textSecondary)
-                    Slider(value: $layout.opacity, in: TouchPadLayout.opacityRange)
+                    Slider(value: profileBinding.opacity, in: TouchLayoutProfile.opacityRange) { editing in
+                        if !editing { store.save(activeProfile, titleKey: titleKey) }
+                    }
                         .frame(width: 96)
                 }
                 HStack(spacing: 6) {
                     Text("Scale")
                         .font(.caption)
                         .foregroundStyle(BladesTheme.textSecondary)
-                    Slider(value: $layout.controlScale, in: TouchPadLayout.scaleRange)
+                    Slider(value: profileBinding.scale, in: TouchLayoutProfile.scaleRange) { editing in
+                        if !editing { store.save(activeProfile, titleKey: titleKey) }
+                    }
                         .frame(width: 96)
                 }
                 Picker("Sticks", selection: $layout.thumbstickMode) {
@@ -593,6 +589,8 @@ public struct TouchGamepadOverlayView: View {
 
                 Button("Reset") {
                     layout.resetToDefaults()
+                    profile = TouchLayoutProfile()
+                    store.save(activeProfile, titleKey: titleKey)
                 }
                 .buttonStyle(.bordered)
             }

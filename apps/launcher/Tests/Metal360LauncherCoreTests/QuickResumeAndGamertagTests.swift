@@ -196,7 +196,7 @@ final class QuickResumeAndGamertagTests: XCTestCase {
             source: .iOSModule(
                 manifestURL: manifestURL,
                 dylibURL: layout.frameworksURL.appendingPathComponent("libgame_nfsmw.dylib"),
-                assetsURL: layout.assetsRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
+                assetsURL: layout.gamesRootURL.appendingPathComponent("454107D9.m360"), assetsImported: true))
         let planner = IOSGameLaunchPlanner(layout: layout)
 
         let aot = try planner.plan(for: game, settings: LauncherSettings(gamertag: "Racer X"), universalVMAvailable: true)

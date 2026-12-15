@@ -96,12 +96,6 @@ public struct TouchLayoutProfile: Equatable, Codable, Sendable {
         case gyroInvertY
     }
 
-    private enum LegacyCodingKeys: String, CodingKey {
-        case controlScale
-        case autoHideWithHardwareController
-        case clusterOffsets
-    }
-
     public init(
         preset: TouchLayoutPreset = .standardXbox,
         placements: [String: TouchControlPlacement] = [:],
@@ -124,39 +118,19 @@ public struct TouchLayoutProfile: Equatable, Codable, Sendable {
         self.gyroInvertY = gyroInvertY
     }
 
-    /// Backward-compatible decode: tolerates missing fields from older global-only JSON,
-    /// unknown future enum values, out-of-range numbers, and legacy `TouchPadLayout` keys.
+    /// Decode that fills missing fields with defaults and ignores unknown enum values and out-of-range numbers.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
 
         let rawPreset = try container.decodeIfPresent(String.self, forKey: .preset)
         let preset = rawPreset.flatMap(TouchLayoutPreset.init(rawValue:)) ?? .standardXbox
 
-        let placements: [String: TouchControlPlacement]
-        if let decoded = try container.decodeIfPresent([String: TouchControlPlacement].self, forKey: .placements) {
-            placements = decoded
-        } else if let offsets = try legacy.decodeIfPresent([String: NormalizedOffset].self, forKey: .clusterOffsets) {
-            var converted: [String: TouchControlPlacement] = [:]
-            for cluster in TouchControlCluster.allCases {
-                if let offset = offsets[cluster.rawValue] {
-                    let base = MultiTouchGamepadGeometry.baseAnchor(for: cluster)
-                    converted[cluster.rawValue] = TouchControlPlacement(x: base.x + offset.x, y: base.y + offset.y)
-                }
-            }
-            placements = converted
-        } else {
-            placements = [:]
-        }
+        let placements = try container.decodeIfPresent([String: TouchControlPlacement].self, forKey: .placements) ?? [:]
 
         let hiddenControls = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenControls) ?? []
-        let scale = try container.decodeIfPresent(Double.self, forKey: .scale)
-            ?? legacy.decodeIfPresent(Double.self, forKey: .controlScale)
-            ?? 1.0
+        let scale = try container.decodeIfPresent(Double.self, forKey: .scale) ?? 1.0
         let opacity = try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 0.62
-        let autoHide = try container.decodeIfPresent(Bool.self, forKey: .autoHideWhenControllerConnected)
-            ?? legacy.decodeIfPresent(Bool.self, forKey: .autoHideWithHardwareController)
-            ?? true
+        let autoHide = try container.decodeIfPresent(Bool.self, forKey: .autoHideWhenControllerConnected) ?? true
         let rawGyro = try container.decodeIfPresent(String.self, forKey: .gyroMode)
         let gyroMode = rawGyro.flatMap(GyroAimMode.init(rawValue:)) ?? .off
         let gyroSensitivity = try container.decodeIfPresent(Double.self, forKey: .gyroSensitivity) ?? 1.0
@@ -186,22 +160,6 @@ public struct TouchLayoutProfile: Equatable, Codable, Sendable {
         try container.encode(gyroMode, forKey: .gyroMode)
         try container.encode(gyroSensitivity, forKey: .gyroSensitivity)
         try container.encode(gyroInvertY, forKey: .gyroInvertY)
-    }
-
-    /// Seeds a profile from the legacy Settings touch layout so existing users keep their tweaks.
-    public init(legacy layout: TouchPadLayout) {
-        var placements: [String: TouchControlPlacement] = [:]
-        for cluster in TouchControlCluster.allCases where layout.clusterOffsets[cluster.rawValue] != nil {
-            let base = MultiTouchGamepadGeometry.baseAnchor(for: cluster)
-            let offset = layout.offset(for: cluster)
-            placements[cluster.rawValue] = TouchControlPlacement(x: base.x + offset.x, y: base.y + offset.y)
-        }
-        self.init(
-            placements: placements,
-            scale: layout.controlScale,
-            opacity: layout.opacity,
-            autoHideWhenControllerConnected: layout.autoHideWithHardwareController
-        )
     }
 
     /// Layout values for a built-in preset; keeps the caller's gyro/auto-hide choices.
@@ -280,14 +238,12 @@ public struct TouchLayoutProfile: Equatable, Codable, Sendable {
         return ids.contains { !hiddenControls.contains($0) }
     }
 
-    /// Projects opacity/scale onto `base` (sticks/haptics stay); positions travel separately as
-    /// `placements` because legacy offsets are clamped to ±0.25 around the default anchors.
+    /// Projects opacity/scale onto `base` (sticks/haptics stay); positions travel separately as `placements`.
     public func applied(to base: TouchPadLayout) -> TouchPadLayout {
         var layout = base
         layout.opacity = opacity
         layout.controlScale = scale
         layout.autoHideWithHardwareController = autoHideWhenControllerConnected
-        layout.clusterOffsets = [:]
         return layout
     }
 

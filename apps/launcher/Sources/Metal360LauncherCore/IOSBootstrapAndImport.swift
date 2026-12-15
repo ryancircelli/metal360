@@ -2,87 +2,6 @@
 
 import Foundation
 
-/// First-launch, non-destructive installer for `<App>.app/SeedSupport/<title_id>/`
-/// (and `ShaderPrebuild/<id>/`) into `Documents/Metal360/Saves/`.
-///
-/// A seed is copied only when the destination folder is absent or has no visible content,
-/// so on-device progress made after the first boot is never overwritten or merged into.
-public struct SeedSupportInstaller: Sendable {
-    public struct Report: Equatable, Sendable {
-        public var installed: [String] = []
-        public var skipped: [String] = []
-        public init(installed: [String] = [], skipped: [String] = []) {
-            self.installed = installed
-            self.skipped = skipped
-        }
-    }
-
-    /// Hidden marker written into each freshly seeded folder (diagnostics only).
-    public static let markerFileName = ".metal360-seeded.json"
-
-    public init() {}
-
-    /// Installs every `<seedRoot>/<name>/` directory into `<supportRoot>/<name>/` when missing.
-    @discardableResult
-    public func installMissingSupport(
-        seedRoot: URL,
-        supportRoot: URL,
-        fileManager fm: FileManager = .default
-    ) throws -> Report {
-        var report = Report()
-        guard let names = try? fm.contentsOfDirectory(atPath: seedRoot.path) else {
-            return report
-        }
-        for name in names.sorted() where !name.hasPrefix(".") {
-            let source = seedRoot.appendingPathComponent(name, isDirectory: true)
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: source.path, isDirectory: &isDir), isDir.boolValue else { continue }
-            let destination = supportRoot.appendingPathComponent(name, isDirectory: true)
-            if try installIfAbsent(source: source, destination: destination, fileManager: fm) {
-                report.installed.append(name)
-            } else {
-                report.skipped.append(name)
-            }
-        }
-        return report
-    }
-
-    /// Copies `source` to `destination` when the destination is absent or visibly empty.
-    /// Returns `true` when a copy happened.
-    @discardableResult
-    public func installIfAbsent(source: URL, destination: URL, fileManager fm: FileManager = .default) throws -> Bool {
-        var isDir: ObjCBool = false
-        let exists = fm.fileExists(atPath: destination.path, isDirectory: &isDir)
-        if exists {
-            guard isDir.boolValue, !IOSAssetResolver.directoryHasVisibleContent(destination, fileManager: fm) else {
-                return false
-            }
-        }
-
-        let parent = destination.deletingLastPathComponent()
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        // Stage next to the destination, then swap in, so an interrupted copy never looks seeded.
-        let staging = parent.appendingPathComponent(".\(destination.lastPathComponent).seeding-\(UUID().uuidString)", isDirectory: true)
-        do {
-            try fm.copyItem(at: source, to: staging)
-            let marker: [String: String] = [
-                "source": source.lastPathComponent,
-                "seededAt": ISO8601DateFormatter().string(from: Date()),
-            ]
-            let data = try JSONSerialization.data(withJSONObject: marker, options: [.sortedKeys])
-            try data.write(to: staging.appendingPathComponent(Self.markerFileName, isDirectory: false))
-            if exists {
-                try fm.removeItem(at: destination)
-            }
-            try fm.moveItem(at: staging, to: destination)
-        } catch {
-            try? fm.removeItem(at: staging)
-            throw error
-        }
-        return true
-    }
-}
-
 /// One-call bootstrap the iOS app runs on launch / foreground.
 public enum Metal360IOSBootstrap {
     /// Starts the per-launch diagnostic log (`Library/Application Support/Metal360/Logs/`), records the device
@@ -108,25 +27,15 @@ public enum Metal360IOSBootstrap {
     }
 
     public struct Result: Equatable, Sendable {
-        public var seededSupport: [String]
         public var seededShaderCaches: [String]
     }
 
-    /// Creates the Documents tree, seeds support/save data and shader caches non-destructively,
+    /// Creates the Documents tree, copies bundled shader caches where none exist yet,
     /// and creates per-title `Games/<id>/` + `SaveStates/<id>/` folders so they show up in Files.
     @discardableResult
     public static func prepare(layout: Metal360IOSLayout, fileManager fm: FileManager = .default) -> Result {
-        var result = Result(seededSupport: [], seededShaderCaches: [])
+        var result = Result(seededShaderCaches: [])
         try? layout.ensureDocumentDirectories(fileManager: fm)
-
-        let installer = SeedSupportInstaller()
-        if let report = try? installer.installMissingSupport(
-            seedRoot: layout.seedSupportRootURL,
-            supportRoot: layout.supportRootURL,
-            fileManager: fm
-        ) {
-            result.seededSupport = report.installed
-        }
 
         let decoder = JSONDecoder()
         let modules = (try? fm.contentsOfDirectory(atPath: layout.gameModulesURL.path)) ?? []
@@ -145,12 +54,22 @@ public enum Metal360IOSBootstrap {
             let shaderSource = layout.shaderPrebuildURL(for: manifest.id)
             if fm.fileExists(atPath: shaderSource.path) {
                 let cacheDest = layout.supportURL(for: manifest.titleId).appendingPathComponent("cache", isDirectory: true)
-                if (try? installer.installIfAbsent(source: shaderSource, destination: cacheDest, fileManager: fm)) == true {
+                if copyIfEmpty(shaderSource, to: cacheDest, fileManager: fm) {
                     result.seededShaderCaches.append(manifest.id)
                 }
             }
         }
         return result
+    }
+
+    /// Copies `source` to `destination` unless the destination already has visible content. Returns `true` on a copy.
+    private static func copyIfEmpty(_ source: URL, to destination: URL, fileManager fm: FileManager) -> Bool {
+        if fm.fileExists(atPath: destination.path) {
+            guard !IOSAssetResolver.directoryHasVisibleContent(destination, fileManager: fm) else { return false }
+            try? fm.removeItem(at: destination)
+        }
+        try? fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? fm.copyItem(at: source, to: destination)) != nil
     }
 }
 
@@ -510,9 +429,9 @@ public struct Metal360DocumentImporter: Sendable {
         diagnostics: DiagnosticLogStore?,
         fileManager fm: FileManager
     ) throws -> URL {
-        try fm.createDirectory(at: layout.assetsRootURL, withIntermediateDirectories: true)
+        try fm.createDirectory(at: layout.gamesRootURL, withIntermediateDirectories: true)
         let stem = fileStemOverride ?? gameIDs.first ?? source.deletingPathExtension().lastPathComponent
-        let dest = layout.assetsRootURL.appendingPathComponent("\(stem).\(extensionName)", isDirectory: false)
+        let dest = layout.gamesRootURL.appendingPathComponent("\(stem).\(extensionName)", isDirectory: false)
         if source.standardizedFileURL != dest.standardizedFileURL {
             if fm.fileExists(atPath: dest.path) {
                 try fm.removeItem(at: dest)

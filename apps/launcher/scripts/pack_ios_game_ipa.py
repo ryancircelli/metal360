@@ -9,9 +9,6 @@ The result is ready for on-device signing with Feather (no Apple account or key 
     Frameworks/libgame_<id>.dylib         recompiled title (exports rex_ios_run_title)
     GameModules/<id>/GameModule.json      manifest scanned by the launcher
     ShaderPrebuild/<id>/                  optional prebuilt shader cache
-    SeedSupport/<title_id>/               optional first-launch support/save seed (copied into
-                                          Documents/Metal360/Saves/<title_id>/ only if absent)
-    Data/<id>/                            optional read-only pre-packed assets (personal builds)
     manifest.ios.json                     packing manifest (sha256 of every embedded dylib)
 
 Standalone mode (--standalone, exactly one --game-module) turns the launcher into a single-game app with its own
@@ -24,7 +21,7 @@ resolve to a bundled @rpath library (no absolute build paths, no stray LC_RPATHs
   pack_ios_game_ipa.py --base-ipa Metal360Launcher.ipa \
       --engine-dylib-dir out/ios-arm64/Release \
       --game-module out/games/nfsmw \
-      --shader-prebuild-dir shaders/nfsmw --seed-support-dir saves/nfsmw \
+      --shader-prebuild-dir shaders/nfsmw \
       --output Metal360Launcher-nfsmw.ipa
 
   pack_ios_game_ipa.py --standalone --base-ipa Metal360Launcher.ipa \
@@ -36,7 +33,7 @@ zero-JIT interpreter (librexppc-vm.dylib) through the launcher's default Auto ex
 Metal360-Universal.ipa.
 
 App Store mode (--universal-vm --app-store) also drops the bundled title catalog (content-catalog.json), refuses
-shader prebuilds, shader seeds, seed saves and bundled data, sets the Metal360AppStore Info.plist key (the app then
+shader prebuilds and shader seeds, sets the Metal360AppStore Info.plist key (the app then
 starts with an empty library and never loads a game dylib), and verifies the bundle holds no libgame_*.dylib, .m360,
 SeedSupport/ or cover art. It also wraps every Frameworks/lib<stem>.dylib into Frameworks/<stem>.framework/<stem> with an
 Info.plist (App Store Connect rejects loose dylibs, ITMS-90171) and rewrites every install name and load command to
@@ -371,7 +368,6 @@ class PackResult:
     output: Path
     embedded: list[str] = field(default_factory=list)
     games: list[str] = field(default_factory=list)
-    seeded_support: list[str] = field(default_factory=list)
     shader_seeds: list[str] = field(default_factory=list)
     display_name: str = ""
 
@@ -771,8 +767,6 @@ class Packer:
         game_modules: list[Path],
         shader_specs: list[str] = (),
         shader_seed_dirs: list[Path] = (),
-        seed_specs: list[str] = (),
-        data_specs: list[str] = (),
         standalone: bool = False,
         bundle_id: str | None = None,
         display_name: str | None = None,
@@ -786,8 +780,8 @@ class Packer:
             raise PackError(f"--base-ipa not found: {base_ipa}")
         if app_store and not universal_vm:
             raise PackError("--app-store needs --universal-vm")
-        if app_store and (shader_specs or shader_seed_dirs or seed_specs or data_specs):
-            raise PackError("--app-store ships the engine only: no shader prebuilds, shader seeds, seed saves or bundled data")
+        if app_store and (shader_specs or shader_seed_dirs):
+            raise PackError("--app-store ships the engine only: no shader prebuilds or shader seeds")
         if universal_vm and (game_modules or standalone):
             raise PackError("--universal-vm packs no game modules and cannot be --standalone")
         if universal_vm and engine_dir is None:
@@ -809,8 +803,6 @@ class Packer:
         if modules and engine_dir is None:
             raise PackError("--engine-dylib-dir is required when packing game modules")
         shaders = assign_dirs(list(shader_specs), modules, "game_id", "--shader-prebuild-dir")
-        seeds = assign_dirs(list(seed_specs), modules, "title_id", "--seed-support-dir")
-        datas = assign_dirs(list(data_specs), modules, "game_id", "--bundled-data-dir")
         resolved_seed_dirs: list[Path] = []
         for raw_seed_dir in shader_seed_dirs:
             seed_dir = Path(raw_seed_dir).expanduser()
@@ -845,13 +837,6 @@ class Packer:
             for gid, src in sorted(shaders.items()):
                 self.log(f"==> Shader prebuild -> ShaderPrebuild/{gid}/")
                 copy_tree(src, app / "ShaderPrebuild" / gid)
-            for support, src in sorted(seeds.items()):
-                self.log(f"==> Seed support -> SeedSupport/{support}/ (first launch, non-destructive)")
-                copy_tree(src, app / "SeedSupport" / support)
-                result.seeded_support.append(support)
-            for gid, src in sorted(datas.items()):
-                self.log(f"==> Bundled read-only data -> Data/{gid}/")
-                copy_tree(src, app / "Data" / gid)
             if resolved_seed_dirs:
                 seed_dest = app / "shader_seed"
                 seed_dest.mkdir(parents=True, exist_ok=True)
@@ -886,8 +871,6 @@ class Packer:
                         "artwork": [a.name for a in m.artwork_files],
                         "sha256": sha256(frameworks / m.dylib_name),
                         "shaderPrebuild": m.game_id in shaders,
-                        "seedSupport": m.title_id in seeds,
-                        "bundledData": m.game_id in datas,
                     }
                     for m in modules
                 ],
@@ -952,9 +935,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--shader-prebuild-dir", action="append", default=[], metavar="[ID=]DIR")
     ap.add_argument("--shader-seed-dir", type=Path, action="append", default=[], metavar="DIR",
                     help="directory containing *.xsh / *.metal.xpso shader seeds copied into shader_seed/; repeatable")
-    ap.add_argument("--seed-support-dir", action="append", default=[], metavar="[TITLE_ID=]DIR")
-    ap.add_argument("--bundled-data-dir", action="append", default=[], metavar="[ID=]DIR",
-                    help="read-only retail data packed into Data/<id>/ (personal sideload builds only)")
     ap.add_argument("--standalone", action="store_true",
                     help="single-game app: exactly one --game-module; own name, bundle id and icon; starts straight "
                          "into the game")
@@ -1004,8 +984,6 @@ def main(argv: list[str] | None = None) -> int:
                 game_modules=args.game_module,
                 shader_specs=args.shader_prebuild_dir,
                 shader_seed_dirs=args.shader_seed_dir,
-                seed_specs=args.seed_support_dir,
-                data_specs=args.bundled_data_dir,
                 standalone=args.standalone,
                 bundle_id=args.bundle_id,
                 display_name=args.display_name,
