@@ -77,7 +77,9 @@ public struct GameHostView: View {
                     onSnapshotChange: { snapshot in
                         viewModel.forwardTouchSnapshot(snapshot)
                     },
-                    titleKey: plan?.titleKey
+                    titleKey: TouchLayoutStore.canonicalTitleKey(plan?.titleKey)
+                        ?? TouchLayoutStore.canonicalTitleKey(plan?.gameID),
+                    gameDisplayName: plan?.displayName
                 )
                 .ignoresSafeArea()
                 .transition(.opacity)
