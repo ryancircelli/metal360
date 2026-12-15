@@ -194,7 +194,15 @@ public struct TouchLayoutEditorView: View {
             .padding(14)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(BladesTheme.panelBackground.opacity(0.88))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+        )
         .padding(12)
     }
 

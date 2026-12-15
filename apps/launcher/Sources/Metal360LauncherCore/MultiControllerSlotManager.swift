@@ -205,6 +205,11 @@ public final class MultiControllerSlotManager: ObservableObject {
 
     public func forget(slot index: Int) { assigner.forget(slot: index) }
 
+    /// Replaces the slot assigner state directly (used by SwiftUI previews and snapshot tests).
+    public func setPreviewAssigner(_ newAssigner: ControllerSlotAssigner) {
+        assigner = newAssigner
+    }
+
     public func refreshBatteries() {
         for (id, controller) in controllers {
             assigner.updateBattery(id: id, level: controller.battery?.batteryLevel)

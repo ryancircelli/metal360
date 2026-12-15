@@ -108,6 +108,11 @@ public final class ExternalDisplayManager: ObservableObject {
         applyRouting()
     }
 
+    /// Replaces the displayed external-display state directly (used by SwiftUI previews and snapshot tests).
+    public func setPreviewState(_ newState: ExternalDisplayState) {
+        state = newState
+    }
+
     #if os(iOS)
     private func sceneConnected(_ scene: UIWindowScene) {
         guard scene.session.role == .windowExternalDisplayNonInteractive, externalScene == nil else { return }
