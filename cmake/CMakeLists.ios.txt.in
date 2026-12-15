@@ -14,6 +14,21 @@ add_subdirectory("${REXSDK_DIR}" rexglue-sdk)
 set(M360_GEN "@CODEGEN_DIR@")
 include("${M360_GEN}/sources.cmake")  # GENERATED_SOURCES, GENERATED_PREFIX
 rexglue_recomp_options(M360_RECOMP_OPTIONS M360_RECOMP_OPTIMIZED)
+if(NOT M360_RECOMP_OPTIMIZED)
+  # Keep Release hot guest code at -O2 (avoids -O3 code bloat and -Oz hot-loop outlining/de-vectorization).
+  list(APPEND M360_RECOMP_OPTIONS "$<$<CONFIG:Release>:-O2>")
+endif()
+
+# Hide internal recompiled symbols (only REX_DETAIL_EXPORT / explicit default-visibility entrypoints remain exported),
+# split functions/data into subsections for linker GC, and strip dead code + local symbols at link time.
+set(M360_IOS_SLIM_COMPILE_FLAGS
+    -fvisibility=hidden
+    -fvisibility-inlines-hidden
+    -ffunction-sections
+    -fdata-sections)
+set(M360_IOS_SLIM_LINK_FLAGS
+    -Wl,-dead_strip
+    -Wl,-x)
 
 # The recompiled guest code, as rexglue_setup_target builds it for the host.
 add_library(@GAME_ID@_recompiled OBJECT ${GENERATED_SOURCES})
@@ -23,7 +38,7 @@ rexglue_apply_target_settings(@GAME_ID@_recompiled)
 target_precompile_headers(@GAME_ID@_recompiled PRIVATE "${M360_GEN}/${GENERATED_PREFIX}_pch.h"
                                                    "${CMAKE_CURRENT_SOURCE_DIR}/@GAME_ID@_guest_memory.h")
 # -fasync-exceptions (host template) is dropped: clang ignores it for Darwin targets and -Werror rejects it.
-target_compile_options(@GAME_ID@_recompiled PRIVATE ${M360_RECOMP_OPTIONS}@DERIVED_FLAGS@)
+target_compile_options(@GAME_ID@_recompiled PRIVATE ${M360_RECOMP_OPTIONS} ${M360_IOS_SLIM_COMPILE_FLAGS}@DERIVED_FLAGS@)
 set_property(TARGET @GAME_ID@_recompiled PROPERTY POSITION_INDEPENDENT_CODE ON)
 # The function registration table is huge and gains nothing from optimisation.
 set_source_files_properties("@CODEGEN_DIR@/@GAME_ID@_register.cpp" TARGET_DIRECTORY @GAME_ID@_recompiled
@@ -35,6 +50,8 @@ target_include_directories(game_@GAME_ID@ PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" 
 target_compile_definitions(game_@GAME_ID@ PRIVATE REXGLUE_BUILD_CONFIG="$<CONFIG>")
 rexglue_apply_target_settings(game_@GAME_ID@)
 rexglue_link_host_allocator(game_@GAME_ID@)
+target_compile_options(game_@GAME_ID@ PRIVATE ${M360_IOS_SLIM_COMPILE_FLAGS})
+target_link_options(game_@GAME_ID@ PRIVATE ${M360_IOS_SLIM_LINK_FLAGS}@DERIVED_FLAGS@)
 set_target_properties(game_@GAME_ID@ PROPERTIES
   OUTPUT_NAME game_@GAME_ID@
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game-out"

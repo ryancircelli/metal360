@@ -147,10 +147,14 @@ IOS_DEPLOYMENT_TARGET = "17.0"
 
 
 def _ios_entry(main_cpp: str, game_id: str) -> str:
-    """The launcher dlopens the game and calls rex_ios_run_title: REX_TITLE_DYLIB replaces REX_GAME_APP's main()."""
+    """The launcher dlopens the game and calls rex_ios_run_title: REX_TITLE_DYLIB replaces REX_GAME_APP's main().
+    Keep rex::RegisterGame visibly exported under -fvisibility=hidden for the RTLD_LOCAL registrar bridge."""
     app = f'REX_GAME_APP("{game_id}", kPPCImageConfig)'
     if app not in main_cpp:
         raise Metal360Error(f"Generated main.cpp for {game_id} has no REX_GAME_APP entry to convert for iOS.", Exit.INTERNAL)
+    reg = "void rex::RegisterGame(rex::GameApi& api)"
+    if reg in main_cpp and f'__attribute__((visibility("default"))) {reg}' not in main_cpp:
+        main_cpp = main_cpp.replace(reg, f'__attribute__((visibility("default"))) {reg}', 1)
     entry = (f'namespace {{\nclass ReXGameApp final : public ::rex::GameApp {{\n public:\n'
              f'  ReXGameApp() : ::rex::GameApp("{game_id}", kPPCImageConfig) {{}}\n}};\n}}  // namespace\n\n'
              f'#include <rex/app/title_app.h>\nREX_TITLE_DYLIB(ReXGameApp)')
