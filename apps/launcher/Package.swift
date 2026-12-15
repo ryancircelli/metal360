@@ -41,7 +41,7 @@ let package = Package(
         ),
         .testTarget(
             name: "Metal360LauncherCoreTests",
-            dependencies: ["Metal360LauncherCore"],
+            dependencies: ["Metal360LauncherCore", "Metal360BladesUI"],
             path: "Tests/Metal360LauncherCoreTests"
         ),
     ]

@@ -11,6 +11,7 @@
 		AA3600010000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA3600020000000000000003 /* Assets.xcassets */; };
 		AA3600010000000000000003 /* Metal360LauncherCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3600060000000000000001 /* Metal360LauncherCore */; };
 		AA3600010000000000000004 /* Metal360BladesUI in Frameworks */ = {isa = PBXBuildFile; productRef = AA3600060000000000000002 /* Metal360BladesUI */; };
+		AA3600010000000000000005 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA3600020000000000000005 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -18,6 +19,7 @@
 		AA3600020000000000000002 /* Metal360LauncherApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Metal360LauncherApp.swift; sourceTree = "<group>"; };
 		AA3600020000000000000003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA3600020000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA3600020000000000000005 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,6 +41,7 @@
 				AA3600040000000000000002 /* Sources */,
 				AA3600020000000000000003 /* Assets.xcassets */,
 				AA3600020000000000000004 /* Info.plist */,
+				AA3600020000000000000005 /* PrivacyInfo.xcprivacy */,
 				AA3600040000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -121,6 +124,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA3600010000000000000002 /* Assets.xcassets in Resources */,
+				AA3600010000000000000005 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
