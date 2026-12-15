@@ -516,8 +516,9 @@ private struct GameHUDPills: View {
             case .status:
                 if isRunning && isUniversalVM { vmBadge }
                 if isRunning && showHeadroom,
-                   let text = LiveFpsTelemetry.pillText(fps: hud.fpsTelemetry, headroom: hud.vmHeadroom) {
-                    fpsPill(text, headroom: hud.vmHeadroom, upscale: hud.fpsTelemetry?.upscaleActive == true)
+                   let fps = hud.fpsTelemetry,
+                   let text = LiveFpsTelemetry.pillText(fps: fps) {
+                    fpsPill(text, displayFps: fps.displayFps, upscale: fps.upscaleActive)
                 }
             case .notices:
                 if isRunning && hud.isCompilingShaders {
@@ -550,9 +551,9 @@ private struct GameHUDPills: View {
             .accessibilityLabel("Running on the Zero-JIT VM")
     }
 
-    /// One pill: live FPS and VM headroom (`30→60 FPS · 4.6×`), tinted by headroom (green >=3.5x, yellow 2-3.5x, orange <2x).
-    private func fpsPill(_ text: String, headroom x: Double?, upscale: Bool) -> some View {
-        let color: Color = x.map { $0 >= 3.5 ? .green : ($0 >= 2.0 ? .yellow : .orange) } ?? .white
+    /// Live FPS pill (`60 FPS` or `30→60 FPS`), tinted by presented frame rate.
+    private func fpsPill(_ text: String, displayFps: Double, upscale: Bool) -> some View {
+        let color: Color = displayFps >= 50 ? .green : (displayFps >= 25 ? .yellow : .orange)
         return HStack(spacing: 5) {
             Text(text)
             if upscale { Text("MFX").opacity(0.6) }
@@ -563,7 +564,7 @@ private struct GameHUDPills: View {
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
         .allowsHitTesting(false)
-        .accessibilityLabel(text.replacingOccurrences(of: "×", with: " times"))
+        .accessibilityLabel(text)
     }
 
     private var shaderCompilePill: some View {

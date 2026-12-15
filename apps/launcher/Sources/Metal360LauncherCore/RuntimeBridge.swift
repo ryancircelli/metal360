@@ -31,7 +31,7 @@ public enum Metal360RuntimeSymbol {
     public static let iosRunTitle = "rex_ios_run_title"
     /// Zero-JIT, zero-AOT interpreter entry exported by `librexppc-vm.dylib` (same signature as `rex_ios_run_title`).
     public static let iosRunTitleVM = "rex_ios_run_title_vm"
-    /// `bool rex_runtime_get_fps(RexFpsTelemetry*)` from `librexbase.dylib`.
+    /// `void rex_runtime_get_fps(RexFpsTelemetry*)` from `librexbase.dylib`.
     public static let runtimeGetFps = "rex_runtime_get_fps"
     /// `int rex_savepoint_is_available(void)` / `int rex_savepoint_capture(path, err_buf, err_cap)` (optional; newer engines only).
     public static let savepointIsAvailable = "rex_savepoint_is_available"
@@ -85,18 +85,14 @@ public struct LiveFpsTelemetry: Equatable, Sendable {
     }
 
     /// HUD pill text: `"30→60 FPS · 4.6×"`, `"60 FPS · 4.6×"`, or just `"4.6×"` when FPS is unknown (nil/zero).
-    public static func pillText(fps: LiveFpsTelemetry?, headroom: Double?) -> String? {
-        var parts: [String] = []
-        if let fps, fps.displayFps >= 0.5 {
-            let shown = Int(fps.displayFps.rounded())
-            if fps.frameGenActive, fps.gameFps >= 0.5 {
-                parts.append("\(Int(fps.gameFps.rounded()))→\(shown) FPS")
-            } else {
-                parts.append("\(shown) FPS")
-            }
+    /// HUD pill text showing live FPS only (`60 FPS` or `30→60 FPS`). Headroom stays in diagnostics logs.
+    public static func pillText(fps: LiveFpsTelemetry?, headroom _: Double? = nil) -> String? {
+        guard let fps, fps.displayFps >= 0.5 else { return nil }
+        let shown = Int(fps.displayFps.rounded())
+        if fps.frameGenActive, fps.gameFps >= 0.5 {
+            return "\(Int(fps.gameFps.rounded()))→\(shown) FPS"
         }
-        if let headroom { parts.append(String(format: "%.1f×", headroom)) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return "\(shown) FPS"
     }
 }
 
@@ -213,8 +209,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     /// `int rex_metal_precompile_m360_shaders(const char* m360_path, const char* fallback_seed_dir, const char* cache_dir, uint32_t title_id)`.
     public typealias MetalPrecompileM360ShadersFunction = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UInt32) -> Int32
     public typealias ShaderPrecompileCancelFunction = @convention(c) () -> Void
-    /// `bool rex_runtime_get_fps(RexFpsTelemetry* out)`.
-    public typealias RuntimeGetFpsFunction = @convention(c) (UnsafeMutableRawPointer?) -> UInt8
+    /// `void rex_runtime_get_fps(RexFpsTelemetry* out)`.
+    public typealias RuntimeGetFpsFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
 
     /// `int rex_savepoint_is_available(void)`.
     public typealias SavepointIsAvailableFunction = @convention(c) () -> Int32
@@ -630,7 +626,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         lock.unlock()
         guard let fn else { return nil }
         var raw = RexFpsTelemetry()
-        guard withUnsafeMutablePointer(to: &raw, { fn(UnsafeMutableRawPointer($0)) }) != 0 else { return nil }
+        withUnsafeMutablePointer(to: &raw) { fn(UnsafeMutableRawPointer($0)) }
+        guard raw.frameCount > 0 || raw.displayFps >= 0.5 else { return nil }
         return LiveFpsTelemetry(raw: raw)
     }
 

@@ -5,15 +5,15 @@ import XCTest
 
 private let fakeVMRun: RexIOSRunTitleFunction = { _, _ in 42 }
 private let fakeGetFps: Metal360RuntimeBridge.RuntimeGetFpsFunction = { out in
-    guard let raw = out else { return 0 }
+    guard let raw = out else { return }
     let out = raw.assumingMemoryBound(to: RexFpsTelemetry.self)
     out.pointee.gameFps = 30
     out.pointee.displayFps = 60
     out.pointee.frameGenActive = 1
     out.pointee.upscaleActive = 1
     out.pointee.frameCount = 9
-    return 1
 }
+private let fakeGetFpsEmpty: Metal360RuntimeBridge.RuntimeGetFpsFunction = { _ in }
 
 private final class VMResolver: RuntimeSymbolResolving, @unchecked Sendable {
     var symbols: [String: UnsafeMutableRawPointer] = [:]
@@ -301,16 +301,21 @@ final class UniversalVMTests: XCTestCase {
         bridge.bindResolvedSymbols()
         let fps = bridge.liveFpsTelemetry()
         XCTAssertEqual(fps, LiveFpsTelemetry(gameFps: 30, displayFps: 60, frameTimeMs: 0, frameGenActive: true, upscaleActive: true, frameCount: 9))
+        let emptyResolver = VMResolver()
+        emptyResolver.symbols[Metal360RuntimeSymbol.runtimeGetFps] = unsafeBitCast(fakeGetFpsEmpty, to: UnsafeMutableRawPointer.self)
+        let emptyBridge = Metal360RuntimeBridge(resolver: emptyResolver)
+        emptyBridge.bindResolvedSymbols()
+        XCTAssertNil(emptyBridge.liveFpsTelemetry())
     }
 
     func testPillText() {
         let gen = LiveFpsTelemetry(gameFps: 30, displayFps: 60, frameGenActive: true)
         let plain = LiveFpsTelemetry(gameFps: 60, displayFps: 60)
-        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: gen, headroom: 4.6), "30→60 FPS · 4.6×")
+        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: gen, headroom: 4.6), "30→60 FPS")
         XCTAssertEqual(LiveFpsTelemetry.pillText(fps: gen, headroom: nil), "30→60 FPS")
-        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: plain, headroom: 4.6), "60 FPS · 4.6×")
-        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: nil, headroom: 4.6), "4.6×")
-        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: LiveFpsTelemetry(gameFps: 0, displayFps: 0), headroom: 4.6), "4.6×")
+        XCTAssertEqual(LiveFpsTelemetry.pillText(fps: plain, headroom: 4.6), "60 FPS")
+        XCTAssertNil(LiveFpsTelemetry.pillText(fps: nil, headroom: 4.6))
+        XCTAssertNil(LiveFpsTelemetry.pillText(fps: LiveFpsTelemetry(gameFps: 0, displayFps: 0), headroom: 4.6))
         XCTAssertNil(LiveFpsTelemetry.pillText(fps: nil, headroom: nil))
     }
 
