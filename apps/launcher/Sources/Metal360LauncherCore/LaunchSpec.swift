@@ -79,6 +79,11 @@ public struct LaunchSpecBuilder: Sendable {
         env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
         env.merge(settings.upscaleEnvironment(for: game.titleKey)) { _, new in new }
         env.merge(MultiplayerSessionState.shared.launchEnvironmentOverrides()) { _, new in new }
+        if case .iOSModule(_, _, let assetsURL?, _) = game.source {
+            // Only patches whose header hash matches this executable are exported (iOS builds reach here too).
+            env.merge(GamePatchStore.shared.launchEnvironmentOverrides(
+                for: game.titleKey, xexSha256: GamePatchStore.executableSha256(dataURL: assetsURL))) { _, new in new }
+        }
         env["REX_CVAR_UI_SHOW_FPS"] = showFPSValue
         env["REX_UI_SHOW_FPS"] = showFPSValue
         env["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"] =

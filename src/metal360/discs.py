@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import identify, layout
 from .errors import Exit, Metal360Error
+from .formats import xex
 from .formats.errors import FormatError
 from .formats.stfs import CONTENT_MARKETPLACE, CONTENT_TITLE_UPDATE, HEADER_READ, MAGICS, read_stfs_header
 from .formats.xdvdfs import Xdvdfs
@@ -49,7 +50,7 @@ class Source:
         The loaded boot header keeps its original number for the SDK's BootDisc().
         """
         name = next(n for n in self.files if n.lower() == 'default.xex')
-        head = self.read(name, 0x4000)
+        head = xex.read_header(lambda n: self.read(name, n))
         count = struct.unpack_from('>I', head, 20)[0]
         number_offset = next(struct.unpack_from('>I', head, 28 + i * 8)[0] + 18
                              for i in range(count)

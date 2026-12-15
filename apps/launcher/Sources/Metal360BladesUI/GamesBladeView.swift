@@ -10,6 +10,7 @@ import AppKit
 /// Blade 1: Games Library carousel/grid, title metadata inspector, and Solo / Split Screen launch actions.
 public struct GamesBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
+    @ObservedObject private var library = LibraryMetadataStore.shared
     private let accent = BladesTheme.accent(for: .games)
 
     public init(viewModel: BladesLauncherViewModel) {
@@ -24,11 +25,15 @@ public struct GamesBladeView: View {
             if viewModel.games.isEmpty {
                 emptyLibraryCard
             } else {
+                let shown = library.sortAndFilter(viewModel.games)
+                LibraryFilterBarView(store: library, totalCount: viewModel.games.count, filteredCount: shown.count)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
-                        ForEach(Array(viewModel.games.enumerated()), id: \.element.id) { index, game in
-                            gameTile(game, isSelected: index == viewModel.selectedGameIndex)
+                        // Selection stays an index into `viewModel.games`; only the display order changes.
+                        ForEach(shown) { game in
+                            gameTile(game, isSelected: game.id == viewModel.selectedGame?.id)
                                 .onTapGesture {
+                                    guard let index = viewModel.games.firstIndex(where: { $0.id == game.id }) else { return }
                                     withAnimation(.easeInOut(duration: 0.18)) {
                                         viewModel.selectedGameIndex = index
                                         viewModel.selectedSaveStateIndex = 0
@@ -37,6 +42,11 @@ public struct GamesBladeView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+                if shown.isEmpty {
+                    Text("No games match this filter.")
+                        .font(.system(size: 13, design: .rounded))
+                        .foregroundStyle(BladesTheme.textSecondary)
                 }
 
                 if let game = viewModel.selectedGame {
@@ -149,6 +159,7 @@ public struct GamesBladeView: View {
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(game.m360Metadata != nil ? accent : BladesTheme.textSecondary)
                         .lineLimit(1)
+                    GameMetadataBadgeView(titleKey: game.titleKey, store: library, compact: true)
                 }
             }
             .frame(width: 196)
@@ -157,6 +168,15 @@ public struct GamesBladeView: View {
 
     @ViewBuilder
     private func coverArtwork(for game: GameEntry) -> some View {
+        if library.hasCustomCover(for: game.titleKey) {
+            GameCoverImageView(titleKey: game.titleKey, store: library)
+        } else {
+            bundledArtwork(for: game)
+        }
+    }
+
+    @ViewBuilder
+    private func bundledArtwork(for game: GameEntry) -> some View {
         #if os(macOS)
         if case .macOSBundle(_, _, let iconURL) = game.source,
            let iconURL,

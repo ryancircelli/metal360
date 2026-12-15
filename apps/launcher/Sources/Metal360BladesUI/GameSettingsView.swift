@@ -119,6 +119,10 @@ public struct GameSettingsView: View {
     @State private var showDeleteArchiveConfirmation = false
     @State private var showSaveImporter = false
     @State private var pendingSaveImportURL: URL?
+    @State private var compressionArchiveURL: URL?
+    @State private var showPatches = false
+    @State private var patchesXexSha256: String?
+    @State private var showCoverPicker = false
     #if os(iOS)
     @State private var sharedSavesURL: URL?
     #endif
@@ -196,6 +200,30 @@ public struct GameSettingsView: View {
                     onClose: closePrecompileSheet
                 )
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { compressionArchiveURL != nil },
+            set: { if !$0 { compressionArchiveURL = nil } }
+        )) {
+            if let url = compressionArchiveURL {
+                M360CompressionSheetView(
+                    archiveURL: url,
+                    displayName: liveGame.displayName,
+                    onFinished: { _ in
+                        viewModel.refreshLibrary()
+                        refreshStorage()
+                    },
+                    onClose: { compressionArchiveURL = nil }
+                )
+            }
+        }
+        .sheet(isPresented: $showPatches) {
+            GamePatchesSheetView(
+                titleKey: liveGame.titleKey, gameName: liveGame.displayName, activeXexSha256: patchesXexSha256)
+        }
+        .sheet(isPresented: $showCoverPicker) {
+            CustomCoverPickerView(
+                titleKey: liveGame.titleKey, gameDisplayName: liveGame.displayName, fallbackArtworkURL: liveGame.artworkURL)
         }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { sharedSavesURL != nil }, set: { if !$0 { sharedSavesURL = nil } })) {
@@ -600,6 +628,23 @@ public struct GameSettingsView: View {
                     VStack(alignment: .leading, spacing: 8) { saveButtons }
                 }
 
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { customizeButtons }
+                    VStack(alignment: .leading, spacing: 8) { customizeButtons }
+                }
+
+                if let archiveURL = localArchiveURL {
+                    BladeActionButton(
+                        "Compress Game (Save Space)",
+                        systemImage: "archivebox.fill",
+                        accent: BladesTheme.accent(for: .settings),
+                        isPrimary: false,
+                        isDisabled: viewModel.isImporting || isThisGameRunning
+                    ) {
+                        compressionArchiveURL = archiveURL
+                    }
+                }
+
                 if localArchiveURL != nil {
                     BladeActionButton(
                         "Delete Local .m360 Copy",
@@ -612,6 +657,24 @@ public struct GameSettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The archive must not be rewritten while the engine has it open.
+    private var isThisGameRunning: Bool {
+        viewModel.gameSession.isRunning && viewModel.gameSession.activePlan?.titleKey == liveGame.titleKey
+    }
+
+    @ViewBuilder
+    private var customizeButtons: some View {
+        BladeActionButton("Game Patches", systemImage: "wrench.and.screwdriver.fill", accent: accent, isPrimary: false) {
+            if case .iOSModule(_, _, let assetsURL, _) = liveGame.source {
+                patchesXexSha256 = GamePatchStore.executableSha256(dataURL: assetsURL)
+            }
+            showPatches = true
+        }
+        BladeActionButton("Custom Cover Art", systemImage: "photo.fill", accent: accent, isPrimary: false) {
+            showCoverPicker = true
         }
     }
 

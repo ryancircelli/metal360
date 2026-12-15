@@ -208,7 +208,10 @@ public enum M360HeaderReader {
     public static let maxTocSize: UInt64 = 64 * 1024 * 1024
     /// Safety cap for reading embedded `meta/` artwork files (8 MiB).
     public static let maxMetaFileSize: UInt64 = 8 * 1024 * 1024
+    /// Version the Swift merger writes; the reader also accepts v2 (block-compressed entries).
     public static let supportedVersion: UInt16 = 1
+    public static let supportedVersions: Set<UInt16> = [1, 2]
+    static let codecs: Set<String> = ["none", "lz4", "zlib"]
 
     private struct RawTOC: Decodable {
         struct RawEntry: Decodable {
@@ -216,6 +219,12 @@ public enum M360HeaderReader {
             let path: String
             let offset: UInt64
             let size: UInt64
+            let compression: String?
+            let stored_size: UInt64?
+
+            var isCompressed: Bool { (compression ?? "none") != "none" }
+            /// On-disk bytes at `offset` (v2 compressed entries store fewer bytes than `size`).
+            var storedSize: UInt64 { isCompressed ? (stored_size ?? 0) : size }
         }
 
         let version: Int
@@ -256,7 +265,7 @@ public enum M360HeaderReader {
         var cover: M360ArchiveMetadata.CoverSlice?
         var iconFallback: M360ArchiveMetadata.CoverSlice?
         for entry in rawTOC.entries {
-            if entry.mount.lowercased() == "meta", entry.size > 0 {
+            if entry.mount.lowercased() == "meta", entry.size > 0, !entry.isCompressed {
                 let lowerName = (entry.path as NSString).lastPathComponent.lowercased()
                 if cover == nil, lowerName.hasPrefix("cover.") {
                     cover = M360ArchiveMetadata.CoverSlice(path: entry.path, offset: entry.offset, size: entry.size)
@@ -305,7 +314,8 @@ public enum M360HeaderReader {
                 } else if lower.hasPrefix("shader_prebuild/") {
                     prebuildCount += 1
                     prebuildBytes &+= entry.size
-                } else if parts.count == 1, entry.size > 0, lower.hasPrefix("cover.") || lower.hasPrefix("icon.") {
+                } else if parts.count == 1, entry.size > 0, !entry.isCompressed,
+                          lower.hasPrefix("cover.") || lower.hasPrefix("icon.") {
                     hasCover = true
                 }
             }
@@ -343,6 +353,7 @@ public enum M360HeaderReader {
         let targetLower = trimmed.lowercased()
         guard let entry = parsed.toc.entries.first(where: { entry in
             guard entry.mount.lowercased() == "meta",
+                  !entry.isCompressed,
                   entry.size > 0,
                   entry.size <= maxMetaFileSize
             else {
@@ -364,6 +375,17 @@ public enum M360HeaderReader {
         } catch {
             return nil
         }
+    }
+
+    /// File slice of an uncompressed entry (case-insensitive match), or `nil` if missing, compressed or unreadable.
+    public static func uncompressedEntry(mount: String, path: String, at url: URL) -> (offset: UInt64, size: UInt64)? {
+        guard let toc = try? readValidatedTOC(at: url).toc,
+              let entry = toc.entries.first(where: {
+                  $0.mount.lowercased() == mount.lowercased() && $0.path.lowercased() == path.lowercased()
+              }),
+              !entry.isCompressed
+        else { return nil }
+        return (entry.offset, entry.size)
     }
 
     /// Reads the embedded `meta/cover.*` (or `meta/icon.*`) image bytes if present in the `.m360` archive.
@@ -427,7 +449,7 @@ public enum M360HeaderReader {
         }
         let version = loadLE16(headerData, at: 4)
         let flags = loadLE16(headerData, at: 6)
-        guard version == supportedVersion else {
+        guard supportedVersions.contains(version) else {
             throw M360ReaderError.unsupportedVersion(version)
         }
         guard flags == 0 else {
@@ -480,12 +502,23 @@ public enum M360HeaderReader {
         } catch {
             throw M360ReaderError.invalidTocJSON(error.localizedDescription)
         }
-        guard rawTOC.version == Int(supportedVersion) else {
+        guard rawTOC.version == Int(version) else {
             throw M360ReaderError.unsupportedVersion(UInt16(clamping: rawTOC.version))
         }
 
         for entry in rawTOC.entries {
-            guard entry.offset <= tocOffset, entry.size <= tocOffset - entry.offset else {
+            let codec = entry.compression ?? "none"
+            guard codecs.contains(codec) else {
+                throw M360ReaderError.invalidTocJSON("\(entry.mount)/\(entry.path): unknown compression \(codec)")
+            }
+            if entry.isCompressed {
+                guard version >= 2, entry.stored_size != nil else {
+                    throw M360ReaderError.invalidTocJSON("\(entry.mount)/\(entry.path): compressed entry needs v2 and stored_size")
+                }
+            } else if let stored = entry.stored_size, stored != entry.size {
+                throw M360ReaderError.invalidTocJSON("\(entry.mount)/\(entry.path): stored_size differs from size")
+            }
+            guard entry.offset <= tocOffset, entry.storedSize <= tocOffset - entry.offset else {
                 throw M360ReaderError.invalidTocBounds
             }
         }
@@ -563,7 +596,11 @@ public enum M360ArchiveMerger {
 
         // Validate both archives first (throws M360ReaderError if truncated/corrupt).
         let baseMeta = try M360HeaderReader.readMetadata(at: baseURL)
-        _ = try M360HeaderReader.readMetadata(at: addonURL)
+        let addonMeta = try M360HeaderReader.readMetadata(at: addonURL)
+        // shortcut: merging copies `size` bytes per entry, so v2 (compressed) archives are refused; use `metal360 merge-m360`.
+        for meta in [baseMeta, addonMeta] where meta.version != Int(M360HeaderReader.supportedVersion) {
+            throw M360ReaderError.unsupportedVersion(UInt16(clamping: meta.version))
+        }
 
         let baseTOC = try readFullTOC(at: baseURL)
         let addonTOC = try readFullTOC(at: addonURL)

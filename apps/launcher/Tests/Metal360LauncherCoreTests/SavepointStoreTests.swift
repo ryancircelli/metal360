@@ -48,36 +48,36 @@ final class SavepointStoreTests: XCTestCase {
     private func text(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
 
     func testQuickSaveRotatesPreviousAndListsNewestFirst() throws {
-        _ = store.quickSave(titleKey: "T1", capture: writer("one"))
-        let quick = store.url(titleKey: "T1", slot: "quick")
-        let prev = store.url(titleKey: "T1", slot: "quick-prev")
+        _ = store.quickSave(titleKey: "TESTKEY", capture: writer("one"))
+        let quick = store.url(titleKey: "TESTKEY", slot: "quick")
+        let prev = store.url(titleKey: "TESTKEY", slot: "quick-prev")
         XCTAssertEqual(text(quick), "one")
         XCTAssertNil(text(prev))
 
-        _ = store.quickSave(titleKey: "T1", capture: writer("two"))
+        _ = store.quickSave(titleKey: "TESTKEY", capture: writer("two"))
         XCTAssertEqual(text(quick), "two")
         XCTAssertEqual(text(prev), "one")
 
-        _ = store.quickSave(titleKey: "T1", capture: writer("three"))
+        _ = store.quickSave(titleKey: "TESTKEY", capture: writer("three"))
         XCTAssertEqual(text(prev), "two", "only one level of undo is kept")
-        XCTAssertEqual(Set(store.list(gameID: "g", titleKey: "T1").map(\.name)), ["quick", "quick-prev"])
+        XCTAssertEqual(Set(store.list(gameID: "g", titleKey: "TESTKEY").map(\.name)), ["quick", "quick-prev"])
         XCTAssertTrue(store.list(gameID: "g", titleKey: "other").isEmpty)
     }
 
     func testFailedQuickSaveKeepsPreviousQuickSave() {
-        _ = store.quickSave(titleKey: "T1", capture: writer("good"))
-        let result = store.quickSave(titleKey: "T1") { _ in .failure(.engine("boom")) }
+        _ = store.quickSave(titleKey: "TESTKEY", capture: writer("good"))
+        let result = store.quickSave(titleKey: "TESTKEY") { _ in .failure(.engine("boom")) }
         XCTAssertEqual(result, .failure(.engine("boom")))
-        XCTAssertEqual(text(store.url(titleKey: "T1", slot: "quick")), "good")
-        XCTAssertNil(text(store.url(titleKey: "T1", slot: "quick-prev")))
+        XCTAssertEqual(text(store.url(titleKey: "TESTKEY", slot: "quick")), "good")
+        XCTAssertNil(text(store.url(titleKey: "TESTKEY", slot: "quick-prev")))
     }
 
     func testDelete() throws {
-        _ = store.quickSave(titleKey: "T1", capture: writer("x"))
-        let entry = try XCTUnwrap(store.list(gameID: "g", titleKey: "T1").first)
+        _ = store.quickSave(titleKey: "TESTKEY", capture: writer("x"))
+        let entry = try XCTUnwrap(store.list(gameID: "g", titleKey: "TESTKEY").first)
         XCTAssertEqual(entry.sizeBytes, 1)
         try store.delete(entry)
-        XCTAssertTrue(store.list(gameID: "g", titleKey: "T1").isEmpty)
+        XCTAssertTrue(store.list(gameID: "g", titleKey: "TESTKEY").isEmpty)
     }
 
     func testMacLaunchSpecPassesLoadSavepointArgument() throws {

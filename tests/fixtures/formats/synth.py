@@ -9,12 +9,17 @@ import struct
 SECTOR = 2048
 
 
-def make_xex(title_id=0x41560001, media_id=0x11223344, version=5, base=1, magic=b"XEX2", extra_keys=True) -> bytes:
+def make_xex(title_id=0x41560001, media_id=0x11223344, version=5, base=1, magic=b"XEX2", extra_keys=True,
+             exec_at=None) -> bytes:
     keys = [(0x000003FF, 0x1234), (0x000200FF, 0xAAAA)] if extra_keys else []
     n = len(keys) + 1
-    exec_off = 24 + n * 8
+    exec_off = exec_at or 24 + n * 8
     table = b"".join(struct.pack(">2I", k, v) for k, v in keys) + struct.pack(">2I", 0x00040006, exec_off)
     info = struct.pack(">4I4B", media_id, version, base, title_id, 2, 1, 1, 1) + struct.pack(">I", 0xFFFFFFFF)
+    if exec_at:  # large header: execution info far into it, PE data offset (header size) just past it
+        head = magic + struct.pack(">5I", 1, exec_at + 0x100, 0, 0x100, n) + table
+        head += b"\x00" * (exec_at - len(head)) + info
+        return head + b"\x00" * (exec_at + 0x2000 - len(head))
     head = magic + struct.pack(">5I", 1, 0x20000, 0, 0x100, n) + table + info
     return head + b"\x00" * (0x3000 - len(head))
 

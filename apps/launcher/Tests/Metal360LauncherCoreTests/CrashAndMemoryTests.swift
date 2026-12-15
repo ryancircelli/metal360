@@ -95,6 +95,27 @@ final class CrashAndMemoryTests: XCTestCase {
         XCTAssertEqual(logs.all.first, "[memory] pressure=warning footprint=0MB avail=0MB")
     }
 
+    func testWarningsWithinDebounceCountOnce() {
+        let trims = Counter()
+        let clock = Lines()
+        clock.add("0")
+        let monitor = MemoryPressureMonitor(
+            trim: { trims.bump() }, clearCaches: {}, sample: { nil }, log: { _ in },
+            clock: { Date(timeIntervalSince1970: Double(clock.all.last!)!) }
+        )
+        monitor.handle(.warning)
+        monitor.handle(.warning)  // same event from the second source
+        clock.add("1.9")
+        monitor.handle(.warning)
+        XCTAssertEqual(monitor.warningCount, 1)
+        monitor.handle(.critical)  // escalation is never dropped
+        clock.add("5")
+        monitor.handle(.warning)
+        XCTAssertEqual(monitor.warningCount, 3)
+        XCTAssertEqual(monitor.criticalCount, 1)
+        XCTAssertEqual(trims.value, 3)
+    }
+
     func testUnboundRuntimeTrimIsNoOp() {
         MemoryPressureMonitor.resolveRuntimeTrim()
     }

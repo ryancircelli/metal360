@@ -14,7 +14,8 @@ from metal360.formats.errors import FormatError
 
 MAGICS = (b"XEX2", b"XEX1")
 KEY_EXECUTION_INFO = 0x00040006
-HEADER_READ = 0x4000  # optional headers sit at the front; generous bound
+HEADER_READ = 0x4000  # enough for the magic and module flags; use read_header() to parse
+MAX_HEADER = 1 << 20  # cap on a header size taken from the file itself
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,15 @@ class XexInfo:
     disc_number: int
     disc_count: int
     module_flags: int
+
+
+def read_header(read) -> bytes:
+    """The whole XEX header. `read(n)` returns the file's first n bytes. The header size is the PE data offset
+    (u32 BE at 0x08), so large headers (execution info past 0x4000) parse; capped at MAX_HEADER."""
+    head = read(24)
+    if len(head) < 24 or head[:4] not in MAGICS:
+        return head
+    return read(min(max(struct.unpack_from(">I", head, 8)[0], 24), MAX_HEADER))
 
 
 def parse_xex_header(data: bytes) -> XexInfo:

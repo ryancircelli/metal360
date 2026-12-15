@@ -8,6 +8,7 @@ hash is the SHA-256 of the whole file."""
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from metal360 import compat, packages
 from metal360.errors import Exit, Metal360Error
 from metal360.formats.errors import FormatError
 from metal360.formats.xdvdfs import Xdvdfs
-from metal360.formats.xex import HEADER_READ, XexInfo, parse_xex_header
+from metal360.formats.xex import XexInfo, parse_xex_header, read_header
 
 EXECUTABLE = "default.xex"
 
@@ -68,9 +69,7 @@ def _read_xex_from_folder(folder: Path) -> tuple[XexInfo, str, int]:
             f"{folder} has no {EXECUTABLE} at its top level; point metal360 at the game's root folder or a disc image.",
             Exit.INPUT_REFUSED)
     with open(xex, "rb") as f:
-        head = f.read(HEADER_READ)
-        info = parse_xex_header(head)
-        f.seek(0)
+        info = parse_xex_header(read_header(lambda n: os.pread(f.fileno(), n, 0)))
         size = xex.stat().st_size
         return info, _sha256_stream(f, size), size
 
@@ -81,7 +80,7 @@ def _read_xex_from_image(image: Path) -> tuple[XexInfo, str, int]:
         if entry is None or entry.is_dir:
             raise Metal360Error(f"{image} is a disc image with no {EXECUTABLE} at its top level.",
                                 Exit.INPUT_REFUSED)
-        info = parse_xex_header(disc.read_file(entry, HEADER_READ))
+        info = parse_xex_header(read_header(lambda n: disc.read_file(entry, n)))
         return info, disc.hash_file(entry), entry.size
 
 

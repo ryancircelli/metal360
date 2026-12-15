@@ -171,36 +171,43 @@ public struct DiagnosticsSheet: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Diagnostics", systemImage: "stethoscope")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(BladesTheme.textPrimary)
-                Spacer()
-                BladeActionButton("Done", systemImage: "checkmark", accent: BladesTheme.accent(for: .settings), isPrimary: false) {
-                    viewModel.showDiagnosticsSheet = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    BladeActionButton("Done", systemImage: "checkmark", accent: BladesTheme.accent(for: .settings), isPrimary: false) {
+                        viewModel.showDiagnosticsSheet = false
+                    }
                 }
+                if let store = viewModel.diagnostics {
+                    Text("Logs: Files › On My iPhone › Metal360 › Logs › \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                } else {
+                    Text("Diagnostic logging is not active in this build.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+                if let snapshot = viewModel.diagnosticsSnapshot {
+                    Text(snapshot.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(snapshot.crashMarker != nil ? Color.orange : BladesTheme.textPrimary)
+                    DiagnosticTailView(lines: snapshot.tailLines, maxHeight: 320)
+                }
+                DiagnosticExportControls(viewModel: viewModel)
+                if let store = viewModel.diagnostics {
+                    CrashReportSectionView(
+                        store: CrashBreadcrumbStore(logDirectory: store.logsDirectory),
+                        accent: BladesTheme.accent(for: .settings)
+                    )
+                }
+                DiagnosticsServerSection(diagnostics: viewModel.diagnostics)
             }
-            if let store = viewModel.diagnostics {
-                Text("Logs: Files › On My iPhone › Metal360 › Logs › \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(BladesTheme.textSecondary)
-            } else {
-                Text("Diagnostic logging is not active in this build.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(BladesTheme.textSecondary)
-            }
-            if let snapshot = viewModel.diagnosticsSnapshot {
-                Text(snapshot.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(snapshot.crashMarker != nil ? Color.orange : BladesTheme.textPrimary)
-                DiagnosticTailView(lines: snapshot.tailLines, maxHeight: 320)
-            }
-            DiagnosticExportControls(viewModel: viewModel)
-            DiagnosticsServerSection(diagnostics: viewModel.diagnostics)
-            Spacer(minLength: 0)
+            .padding(18)
         }
-        .padding(18)
         .background(BladesTheme.canvasBackground.ignoresSafeArea())
     }
 }

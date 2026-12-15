@@ -9,7 +9,7 @@ from pathlib import Path
 from metal360.formats.errors import FormatError
 from metal360.formats.stfs import StfsPackage, read_stfs_header
 from metal360.formats.xdvdfs import Xdvdfs
-from metal360.formats.xex import parse_xex_header
+from metal360.formats.xex import HEADER_READ, MAX_HEADER, parse_xex_header, read_header
 from tests.fixtures.formats import synth
 
 
@@ -30,6 +30,23 @@ class XexTests(unittest.TestCase):
         raw[24:28] = b"\x00\x00\x00\x01"  # the only key is no longer execution info
         with self.assertRaises(FormatError):
             parse_xex_header(bytes(raw))
+
+    def test_large_header_read_whole(self):
+        # execution info at 0x4530, past the old fixed 0x4000 read
+        raw = synth.make_xex(0x584111F7, exec_at=0x4530)
+        with self.assertRaises(FormatError):
+            parse_xex_header(raw[:HEADER_READ])
+        calls = []
+        def read(n):
+            calls.append(n)
+            return raw[:n]
+        self.assertEqual(parse_xex_header(read_header(read)).title_id, "584111F7")
+        self.assertEqual(calls, [24, 0x4630])
+        huge = bytearray(raw)
+        huge[8:12] = b"\xff\xff\xff\xff"  # implausible size is capped
+        raw = bytes(huge)
+        read_header(read)
+        self.assertEqual(calls[-1], MAX_HEADER)
 
     def test_implausible_count_refused(self):
         raw = bytearray(synth.make_xex())

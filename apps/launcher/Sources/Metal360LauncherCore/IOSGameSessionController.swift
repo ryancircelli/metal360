@@ -563,6 +563,10 @@ public final class IOSGameSessionController: ObservableObject {
         shaderWarmingProgress = nil
         state = .running(gameID: plan.gameID)
         let gameID = plan.gameID
+        let titleKey = plan.titleKey
+        CrashBreadcrumbStore.recordLaunchContext(
+            titleID: titleKey, titleName: plan.displayName, executionMode: plan.executionKind.rawValue)
+        LibraryMetadataStore.shared.beginSession(titleKey: titleKey)
         let bridge = self.bridge
         let loader = self.loader
         let entrySymbol = plan.entrySymbol
@@ -663,6 +667,8 @@ public final class IOSGameSessionController: ObservableObject {
                     if unlockSession {
                         self.titleStarted = false
                     }
+                    LibraryMetadataStore.shared.endSession(titleKey: titleKey)
+                    CrashBreadcrumbStore.clearLaunchContext()
                     self.state = .finished(gameID: gameID, exitCode: code)
                     if wasUserQuit && code == 0 {
                         self.onCleanInAppQuit?()

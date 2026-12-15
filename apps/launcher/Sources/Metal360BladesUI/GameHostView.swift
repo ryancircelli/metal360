@@ -16,6 +16,7 @@ import UIKit
 public struct GameHostView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     @ObservedObject private var session: IOSGameSessionController
+    @ObservedObject private var display: ExternalDisplayManager
     @State private var showQuitConfirmation = false
     @State private var isTopBarCollapsed = false
     @State private var autoCollapseTask: Task<Void, Never>?
@@ -26,6 +27,17 @@ public struct GameHostView: View {
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
         self.session = viewModel.gameSession
+        self.display = viewModel.externalDisplay
+    }
+
+    /// Touch pad is hidden while gameplay is on the TV (the phone is not the screen then).
+    private var showsTouchOverlay: Bool {
+        viewModel.shouldShowInGameTouchOverlay && !display.state.shouldSuppressTouchOverlay
+    }
+
+    /// Hands the running title to the TV when TV Mode presents on an external display.
+    private func syncExternalDisplay(running: Bool) {
+        display.bridge = running ? viewModel.runtimeBridge : nil
     }
 
     private var plan: IOSGameLaunchPlan? { session.activePlan }
@@ -50,14 +62,14 @@ public struct GameHostView: View {
 
             #if os(iOS)
             if isRunning {
-                MetalHostLayerView(bridge: viewModel.runtimeBridge, diagnostics: viewModel.diagnostics)
+                MetalHostLayerView(bridge: viewModel.runtimeBridge, diagnostics: viewModel.diagnostics, display: display)
                     .ignoresSafeArea()
             }
             #endif
 
             stateCanvas
 
-            if isRunning && viewModel.shouldShowInGameTouchOverlay {
+            if isRunning && showsTouchOverlay {
                 TouchGamepadOverlayView(
                     layout: $viewModel.settings.touchPad,
                     hardwareControllerConnected: viewModel.isControllerConnected,
@@ -84,7 +96,7 @@ public struct GameHostView: View {
             .padding(.top, 6)
             .padding(.horizontal, 10)
         }
-        .animation(.easeInOut(duration: 0.2), value: viewModel.shouldShowInGameTouchOverlay)
+        .animation(.easeInOut(duration: 0.2), value: showsTouchOverlay)
         .animation(.easeInOut(duration: 0.22), value: isTopBarCollapsed)
         .confirmationDialog("Quit \(plan?.displayName ?? "game")?", isPresented: $showQuitConfirmation, titleVisibility: .visible) {
             Button("Quit to Launcher", role: .destructive) {
@@ -102,6 +114,7 @@ public struct GameHostView: View {
             Self.lockLandscape(true)
             viewModel.syncVirtualTouchConnection(reason: "host-appear")
             installAchievementHandler()
+            syncExternalDisplay(running: isRunning)
             if isRunning {
                 isTopBarCollapsed = false
                 scheduleAutoCollapse(after: Self.initialAutoCollapseDelay)
@@ -110,11 +123,14 @@ public struct GameHostView: View {
         .onDisappear {
             cancelAutoCollapse()
             viewModel.runtimeBridge.setAchievementHandler(nil)
+            display.reattachDeviceLayer = nil
+            syncExternalDisplay(running: false)
             viewModel.runtimeBridge.clearTouchState()
             viewModel.runtimeBridge.clearHostMetalLayer()
             Self.lockLandscape(false)
         }
         .onChange(of: isRunning) { _, running in
+            syncExternalDisplay(running: running)
             if running {
                 installAchievementHandler()
                 viewModel.syncVirtualTouchConnection(reason: "session-running")
@@ -561,6 +577,8 @@ private final class MetalHostUIView: UIView {
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
     var bridge: Metal360RuntimeBridge?
     var diagnostics: DiagnosticLogStore?
+    /// Gameplay is on the TV layer: never register or resize this phone layer over it.
+    var onExternalDisplay = false
     private var hasRegisteredLayer = false
     private var lastPixelWidth: Int32 = 0
     private var lastPixelHeight: Int32 = 0
@@ -610,7 +628,7 @@ private final class MetalHostUIView: UIView {
         metalLayer.drawableSize = CGSize(width: Int(pixelWidth), height: Int(pixelHeight))
         CATransaction.commit()
 
-        guard let bridge else { return }
+        guard let bridge, !onExternalDisplay else { return }
         if !hasRegisteredLayer || forceRegister {
             let layerPtr = Unmanaged.passUnretained(metalLayer).toOpaque()
             let bound = bridge.setHostMetalLayer(
@@ -647,11 +665,17 @@ private final class MetalHostUIView: UIView {
 private struct MetalHostLayerView: UIViewRepresentable {
     let bridge: Metal360RuntimeBridge
     let diagnostics: DiagnosticLogStore?
+    let display: ExternalDisplayManager
 
     func makeUIView(context: Context) -> MetalHostUIView {
         let view = MetalHostUIView(frame: .zero)
         view.bridge = bridge
         view.diagnostics = diagnostics
+        view.onExternalDisplay = display.state.isPresentingOnExternal
+        display.reattachDeviceLayer = { [weak view] in
+            view?.onExternalDisplay = false
+            view?.publishLayerGeometry(forceRegister: true)
+        }
         view.publishLayerGeometry(forceRegister: true)
         return view
     }
@@ -659,6 +683,7 @@ private struct MetalHostLayerView: UIViewRepresentable {
     func updateUIView(_ uiView: MetalHostUIView, context: Context) {
         uiView.bridge = bridge
         uiView.diagnostics = diagnostics
+        uiView.onExternalDisplay = display.state.isPresentingOnExternal
         uiView.publishLayerGeometry(forceRegister: false)
     }
 }

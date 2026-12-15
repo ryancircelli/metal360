@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 
+import CryptoKit
 import Foundation
 
 // MARK: - Schema Types
@@ -1328,6 +1329,42 @@ public final class GamePatchStore: ObservableObject {
         try fileManager.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(serialized.utf8).write(to: outputURL, options: .atomic)
         return outputURL
+    }
+
+    /// Lower-case SHA-256 of `default.xex` in a game data folder or `.m360` archive, or `nil` when unreadable.
+    /// shortcut: a block-compressed (v2) executable entry returns nil, so its patches stay off; decode it to support that.
+    public static func executableSha256(dataURL: URL?) -> String? {
+        guard let dataURL else { return nil }
+        if dataURL.pathExtension.lowercased() == "m360" {
+            guard let slice = M360HeaderReader.uncompressedEntry(mount: "game", path: "default.xex", at: dataURL) else {
+                return nil
+            }
+            return sha256(of: dataURL, offset: slice.offset, size: slice.size)
+        }
+        guard let name = try? FileManager.default.contentsOfDirectory(atPath: dataURL.path)
+                .first(where: { $0.lowercased() == "default.xex" }),
+              let size = (try? FileManager.default.attributesOfItem(atPath: dataURL.appendingPathComponent(name).path))?[.size]
+                as? NSNumber
+        else { return nil }
+        return sha256(of: dataURL.appendingPathComponent(name), offset: 0, size: size.uint64Value)
+    }
+
+    private static func sha256(of url: URL, offset: UInt64, size: UInt64) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        var left = size
+        do {
+            try handle.seek(toOffset: offset)
+            while left > 0 {
+                guard let chunk = try handle.read(upToCount: Int(min(left, 4 << 20))), !chunk.isEmpty else { return nil }
+                hasher.update(data: chunk)
+                left -= UInt64(chunk.count)
+            }
+        } catch {
+            return nil
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Returns `["REX_PATCHES_FILE": activeFile.path]` when at least one SHA-256-matched patch is enabled,

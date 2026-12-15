@@ -36,7 +36,7 @@ from metal360.formats.svod import (
     read_svod_header,
 )
 from metal360.formats.xdvdfs import Xdvdfs
-from metal360.formats.xex import HEADER_READ, parse_xex_header
+from metal360.formats.xex import parse_xex_header, read_header
 
 MAGIC = b"M360"
 VERSION = 1  # version written when no entry is compressed
@@ -239,7 +239,7 @@ def _detect_title_id_from_dir(game_dir: Path) -> str:
             if root_entry.is_file() and root_entry.name.lower() == candidate:
                 try:
                     with open(root_entry, "rb") as f:
-                        info = parse_xex_header(f.read(HEADER_READ))
+                        info = parse_xex_header(read_header(lambda n: os.pread(f.fileno(), n, 0)))
                     return info.title_id
                 except (OSError, FormatError):
                     pass
@@ -251,7 +251,7 @@ def _detect_title_id_from_iso(disc: Xdvdfs) -> str:
         entry = disc.find(candidate)
         if entry and not entry.is_dir:
             try:
-                info = parse_xex_header(disc.read_file(entry, limit=HEADER_READ))
+                info = parse_xex_header(read_header(lambda n: disc.read_file(entry, limit=n)))
                 return info.title_id
             except FormatError:
                 pass

@@ -56,7 +56,7 @@ final class NXEArtworkCache {
         case .iOSModule(_, _, let assetsURL, let imported):
             assetPath = "\(assetsURL?.path ?? "")|\(imported)|\(game.m360Metadata?.totalSize ?? 0)"
         }
-        return "\(game.id)|\(game.artworkURL?.path ?? "")|\(assetPath)"
+        return "\(game.id)|\(game.artworkURL?.path ?? "")|\(assetPath)|\(LibraryMetadataStore.shared.coverRevision)"
     }
 
     private func decodeImage(from data: Data) -> NXEPlatformImage? {

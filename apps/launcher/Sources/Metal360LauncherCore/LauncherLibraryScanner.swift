@@ -402,6 +402,9 @@ public enum GameArtworkLoader {
         bookmarksDirectory: URL? = nil,
         useUserDefaultsBookmarkFallback: Bool = true
     ) -> Data? {
+        if let custom = LibraryMetadataStore.shared.loadCustomCoverData(for: game.titleKey) {
+            return custom
+        }
         if case .iOSModule(_, _, let assetsURL, _) = game.source,
            let assetsURL,
            IOSAssetResolver.isM360File(assetsURL) {

@@ -23,6 +23,7 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
     private let sample: @Sendable () -> HeadroomSample?
     private let log: @Sendable (String) -> Void
     private let clock: @Sendable () -> Date
+    private let debounce: TimeInterval
     private let lock = NSLock()
     private var source: DispatchSourceMemoryPressure?
     private var observer: NSObjectProtocol?
@@ -35,8 +36,10 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
         clearCaches: @escaping @Sendable () -> Void = { URLCache.shared.removeAllCachedResponses() },
         sample: @escaping @Sendable () -> HeadroomSample? = { DeviceHeadroomMonitor.sampleNow() },
         log: @escaping @Sendable (String) -> Void = { DiagnosticLogStore.shared?.log($0, category: "memory") },
-        clock: @escaping @Sendable () -> Date = { Date() }
+        clock: @escaping @Sendable () -> Date = { Date() },
+        debounce: TimeInterval = 2
     ) {
+        self.debounce = debounce
         self.trim = trim
         self.clearCaches = clearCaches
         self.sample = sample
@@ -85,10 +88,14 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
     /// Entry point for both pressure sources (and tests).
     public func handle(_ level: MemoryPressureLevel) {
         let now = clock()
-        lock.withLock {
+        let duplicate = lock.withLock { () -> Bool in
+            // The dispatch source and UIKit's memory warning report the same event; count and trim it once.
+            if level == .warning, let lastTrim, now.timeIntervalSince(lastTrim) < debounce { return true }
             if level == .critical { criticals += 1 } else { warnings += 1 }
             lastTrim = now
+            return false
         }
+        guard !duplicate else { return }
         let s = sample()
         log("[memory] pressure=\(level.rawValue) footprint=\(Int(s?.memoryFootprintMB ?? 0))MB avail=\(Int(s?.availableMemoryMB ?? 0))MB")
         trim()

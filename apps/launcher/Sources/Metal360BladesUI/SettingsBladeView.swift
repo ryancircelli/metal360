@@ -23,6 +23,10 @@ public struct SettingsBladeView: View {
                 performanceCard
                 touchGamepadCard
                 multiplayerCard
+                #if os(iOS)
+                TVModeAndControllersView(display: viewModel.externalDisplay, pads: viewModel.controllerSlots)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                #endif
                 libraryStorageCard
                 diagnosticsCard
             }

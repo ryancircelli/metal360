@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: 0BSD
 
+import CryptoKit
 import Foundation
 @testable import Metal360LauncherCore
 import XCTest
@@ -154,6 +155,47 @@ final class M360NativeCompressorTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: url), original, "\(codec) round trip must restore the exact v1 bytes")
             XCTAssertEqual(try readTOC(url).version, 1)
         }
+    }
+
+    func testHeaderReaderReadsV2Archive() throws {
+        let url = try makeV1("v2.m360")
+        let v1Meta = try M360HeaderReader.readMetadata(at: url)
+        let v1Summary = try M360HeaderReader.readSummary(at: url)
+        _ = try M360NativeCompressor.run(url: url, codec: .lz4)
+        XCTAssertEqual(try readTOC(url).version, 2)
+
+        let meta = try M360HeaderReader.readMetadata(at: url)
+        XCTAssertEqual(meta.version, 2)
+        XCTAssertEqual(meta.titleID, "415608C3")
+        XCTAssertEqual(meta.displayName, "Test Game")
+        XCTAssertEqual(meta.entryCount, v1Meta.entryCount)
+        XCTAssertEqual(meta.cover?.path, "cover.png")
+        XCTAssertEqual(M360HeaderReader.readCoverData(at: url), Self.items[5].data)
+        XCTAssertEqual(M360HeaderReader.readMetaFile(named: "shader_prebuild/test.bin", at: url), Self.items[6].data)
+        let summary = try M360HeaderReader.readSummary(at: url)
+        XCTAssertEqual(summary.dlcs, v1Summary.dlcs)  // logical sizes, not stored sizes
+        XCTAssertTrue(summary.hasCover)
+
+        // The Swift merger copies `size` bytes per entry, so it must refuse compressed archives.
+        let addon = try makeV1("addon.m360")
+        XCTAssertThrowsError(try M360ArchiveMerger.merge(addonURL: addon, into: url)) {
+            XCTAssertEqual($0 as? M360ReaderError, .unsupportedVersion(2))
+        }
+    }
+
+    func testExecutableSha256FromFolderAndArchive() throws {
+        let xex = Self.items[0].data
+        let expected = SHA256.hash(data: xex).map { String(format: "%02x", $0) }.joined()
+        let folder = dir.appendingPathComponent("game", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try xex.write(to: folder.appendingPathComponent("Default.XEX"))
+        XCTAssertEqual(GamePatchStore.executableSha256(dataURL: folder), expected)
+
+        let url = try makeV1("hash.m360")
+        XCTAssertEqual(GamePatchStore.executableSha256(dataURL: url), expected)
+        _ = try M360NativeCompressor.run(url: url, codec: .lz4)
+        XCTAssertNil(GamePatchStore.executableSha256(dataURL: url))  // compressed entry: not hashed
+        XCTAssertNil(GamePatchStore.executableSha256(dataURL: dir.appendingPathComponent("missing")))
     }
 
     func testRecompressLz4ToZlibAndBack() throws {

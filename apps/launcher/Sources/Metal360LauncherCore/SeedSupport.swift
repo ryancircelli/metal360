@@ -98,7 +98,9 @@ public enum Metal360IOSBootstrap {
             store.log("previous run crashed:\n\(crash)", category: "crash")
         }
         if installCrashHandlers {
-            store.installCrashHandlers()
+            // Breadcrumb handlers write the same last-crash.txt, plus the running title and mode.
+            CrashBreadcrumbStore.installHandlers(logDirectory: store.logsDirectory)
+            MemoryPressureMonitor.shared.start()
         }
         store.mirrorToUbiquityContainerIfAvailable()
         DiagnosticLogStore.shared = store

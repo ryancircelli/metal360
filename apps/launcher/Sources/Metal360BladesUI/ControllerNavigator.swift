@@ -62,6 +62,10 @@ public final class BladesLauncherViewModel: ObservableObject {
     public let runtimeBridge: Metal360RuntimeBridge
     /// Embedded title lifecycle (iOS).
     public let gameSession: IOSGameSessionController
+    /// TV / external display routing for the game host (TV Mode).
+    public lazy var externalDisplay = ExternalDisplayManager()
+    /// `P1`...`P4` physical controller slots for couch co-op.
+    public lazy var controllerSlots = MultiControllerSlotManager()
     private let iosLayoutOverride: Metal360IOSLayout?
 
     private let scanner: LauncherLibraryScanner
