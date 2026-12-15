@@ -30,6 +30,8 @@ MR_RE = re.compile(r"^ctx\.r(\d+)\.[su]64$")
 EA_STWU_RE = re.compile(r"^\tea = (-?\d+) \+ ctx\.r1\.u32;")
 SP_ADJ_RE = re.compile(r"^\tctx\.r1\.s64 = ctx\.r1\.s64 \+ (-?\d+);")
 INT_RE = re.compile(r"^-?\d+$")
+LOCAL_ASSIGN_RE = re.compile(r"^\tr(\d+)\.[su](?:32|64) = (.*);$")   # codegen keeps some registers in locals: `r11.s64 = ...;`
+LOCAL_INT_RE = re.compile(r"^(-?(?:\d+|0[xX][0-9A-Fa-f]+))(?:u|ul|ull|l|ll)?$", re.I)
 ADD_RE = re.compile(r"^ctx\.r(\d+)\.[su]64 \+ (-?\d+)$")
 OR_RE = re.compile(r"^ctx\.r(\d+)\.u64 \| (\d+)$")
 
@@ -172,6 +174,13 @@ def scan_text(text: str) -> list[Func]:
         cm = CMPLW_RE.search(s)
         if cm and PHYS_BASE in (consts.get(int(cm.group(1))), consts.get(int(cm.group(2)))):
             cur.phys_compares += 1
+        lv = LOCAL_ASSIGN_RE.match(s)
+        if lv:   # locals only feed the compare detector above; a non-constant write forgets the register
+            iv = LOCAL_INT_RE.match(lv.group(2))
+            if iv:
+                consts[int(lv.group(1))] = int(iv.group(1), 16 if "x" in iv.group(1).lower() else 10) & 0xFFFFFFFF
+            else:
+                consts.pop(int(lv.group(1)), None)
         if "switch (" in s:
             cur.switch_count += 1
             continue

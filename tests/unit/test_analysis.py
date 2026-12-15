@@ -45,6 +45,17 @@ class Analysis(unittest.TestCase):
         funcs = model.scan_text(synth.fn(0x82000100, "\t// lis r25,-8192\n\tctx.r25.s64 = -536870912;\n\t// blr\n\treturn;\n"))
         self.assertFalse(derive.derive_physalias(funcs, None).data["needed"])
 
+    def test_physalias_tracks_local_register_variables(self):
+        def body(assign, cmp="\tcr6.Compare<u32>(r11.u32, ctx.r25.u32, xer);\n"):
+            return f"\t// lis r11,-8192\n{assign}\t// cmplw cr6,r11,r25\n{cmp}\t// blr\n\treturn;\n"
+        needed = lambda text: derive.derive_physalias(model.scan_text(synth.fn(0x82000100, text)), None).data["needed"]
+        for assign in ("\tr11.s64 = -536870912;\n", "\tr11.u32 = 0xE0000000u;\n"):
+            self.assertTrue(needed(body(assign)), assign)
+        # a bare assignment, a different value, or an overwrite before the compare does not count
+        self.assertFalse(needed("\tr11.s64 = -536870912;\n\t// blr\n\treturn;\n"))
+        self.assertFalse(needed(body("\tr11.s64 = -2147483648;\n")))
+        self.assertFalse(needed(body("\tr11.s64 = -536870912;\n\tr11.u64 = ctx.r3.u64 + 4;\n")))
+
     def test_call_regex_accepts_v011_tail_calls(self):
         for line in ("\t__imp__KeSetCurrentStackPointers(ctx, base);",
                      "\tREX_MUSTTAIL return __imp__KeSetCurrentStackPointers(ctx, base);"):
