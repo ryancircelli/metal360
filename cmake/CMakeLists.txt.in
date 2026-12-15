@@ -25,7 +25,6 @@ if(TARGET Vulkan::Headers)
     target_link_libraries(@GAME_ID@ PRIVATE Vulkan::Headers)
 endif()
 
-@NATIVE_BLOCK@
 # DLL modules (dll_targets.cmake: @GAME_ID@_<MODULE> shared libraries) carry derived barriers too.
 get_property(_m360_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(_t IN LISTS _m360_targets)

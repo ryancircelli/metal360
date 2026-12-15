@@ -109,6 +109,56 @@ class M360Tests(unittest.TestCase):
             cov_e = by_key[("meta", "cover.png")]
             self.assertEqual(raw[cov_e.offset : cov_e.offset + cov_e.size], b"\x89PNG\r\n\x1a\nFAKEPNG")
 
+    def _paths(self, info: m360.M360Info) -> set[str]:
+        return {e.path for e in info.toc.entries if e.mount == "game"}
+
+    def test_system_update_is_stripped_by_default_and_kept_on_request(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            g = root / "game"
+            (g / "$SystemUpdate").mkdir(parents=True)
+            (g / "default.xex").write_bytes(b"XEX2_TEST_PAYLOAD")
+            (g / "$SystemUpdate" / "su20076000_00000000").write_bytes(b"x" * 1000)
+            (g / "data").mkdir()
+            (g / "data" / "$SystemUpdate").mkdir()   # only a top-level folder is the console update
+            (g / "data" / "$SystemUpdate" / "keep.bin").write_bytes(b"kept")
+            messages: list[str] = []
+            default = m360.pack_m360(root / "a.m360", game_dir=g, game_id="t", progress=messages.append)
+            self.assertEqual(self._paths(default), {"default.xex", "data/$SystemUpdate/keep.bin"})
+            self.assertTrue(any("Left out $SystemUpdate: 1 file(s)" in m for m in messages), messages)
+            full = m360.pack_m360(root / "b.m360", game_dir=g, game_id="t", include_system_update=True)
+            self.assertEqual(self._paths(full), {"default.xex", "data/$SystemUpdate/keep.bin",
+                                                 "$SystemUpdate/su20076000_00000000"})
+            m360.verify_m360(root / "a.m360")
+            self.assertTrue(m360.is_system_update_path("$systemUPDATE/a.xex"))
+            self.assertFalse(m360.is_system_update_path("data/$SystemUpdate/a"))
+            self.assertFalse(m360.is_system_update_path("$SystemUpdate"))
+
+    def test_system_update_is_stripped_from_an_iso(self) -> None:
+        from tests.fixtures.formats import synth
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            iso = root / "disc.iso"
+            iso.write_bytes(synth.make_xiso({"default.xex": _make_minimal_xex2(0x12345678),
+                                             "$SystemUpdate/AvatarEditor.xex": b"d" * 5000}))
+            self.assertEqual(self._paths(m360.pack_m360(root / "a.m360", iso=iso, game_id="t")), {"default.xex"})
+            kept = m360.pack_m360(root / "b.m360", iso=iso, game_id="t", include_system_update=True)
+            self.assertEqual(self._paths(kept), {"default.xex", "$SystemUpdate/AvatarEditor.xex"})
+
+    def test_cli_include_system_update_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            g = root / "game"
+            (g / "$SystemUpdate").mkdir(parents=True)
+            (g / "default.xex").write_bytes(b"XEX2_TEST_PAYLOAD")
+            (g / "$SystemUpdate" / "su").write_bytes(b"x" * 100)
+            for extra, expect in (([], {"default.xex"}), (["--include-system-update"], {"default.xex", "$SystemUpdate/su"})):
+                out = root / f"cli{len(extra)}.m360"
+                with redirect_stdout(io.StringIO()):
+                    rc = cli.main(["pack-m360", "--game-dir", str(g), "--game-id", "demo", "-o", str(out), *extra])
+                self.assertEqual(rc, 0)
+                self.assertEqual(self._paths(m360.inspect_m360(out)), expect)
+
     def test_detects_truncation_crc_and_bad_bounds(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

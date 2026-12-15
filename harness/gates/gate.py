@@ -48,7 +48,6 @@ from process_guard import LaunchGuard, app_processes, executable_path, terminate
 
 HOME = os.path.expanduser('~')
 HERE = os.path.dirname(os.path.abspath(__file__))
-PACKAGES_DIR = os.path.abspath(os.path.join(HERE, '..', '..', 'packages'))
 LAUNCHERS = os.path.join(HOME, 'Games', 'Launchers')
 SPOOL = os.path.abspath(os.path.expanduser(os.environ.get('RUNQ_SPOOL', '~/Games/Xbox360/bo2-build/runq')))
 RUNQ = os.path.abspath(os.path.join(HERE, '..', '..', 'tools', 'dev', 'runq'))
@@ -56,15 +55,15 @@ RUNQ_ROUTES = os.path.join(SPOOL, 'bin', 'routes')
 RUNS = os.path.expanduser(os.environ.get('METAL360_GATE_RUNS', os.path.join(os.path.dirname(SPOOL), 'runs', 'gates')))
 SAVEPOINTS_DIR = os.path.expanduser(os.environ.get('METAL360_SAVEPOINTS_DIR', os.path.join(os.path.dirname(SPOOL), 'savepoints')))
 
-# Fallback metadata for games whose manifests don't yet declare [test] overrides; packages/*/metal360-package.toml
-# is loaded dynamically on top so adding a new game never requires editing gate.py.
+# Per-game gate metadata; a new game is one more row here.
 # app = installed app name; drive/guide routes are in harness/gates/routes (or the runq routes dir for bo2/bo1);
 # scene_s = guest seconds the drive route needs to reach a scene worth a screenshot; settle_s = guest seconds
 # at the front end before the Guide gate presses the Guide button (no route needed: the Guide is app-level).
 _LEGACY_GAMES = {
     'bo2':   dict(app='BO2 Plain.app',                    drive='town4', scene_s=140, settle_s=60, seed=None,
                   guide_after='[ui] menu changes installed',
-                  alt_apps=['Call of Duty Black Ops II.app', 'BO2 Zombies.app']),
+                  alt_apps=['Call of Duty Black Ops II.app', 'BO2 Zombies.app'],
+                  identities={'owner': 'Call of Duty Black Ops II.app'}),
     'nfsmw': dict(app='Need for Speed Most Wanted.app',   drive='nfsmw-drive', scene_s=200, settle_s=75, seed='nfsmw-360'),
     'fh1':   dict(app='Forza Horizon.app',                drive='fh1-drive', scene_s=150, settle_s=75, seed='fh1-360',
                   menu_seed='~/Games/Xbox360/bo2-build/seeds/fh1'),   # carsel: profile parked at the G-Shock Super Sprint sign
@@ -80,63 +79,8 @@ _LEGACY_GAMES = {
 }
 
 
-def load_games(packages_dir=None, fallback=None):
-    """Resolve gate metadata from packages/*/metal360-package.toml with fallback to _LEGACY_GAMES.
-
-    Manifest [app].bundle_name sets the primary .app name, [app.identities.*].bundle_name populates named
-    identity apps (e.g. --identity owner), and optional [test] keys override drive/scene_s/settle_s/seed/
-    menu_seed/guide_after/legacy_apps."""
-    games = {k: {**v, 'alt_apps': list(v.get('alt_apps', [])), 'identities': dict(v.get('identities', {}))}
-             for k, v in (fallback if fallback is not None else _LEGACY_GAMES).items()}
-    root = pathlib.Path(packages_dir) if packages_dir is not None else pathlib.Path(PACKAGES_DIR)
-    if not root.is_dir():
-        return games
-    for manifest_path in sorted(root.glob('*/metal360-package.toml')):
-        try:
-            data = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        pkg = data.get('package') or {}
-        gid = pkg.get('id')
-        if not isinstance(gid, str) or not gid:
-            continue
-        app_cfg = data.get('app') or {}
-        test_cfg = data.get('test') or {}
-        default_bundle = app_cfg.get('bundle_name') or pkg.get('name') or gid
-        entry = games.get(gid) or dict(
-            app=f'{default_bundle}.app',
-            drive=None,
-            scene_s=120,
-            settle_s=75,
-            seed=((data.get('title') or {}).get('title_ids') or [None])[0],  # support folder = title id
-            alt_apps=[],
-            identities={},
-        )
-        if app_cfg.get('bundle_name'):
-            primary = f"{app_cfg['bundle_name']}.app"
-            old_primary = entry.get('app')
-            entry['app'] = primary
-            if old_primary and old_primary != primary and old_primary not in entry['alt_apps']:
-                entry['alt_apps'].append(old_primary)
-        identities = app_cfg.get('identities') or {}
-        if isinstance(identities, dict):
-            for id_name, id_cfg in identities.items():
-                if isinstance(id_cfg, dict) and id_cfg.get('bundle_name'):
-                    id_app = f"{id_cfg['bundle_name']}.app"
-                    entry['identities'][id_name] = id_app
-                    if id_app != entry['app'] and id_app not in entry['alt_apps']:
-                        entry['alt_apps'].append(id_app)
-        for key in ('drive', 'scene_s', 'settle_s', 'seed', 'menu_seed', 'guide_after'):
-            if key in test_cfg:
-                entry[key] = test_cfg[key]
-        for legacy_app in test_cfg.get('legacy_apps') or ():
-            if legacy_app != entry['app'] and legacy_app not in entry['alt_apps']:
-                entry['alt_apps'].append(legacy_app)
-        games[gid] = entry
-    return games
-
-
-GAMES = load_games()
+GAMES = {k: {**v, 'alt_apps': list(v.get('alt_apps', [])), 'identities': dict(v.get('identities', {}))}
+         for k, v in _LEGACY_GAMES.items()}
 SET_GAMES = ['bo2', 'nfsmw', 'fh1']
 ERR_KIND = re.compile(r'\] \[(warning|error|critical)\]')
 CRASH = re.compile(r'(Guest access violation|unregistered function|MISMATCH|lost wake|Assertion failed|fatal error|Segmentation|EXC_BAD)')
@@ -2329,7 +2273,7 @@ def main():
     p.add_argument('--replay-tool', help='engine replay-gate executable (external trace store/config stays outside this repo)')
     p.add_argument('--only', help='replay trace selection, passed to replay-gate')
     p.add_argument('--app', help='app to test (default: the installed one); for install: the NEW app')
-    p.add_argument('--identity', help='named package app identity to resolve (e.g. owner)')
+    p.add_argument('--identity', help='named app identity to resolve (e.g. owner)')
     p.add_argument('--sdk-build', dest='sdk_build', help='dylib-swap: engine SDK build directory containing librex*.dylib')
     p.add_argument('--out')
     p.add_argument('--runs', action='append', default=[], help='install: more run dirs whose gate records count (default: the gates runs dir)')

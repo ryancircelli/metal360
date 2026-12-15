@@ -315,7 +315,6 @@ class PackSpec:
     extra_binaries: list[Path] = field(default_factory=list)   # sibling title executables (launch modules)
     stamp: dict = field(default_factory=dict)   # build record keys written into the plist (Metal360Build)
     patches: list[Path] = field(default_factory=list)   # folders of game patch files, copied to Resources/patches
-    mods: Path | None = None  # a package's mods/ folder: optional mods shipped in Resources/mods
 
 
 def info_plist(a: PackSpec, has_icon: bool) -> dict:
@@ -389,10 +388,6 @@ def pack(a: PackSpec) -> Path:
         (res / "patches").mkdir()
         for f in patch_files(a.patches):
             shutil.copy2(f, res / "patches" / f.name)
-
-    if a.mods and a.mods.is_dir():
-        step("bundled mods")
-        shutil.copytree(a.mods, res / "mods")
 
     step("vulkan runtime")
     if (a.build_dir / "vulkan").is_dir():

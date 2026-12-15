@@ -1,7 +1,0 @@
-# SPDX-License-Identifier: 0BSD
-# Game package registry. In-repo packages use `path`; external packages are
-# fetched by exact commit (`repo` + `commit` + `subdir`), like deps/pins.toml.
-# status "planned" = listed so the title id is reserved, not yet buildable.
-# No game needs a package: every title builds generically (modules, launch executables and names come from its own
-# files in src/metal360/discover.py and compat/compat.toml). An entry would be a fix the core has not absorbed yet.
-schema = 1

@@ -4,20 +4,20 @@
 
 Levels, best first: Playable, Gameplay with issues, Menu, Boots, Untested. What each level requires is in docs/DESIGN.md section 7.
 
-| Title | Title ID | Level | Package | Tested | Notes |
-|---|---|---|---|---|---|
-| Assassin's Creed | 555307D4 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
-| Call of Duty: Black Ops | 41560855 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
-| Call of Duty: Black Ops II | 415608C3 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery); optional Xenia-format Zombies cheats pack in patches/415608C3. Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
-| Fallout 3 | 425307D5 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360). |
-| Forza Horizon | 4D5309C9 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), DLC. Supported on macOS and iOS (.m360). Issues: draws every second vblank, so a 60 Hz guest vblank caps it at 30 fps (core debt: guest vblank clock independent of the host display). |
-| Gears of War | 4D5307D5 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
-| Halo 3 | 4D5307E6 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360). |
-| Mass Effect 2 | 454108CE | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360). |
-| Minecraft: Xbox 360 Edition | 584111F7 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Title Update 1 (default.xexp). Supported on macOS and iOS (.m360). |
-| Need for Speed: Hot Pursuit | 45410903 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360). |
-| Need for Speed: Most Wanted | 454107D9 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Supported on macOS and iOS (.m360). |
-| Need for Speed: Most Wanted (2012) | 45410961 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360). |
-| Peggle | 58410889 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa). |
+| Title | Title ID | Level | Tested | Notes |
+|---|---|---|---|---|
+| Assassin's Creed | 555307D4 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
+| Call of Duty: Black Ops | 41560855 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
+| Call of Duty: Black Ops II | 415608C3 | Untested | — | Zero C++, zero TOML (generic auto-discovery); optional Xenia-format Zombies cheats pack in patches/415608C3. Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
+| Fallout 3 | 425307D5 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360). |
+| Forza Horizon | 4D5309C9 | Untested | — | Zero C++, zero TOML (generic auto-discovery). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), DLC. Supported on macOS and iOS (.m360). Issues: draws every second vblank, so a 60 Hz guest vblank caps it at 30 fps (core debt: guest vblank clock independent of the host display). |
+| Gears of War | 4D5307D5 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
+| Halo 3 | 4D5307E6 | Untested | — | Zero C++, zero TOML (generic auto-discovery). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360). |
+| Mass Effect 2 | 454108CE | Untested | — | Zero C++, zero TOML (generic auto-discovery). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360). |
+| Minecraft: Xbox 360 Edition | 584111F7 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Title Update 1 (default.xexp). Supported on macOS and iOS (.m360). |
+| Need for Speed: Hot Pursuit | 45410903 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360). |
+| Need for Speed: Most Wanted | 454107D9 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Supported on macOS and iOS (.m360). |
+| Need for Speed: Most Wanted (2012) | 45410961 | Untested | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360). |
+| Peggle | 58410889 | Untested | — | Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa). |
 
 Totals: Playable 0, Gameplay with issues 0, Menu 0, Boots 0, Untested 13.

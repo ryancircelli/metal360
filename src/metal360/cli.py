@@ -13,13 +13,13 @@ import sys
 import time
 from pathlib import Path
 
-from metal360 import PACKAGE_API, __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
+from metal360 import __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, pins, titleid
 from metal360.errors import Exit, Metal360Error
 from metal360 import ios_build, split_screen
 
 
 def repo_root() -> Path:
-    """The metal360 checkout holding deps/, packages/ and compat/.
+    """The metal360 checkout holding deps/ and compat/.
 
     0.x runs from a checkout (python -m metal360, or pipx install -e .).
     METAL360_ROOT overrides the search."""
@@ -53,9 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="check prerequisites")
     d.add_argument("--json", action="store_true")
     d.add_argument("--with", dest="extras", action="append", default=[], choices=["dxc"],
-                   help="also check a tool some packages need")
+                   help="also check an optional tool")
 
-    i = sub.add_parser("identify", help="print title id, executable hash, package and compatibility level")
+    i = sub.add_parser("identify", help="print title id, executable hash and compatibility level")
     i.add_argument("input", type=Path)
 
     b = sub.add_parser("build", help="build a Mac app from a disc image or game folder")
@@ -66,13 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--title-update", action="append", default=[], type=Path)
     b.add_argument("--out", type=Path)
     b.add_argument("--work", type=Path)
-    b.add_argument("--package")
-    b.add_argument("--identity", help="named app identity from the package manifest (default: package identity)")
     b.add_argument("--bundle-id", help="macOS app bundle id (default: io.metal360.<game id>); keeps an older app's identity")
     b.add_argument("--bundle-name", help="macOS app name (default: the title's name from the compatibility list)")
     b.add_argument("--preserve-update-from", type=Path,
-                   help="clone existing Resources/data/update files from an app bundle into the new package; pass an app clone")
-    b.add_argument("--generic", action="store_true")
+                   help="clone existing Resources/data/update files from an app bundle into the new app; pass an app clone")
+    b.add_argument("--generic", action="store_true", help=argparse.SUPPRESS)  # no-op: every build is generic; kept for old scripts
     b.add_argument("--sdk-dir", type=Path)
     b.add_argument("--jobs", type=int)
     b.add_argument("--patches", action="append", default=[], type=Path,
@@ -107,14 +105,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("app", type=Path)
     sp.add_argument("--shader-set", type=Path, action="append")
     sp.add_argument("--work", type=Path, help="scratch folder (default: a temporary one)")
-
-    pk = sub.add_parser("packages", help="inspect the game package index")
-    pks = pk.add_subparsers(dest="packages_command", required=True, parser_class=_Parser)
-    pks.add_parser("list")
-    info = pks.add_parser("info")
-    info.add_argument("id")
-    fetch = pks.add_parser("fetch")
-    fetch.add_argument("id")
 
     dp = sub.add_parser("deps", help="pinned forks")
     dps = dp.add_subparsers(dest="deps_command", required=True, parser_class=_Parser)
@@ -181,6 +171,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory containing iOS shader prebuilds (*.ios.metallib, *.binarchive, *.ios-prebuild.json) "
         "stored under meta/shader_prebuild/ (repeatable)",
     )
+    pm.add_argument("--include-system-update", action="store_true",
+                    help="keep the disc's $SystemUpdate/ folder (console dashboard update files, unused by games; left out by default)")
     pm.add_argument("--game-id", default="", help="short game identifier (default: output file stem)")
     pm.add_argument("--title-id", default="", help="8-hex-digit Xbox 360 Title ID (auto-detected from XEX if omitted)")
     pm.add_argument("--display-name", default="", help="human-readable title name")
@@ -272,7 +264,6 @@ def cmd_version(_: argparse.Namespace) -> int:
     root = repo_root()
     sdk = pins.load(root / "deps" / "pins.toml")["rexglue-sdk"]
     print(f"metal360 {__version__}")
-    print(f"package API {PACKAGE_API}")
     print(f"rexglue-sdk {sdk.commit[:12]} ({sdk.status}, game API {sdk.game_api})")
     return Exit.OK
 
@@ -290,28 +281,6 @@ def cmd_deps(args: argparse.Namespace) -> int:
         print(f"{p.name}  {p.commit[:12]}  {p.status}  {p.licence}  {state}  {p.repo}")
     if missing:
         raise Metal360Error(f"NOTICE has no section for pinned dependency {', '.join(missing)}.", Exit.DEPENDENCY)
-    return Exit.OK
-
-
-def cmd_packages(args: argparse.Namespace) -> int:
-    root = repo_root()
-    entries = packages.load_index(root / "packages" / "index.toml")
-    if args.packages_command == "list":
-        for e in entries:
-            where = e.path or f"{e.repo}@{e.commit[:12]}"
-            print(f"{e.id}  {','.join(e.title_ids)}  {e.status}  {where}")
-        return Exit.OK
-    tid = titleid.parse(args.id)
-    match = next((e for e in entries if e.id == args.id or (tid and tid in e.title_ids)), None)
-    if not match:
-        raise Metal360Error(f"No package named '{args.id}'. Run: metal360 packages list", Exit.USAGE)
-    if args.packages_command == "info":
-        print(json.dumps(match.__dict__, indent=2))
-        return Exit.OK
-    if not match.repo:
-        print(f"{match.id} is in this repository ({match.path}); nothing to fetch.")
-        return Exit.OK
-    print(packages.fetch_external(match, cache_root()))
     return Exit.OK
 
 
@@ -407,6 +376,7 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
         compress=args.compress,
         block_size=args.block_size,
         jobs=args.jobs,
+        include_system_update=args.include_system_update,
         progress=lambda msg: print(msg, flush=True),
     )
     print(m360.format_info(info, args.out))
@@ -499,7 +469,6 @@ HANDLERS = {
     "identify": cmd_identify,
     "build": cmd_build,
     "shader-prebuild": cmd_shader_prebuild,
-    "packages": cmd_packages,
     "deps": cmd_deps,
     "compat": cmd_compat,
     "migrate-saves": cmd_migrate_saves,

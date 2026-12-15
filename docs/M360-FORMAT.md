@@ -226,6 +226,8 @@ For non-destructive overlays (especially on iCloud Drive, where mutating a 15 GB
 
 ## CLI Packing Examples (`metal360 pack-m360`)
 
+A disc's top-level `$SystemUpdate/` folder (Xbox 360 dashboard update files such as `AvatarEditor.xex`, about 100 MB per disc, never used by a game) is left out by default, and the packer prints how many files and bytes it skipped. Pass `--include-system-update` to keep it.
+
 `metal360 pack-m360` streams directly from ISO, GOD (SVOD), STFS Title Update / DLC packages, or extracted folders into a single `.m360` archive with zero temporary extraction:
 
 ```sh

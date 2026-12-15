@@ -10,7 +10,7 @@ add-ons.
 
 1. `metal360 build GAME --patches DIR` (repeatable) copies the folder's patch files into the app
    (`Contents/Resources/patches`) and builds their code patches in.
-   A package's own `patches/` folder (beside `metal360-package.toml`) is added the same way, with no flag.
+   Patches are always opt-in: nothing is bundled unless you pass `--patches`.
    The repo's optional Black Ops II Zombies cheats pack lives in `patches/415608C3`: build with
    `--patches patches/415608C3` to include it.
 2. `<user data>/patches/`: files the player drops in later (data patches only, see below).

@@ -135,7 +135,7 @@ class Pipeline(unittest.TestCase):
              patch.object(compile_stage, "build", return_value=binary):
             self.assertEqual(stages._build_binary(
                 SimpleNamespace(patches=patches), work, "game", "default.xex", None, [{}],
-                work / "rexglue", work / "sdk", work / "log", "Game", True, None, "", 2, 1,
+                work / "rexglue", work / "sdk", work / "log", "Game", True, "", 1,
             ), binary)
         self.assertEqual(generate.call_count, 2)
         self.assertTrue(generate.call_args.kwargs["ignore_stamp"])
@@ -203,7 +203,7 @@ class Pipeline(unittest.TestCase):
     def test_project_templates(self):
         cg = self.tmp / "cg"
         proj = self.tmp / "proj"
-        compile_stage.write_project(proj, "game", "default.xex", cg, Path("/sdk"), None, False, None)
+        compile_stage.write_project(proj, "game", "default.xex", cg, Path("/sdk"), None, False)
         cm = (proj / "CMakeLists.txt").read_text()
         self.assertIn("rexglue_setup_target(game)", cm)
         self.assertNotIn("@", cm)
@@ -215,22 +215,7 @@ class Pipeline(unittest.TestCase):
         self.assertIn("void rex::RegisterGame(rex::GameApi& api)", main)
         self.assertIn("rex::UseGameManifest(api, kGameManifest", main)
         self.assertNotIn("RegisterPackage", main)
-        native = self.tmp / "native"
-        (native / "src").mkdir(parents=True)
-        (native / "CMakeLists.txt").write_text("")
-        proj2 = self.tmp / "proj2"
-        compile_stage.write_project(proj2, "game", "default.xex", cg, Path("/sdk"), None, False, native)
-        main2 = (proj2 / "src/main.cpp").read_text()
-        self.assertIn("void RegisterPackage(rex::GameApi& api);", main2)
-        self.assertIn("  metal360::RegisterPackage(api);", main2)
-        self.assertEqual(main2.count("void rex::RegisterGame"), 1)
-        cwd = os.getcwd()
-        os.chdir(self.tmp)   # a relative package dir must still reach CMake as an absolute path
-        try:
-            compile_stage.write_project(self.tmp / "proj3", "game", "default.xex", cg, Path("/sdk"), None, False, Path("native"))
-        finally:
-            os.chdir(cwd)
-        self.assertIn(f'add_subdirectory("{native.resolve()}" native)', (self.tmp / "proj3/CMakeLists.txt").read_text())
+        self.assertEqual(main.count("void rex::RegisterGame"), 1)
 
     def test_lto_flag_only_when_optimised(self):
         d = synth.write_tree(self.tmp / "cg")

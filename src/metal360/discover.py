@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: 0BSD
 """Zero-boilerplate build inputs: everything a game needs is read from the game itself.
 
-Without a package manifest, a game folder is enough: the title id comes from default.xex, and every other file that
+A game folder is enough: the title id comes from default.xex, and every other file that
 starts with an XEX2 header is a module: a DLL-flagged image or one in a subfolder is a companion DLL module of the
 main executable; a top-level executable of the same title (default_mp.xex) is a launch module with its own binary.
 Skipped: .xexp delta patches, the console `$SystemUpdate` payload, and executables of another title (ME2's Unreap.xex).
 Per-title overrides are optional files looked up by title id (`overrides/<title_id>[ name].toml` or
-`packages/<title_id>[ name]/overrides.toml`); with none, the build proceeds with no overrides."""
+`overrides/<title_id>[ name]/overrides.toml`); with none, the build proceeds with no overrides."""
 
 from __future__ import annotations
 
@@ -39,13 +39,13 @@ def _sha256(path: Path) -> str:
 
 
 def find_overrides(root: Path, title_id: str, name: str = "overrides.toml") -> Path | None:
-    """`overrides/<title_id>[ name].toml` (name = overrides.toml only) or `packages/<title_id>[ name]/<name>`."""
+    """`overrides/<title_id>[ name].toml` (name = overrides.toml only) or `overrides/<title_id>[ name]/<name>`."""
     title_id = title_id.upper()
     if name == "overrides.toml":
         for p in titleid.find(root / "overrides", title_id, dirs=False):
             if p.suffix == ".toml":
                 return p
-    for d in titleid.find(root / "packages", title_id, dirs=True):
+    for d in titleid.find(root / "overrides", title_id, dirs=True):
         if (d / name).is_file():
             return d / name
     return None

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: 0BSD
-"""CLI, doctor, pins, packages and compat list."""
+"""CLI, doctor, pins and compat list."""
 
 import contextlib
 import io
@@ -9,11 +9,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from metal360 import PACKAGE_API, cli, compat, doctor, packages, pins
+from metal360 import cli, compat, doctor, pins
 from metal360.errors import Exit, Metal360Error
 
 ROOT = Path(__file__).resolve().parents[2]
-SHA = "a" * 64
 
 
 def run(*argv):
@@ -123,87 +122,6 @@ class PinTests(unittest.TestCase):
         self.assertEqual(pins.missing_notices(p, "== something else =="), ["rexglue-sdk"])
 
 
-def manifest(**over):
-    m = {
-        "schema": 1,
-        "package": {"id": "demo", "name": "Demo", "version": "1.0.0", "core_api": ">=2,<3", "licence": "0BSD"},
-        "title": {"title_ids": ["ABCD1234"], "accepted_executables": [{"sha256": SHA, "label": "disc"}]},
-    }
-    for k, v in over.items():
-        m[k] = v
-    return m
-
-
-class PackageTests(unittest.TestCase):
-    def test_minimal_ok(self):
-        m = packages.validate_manifest(manifest())
-        self.assertEqual(m.title_ids, ["ABCD1234"])
-        self.assertEqual(m.accepted_sha256, {SHA: "disc"})
-
-    def test_bad_title_id(self):
-        bad = manifest(title={"title_ids": ["abcd1234"], "accepted_executables": [{"sha256": SHA}]})
-        with self.assertRaises(Metal360Error):
-            packages.validate_manifest(bad)
-
-    def test_needs_executable_hash(self):
-        with self.assertRaises(Metal360Error):
-            packages.validate_manifest(manifest(title={"title_ids": ["ABCD1234"]}))
-
-    def test_per_game_tuning_refused(self):
-        for extra in ({"codegen": {"passes": ["direct_calls"]}},
-                      {"runtime": {"cvars": {"lto": True}}},
-                      {"codegen": {"overrides": "o.toml", "barrier_set": []}}):
-            with self.subTest(extra=extra), self.assertRaises(Metal360Error) as e:
-                packages.validate_manifest(manifest(**extra))
-            self.assertIn("not allowed", e.exception.message) if "passes" in str(extra) else None
-
-    def test_overrides_allowed(self):
-        self.assertEqual(packages.validate_manifest(manifest(codegen={"overrides": "overrides.toml"})).overrides,
-                         "overrides.toml")
-
-    def test_native_needs_debt_and_api(self):
-        with self.assertRaises(Metal360Error):
-            packages.validate_manifest(manifest(native={"game_api": 1}))
-        m = packages.validate_manifest(manifest(native={"game_api": 1, "debt": ["audio race: core fix"]}))
-        packages.check_compatible(m, 1)
-        with self.assertRaises(Metal360Error):
-            packages.check_compatible(m, 2)
-
-    def test_core_api_range(self):
-        self.assertTrue(packages.api_in_range(">=1,<2", 1))
-        self.assertFalse(packages.api_in_range(">=2", 1))
-        m = packages.validate_manifest(manifest(package={**manifest()["package"], "core_api": f">{PACKAGE_API}"}))
-        with self.assertRaises(Metal360Error):
-            packages.check_compatible(m, 1)
-
-    def test_unknown_section(self):
-        with self.assertRaises(Metal360Error):
-            packages.validate_manifest(manifest(extras={}))
-
-    def test_guest_variables(self):
-        ok = {"variables": [{"name": "fov", "type": "f32", "pointer": 0x82000000, "address": 0x18,
-                             "module_hash": "0123456789ABCDEF"}]}
-        packages.validate_manifest(manifest(guest=ok))
-        for bad in ({"variables": [{"name": "Fov", "type": "f32", "address": 1}]},
-                    {"variables": [{"name": "fov", "type": "f64", "address": 1}]},
-                    {"variables": [{"name": "fov", "type": "f32"}]},
-                    {"variables": [{"name": "fov", "type": "f32", "address": 2**32}]},
-                    {"other": []}):
-            with self.assertRaises(Metal360Error):
-                packages.validate_manifest(manifest(guest=bad))
-
-    def test_repo_index(self):
-        entries = packages.load_index(ROOT / "packages/index.toml")
-        self.assertEqual(entries, [], "no game needs a package")
-        self.assertIsNone(packages.match_title(entries, "454107d9"))
-
-    def test_schema_matches_validator_sections(self):
-        import json
-        schema = json.loads((ROOT / "schema/game-package.schema.json").read_text())
-        self.assertEqual(set(schema["properties"]) - {"schema"}, packages.MANIFEST_SECTIONS)
-        self.assertEqual(set(schema["properties"]["codegen"]["properties"]), {"overrides", "modules", "launch_modules"})
-
-
 class CompatTests(unittest.TestCase):
     def test_repo_list_valid(self):
         entries = compat.load(ROOT / "compat/compat.toml")
@@ -252,19 +170,15 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         code, out, _ = run("version")
         self.assertEqual(code, 0)
-        self.assertIn("package API 2", out)
+        self.assertIn("rexglue-sdk", out)
 
     def test_compat_markdown(self):
         code, out, _ = run("compat", "--markdown")
         self.assertEqual(code, 0)
         self.assertIn("| Title | Title ID |", out)
 
-    def test_packages_list(self):
-        code, out, _ = run("packages", "list")
-        self.assertEqual(code, 0)
-
-    def test_unknown_package(self):
-        code, _, err = run("packages", "info", "nope")
+    def test_packages_command_is_gone(self):
+        code, _, _ = run("packages", "list")
         self.assertEqual(code, Exit.USAGE)
 
     def test_deps_status(self):

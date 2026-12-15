@@ -69,8 +69,8 @@ def with_generic_guide(guide: dict | None) -> dict:
 def game_manifest(game_id: str, executable: str, title_ids, runtime: dict | None,
                   launch_modules: list[tuple[str, str]] | None = None,
                   guide: dict | None = None, guest: dict | None = None) -> str:
-    """The SDK title manifest (rex/game_info.h) from a package's [runtime]: gpu_plugin and [runtime.cvars]
-    become [defaults], [runtime.renderer] becomes [renderer.settings]."""
+    """The SDK title manifest (rex/game_info.h) from the runtime settings: gpu_plugin and cvars
+    become [defaults], renderer becomes [renderer.settings]."""
     runtime = runtime or {}
     lines = ["[game]", f"name = {json.dumps(game_id)}"]
     if title_ids:
@@ -138,26 +138,16 @@ def barrier_step(codegen_dir: Path, analysis_dir: Path | None, unoptimised: bool
 
 
 def write_project(project: Path, game_id: str, executable: str, codegen_dir: Path, sdk_dir: Path,
-                  analysis_dir: Path | None, unoptimised: bool, native_dir: Path | None,
-                  templates: Path = TEMPLATES, manifest_text: str | None = None, game_api: int = 2,
-                  ios: bool = False) -> None:
+                  analysis_dir: Path | None, unoptimised: bool,
+                  templates: Path = TEMPLATES, manifest_text: str | None = None, ios: bool = False) -> None:
     """Renders the CMake project. `ios`: libgame_<id>.dylib (REX_TITLE_DYLIB entry) instead of the Mac executable."""
     (project / "src").mkdir(parents=True, exist_ok=True)
-    native = ""
-    target = f"game_{game_id}" if ios else game_id
-    if native_dir is not None and (native_dir / "CMakeLists.txt").is_file():
-        native = (f'set(METAL360_GAME_TARGET {target})\n'
-                  f'target_compile_definitions({target} PRIVATE METAL360_SDK_GAME_API={game_api})\n'
-                  f'target_include_directories({target} PRIVATE "{CORE_INCLUDE}")\n'
-                  f'add_subdirectory("{native_dir.resolve()}" native)\n')
     values = {
         "GAME_ID": game_id, "SDK_DIR": str(sdk_dir), "CODEGEN_DIR": str(codegen_dir),
         "BARRIER_STEP": barrier_step(codegen_dir, analysis_dir, unoptimised),
-        "NATIVE_BLOCK": native, "DERIVED_FLAGS": derived_flags(analysis_dir, unoptimised),
+        "DERIVED_FLAGS": derived_flags(analysis_dir, unoptimised),
         "ACTIVE_BARRIER": ACTIVE_BARRIER, "EXECUTABLE": executable, "INIT_HEADER": f"{game_id}_init.h",
         "GAME_MANIFEST": manifest_text or game_manifest(game_id, executable, None, None),
-        "PACKAGE_DECL": "\nnamespace metal360 {\nvoid RegisterPackage(rex::GameApi& api);\n}  // namespace metal360\n" if native else "",
-        "REGISTER_CALL": "  metal360::RegisterPackage(api);\n" if native else "",
     }
     for src, dst in (("CMakeLists.ios.txt.in" if ios else "CMakeLists.txt.in", "CMakeLists.txt"),
                      ("guest_memory.h.in", f"{game_id}_guest_memory.h"), ("main.cpp.in", "src/main.cpp")):

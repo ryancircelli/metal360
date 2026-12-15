@@ -12,7 +12,7 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from metal360 import compat, packages
+from metal360 import compat
 from metal360.errors import Exit, Metal360Error
 from metal360.formats.errors import FormatError
 from metal360.formats.xdvdfs import Xdvdfs
@@ -34,8 +34,6 @@ class Identity:
     executable_size: int
     title_name: str = ""    # from the compatibility list; the XEX header carries no name
     slug: str = ""          # the list's short game id (bo2, halo3): names the binaries and io.metal360.<slug>
-    package: str = ""       # index match, "" if none
-    package_status: str = ""
     compat_level: str = "untested"
     disc_number: int = 1
     disc_count: int = 1
@@ -104,10 +102,7 @@ def read_identity(path: Path) -> Identity:
 
 
 def annotate(ident: Identity, root: Path) -> Identity:
-    """Fill in the package match and compatibility level from the checkout's lists."""
-    entry = packages.match_title(packages.load_index(root / "packages" / "index.toml"), ident.title_id)
-    if entry:
-        ident.package, ident.package_status = entry.id, entry.status
+    """Fill in the name, slug and compatibility level from the checkout's compat list."""
     for e in compat.load(root / "compat" / "compat.toml"):
         if e.title_id == ident.title_id:
             ident.title_name, ident.compat_level, ident.slug = e.name, e.level, e.slug
@@ -121,7 +116,6 @@ def format_identity(i: Identity) -> str:
         ("Title", i.title_name or "(not in the compatibility list)"),
         ("Media ID", i.media_id),
         ("Executable", f"{i.executable}  sha256 {i.executable_sha256}"),
-        ("Package", f"{i.package} ({i.package_status})" if i.package else "none needed (modules and optional overrides are discovered from the game)"),
         ("Compatibility", compat.LEVEL_LABELS[i.compat_level]),
     ]
     w = max(len(k) for k, _ in rows)

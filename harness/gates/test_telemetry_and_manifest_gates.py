@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: 0BSD
-"""Unit tests for manifest-driven gate metadata (#6) and the engine telemetry client."""
+"""Unit tests for the gate metadata table and the engine telemetry client."""
 from __future__ import annotations
 
 import json
@@ -13,11 +13,9 @@ from unittest.mock import patch
 
 import gate
 import telemetry
-from metal360 import packages
-from metal360.errors import Metal360Error
 
 
-class ManifestDrivenGamesTest(unittest.TestCase):
+class GateGamesTest(unittest.TestCase):
     def test_bo2_resolves_plain_by_default_and_owner_identity(self):
         self.assertEqual(gate.GAMES["bo2"]["app"], "BO2 Plain.app")
         self.assertEqual(gate.GAMES["bo2"]["identities"]["owner"], "Call of Duty Black Ops II.app")
@@ -55,64 +53,6 @@ class ManifestDrivenGamesTest(unittest.TestCase):
                 gate.installed_app("bo2", identity="owner", launchers_dir=tmp),
                 str(launchers / "Call of Duty Black Ops II.app"),
             )
-
-    def test_new_game_package_discovered_without_editing_gate_py(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg_dir = Path(tmp) / "pgr4"
-            pkg_dir.mkdir()
-            (pkg_dir / "metal360-package.toml").write_text(
-                'schema = 1\n'
-                '[package]\n'
-                'id = "pgr4"\n'
-                'name = "Project Gotham Racing 4"\n'
-                'version = "0.1.0"\n'
-                'core_api = ">=2,<3"\n'
-                'licence = "0BSD"\n'
-                '[title]\n'
-                'title_ids = ["4D5307F9"]\n'
-                'accepted_executables = [{ sha256 = "' + ("a" * 64) + '" }]\n'
-                '[app]\n'
-                'bundle_name = "PGR4"\n'
-                '[test]\n'
-                'drive = "pgr4-drive"\n'
-                'scene_s = 190\n'
-                'settle_s = 50\n'
-                'guide_after = "[ui] ready"\n'
-                'legacy_apps = ["PGR4 Legacy.app"]\n',
-                encoding="utf-8",
-            )
-            loaded = gate.load_games(packages_dir=tmp, fallback={})
-            self.assertIn("pgr4", loaded)
-            entry = loaded["pgr4"]
-            self.assertEqual(entry["app"], "PGR4.app")
-            self.assertEqual(entry["drive"], "pgr4-drive")
-            self.assertEqual(entry["scene_s"], 190)
-            self.assertEqual(entry["settle_s"], 50)
-            self.assertEqual(entry["seed"], "4D5307F9")
-            self.assertEqual(entry["guide_after"], "[ui] ready")
-            self.assertEqual(entry["alt_apps"], ["PGR4 Legacy.app"])
-
-    def test_manifest_test_section_validation(self):
-        base = {
-            "schema": 1,
-            "package": {"id": "pgr4", "name": "PGR4", "version": "0.1.0", "core_api": ">=2,<3", "licence": "0BSD"},
-            "title": {"title_ids": ["4D5307F9"], "accepted_executables": [{"sha256": "a" * 64}]},
-            "test": {"drive": "pgr4-drive", "scene_s": 120, "legacy_apps": ["PGR4.app"]},
-        }
-        m = packages.validate_manifest(base)
-        self.assertEqual(m.test["drive"], "pgr4-drive")
-
-        for bad_test in (
-            {"scene_s": 0},
-            {"settle_s": -5},
-            {"scene_s": True},
-            {"legacy_apps": ["not-an-app"]},
-            {"legacy_apps": ["dir/Escape.app"]},
-            {"unknown_key": "x"},
-        ):
-            bad = {**base, "test": bad_test}
-            with self.subTest(bad_test=bad_test), self.assertRaises(Metal360Error):
-                packages.validate_manifest(bad)
 
 
 class _UnixMockServer:

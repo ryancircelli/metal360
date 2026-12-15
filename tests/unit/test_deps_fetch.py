@@ -148,18 +148,3 @@ class HostBuildTests(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class ExternalPackageTests(Fixture):
-    def test_external_package_folder_is_the_pinned_subdir(self):
-        from metal360 import packages
-        (self.remote / "games/x").mkdir(parents=True)
-        (self.remote / "games/x/metal360-package.toml").write_text("pinned")
-        git(self.remote, "add", "."); git(self.remote, "commit", "-qm", "pkg")
-        commit = git(self.remote, "rev-parse", "HEAD")
-        (self.remote / "games/x/metal360-package.toml").write_text("newer")
-        git(self.remote, "commit", "-qam", "newer")
-        e = packages.IndexEntry("x", ["41560855"], "planned", repo=str(self.remote), commit=commit, subdir="games/x")
-        d = packages.fetch_external(e, self.cache)
-        self.assertEqual((d / "metal360-package.toml").read_text(), "pinned")
-        self.assertEqual(d.parent.parent.name, commit)

@@ -32,6 +32,7 @@ Checks, each with a stable rule id:
 | S008 generated | recompiler output | text markers: the recompiler's PPC function-definition macros, import-thunk symbol names, "recompiled from" banner comments, disassembly-listing lines (guest address, instruction word, mnemonic), more than 200 guest `sub_` symbols in one file (exact patterns in `tools/safety/scan.py`) |
 | S009 assets | title assets | known asset hash list (`tools/safety/known-assets.sha256`, hashes only); image/audio files outside `docs/` and `tests/fixtures/` |
 | S010 spdx | missing / disallowed licence header on source files | first 5 lines |
+| S016 packages-dir | a top-level `packages/` folder | `--all` fails if the folder exists: Metal360 has no per-game packages, so fix the core instead of adding one |
 
 Output: one line per finding `path:rule:message`; exit 0 clean, 1 findings, 2 usage error. `--json` for CI annotations.
 

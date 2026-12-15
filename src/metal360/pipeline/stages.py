@@ -8,7 +8,7 @@ import re
 import os
 from pathlib import Path
 
-from .. import packages, pins
+from .. import pins
 from ..analysis import derive, run as analysis_run
 from ..errors import Exit, Metal360Error
 from .. import bundle, ios_build
@@ -49,56 +49,34 @@ def ensure_tools(args, root: Path, cache_root: Path, work: Path) -> tuple[Path, 
     return sdk_dir, exe
 
 
-def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Path:
+def run(args, root: Path, work: Path, ident, cache_root: Path) -> Path:
     """Runs codegen, analysis, compile and pack; returns the app path."""
-    game_id = pkg["id"] if pkg["id"] != "generic" else ident.slug or f"title{ident.title_id.lower()}"
+    game_id = ident.slug or f"title{ident.title_id.lower()}"
     unopt = bool(getattr(args, "unoptimised", False))
     sdk_dir, rexglue = ensure_tools(args, root, cache_root, work)
     sdk_status = "unpinned" if getattr(args, "sdk_dir", None) or os.environ.get("METAL360_SDK_DIR") else pins.load(root / "deps" / "pins.toml")["rexglue-sdk"].status
     log = work / "logs" / "build.log"
-    manifest = None
-    pkg_dir = None
-    if pkg.get("manifest"):
-        pkg_dir = Path(pkg["manifest"]).parent
-        manifest = packages.load_manifest(Path(pkg["manifest"]))
-        if (pkg_dir / "patches").is_dir():   # a package's own patch pack is always built in, like --patches
-            args.patches = list(getattr(args, "patches", None) or []) + [pkg_dir / "patches"]
-    executable = manifest.executable if manifest else ident.executable
-    overrides = pkg_dir / manifest.overrides if manifest and manifest.overrides else None
-    auto = None
-    if manifest is None:   # zero-TOML: modules and optional overrides come from the game data and the title id
-        auto = discover.discover(root, work / "data" / "game", executable, ident.title_id, game_id)
-        overrides = auto.overrides
-    modules = []
-    for module in manifest.modules if manifest else (auto.modules if auto else []):
-        cfg = dict(module)
-        if cfg.get("overrides"):
-            cfg["overrides"] = str((pkg_dir or Path()) / cfg["overrides"])
-        modules.append(cfg)
-
-    title = manifest.name if manifest else ident.title_name or game_id
-    # A plain build still uses the clean engine's native Mac renderer. Package
-    # manifests may override its defaults; an unconfigured generic build must
-    # not silently fall back to the Vulkan renderer.
-    runtime = manifest.raw.get("runtime") if manifest else {"gpu_plugin": "metal"}
-    title_ids = manifest.raw.get("title", {}).get("title_ids") if manifest else [ident.title_id]
-    gpins = pins.load(root / "deps" / "pins.toml").get("rexglue-sdk")
-    game_api = int(getattr(gpins, "game_api", 2) or 2) if gpins else 2
+    executable = ident.executable
+    # Modules, launch executables and optional overrides come from the game data and the title id.
+    auto = discover.discover(root, work / "data" / "game", executable, ident.title_id, game_id)
+    overrides = auto.overrides
+    modules = [dict(m) for m in auto.modules]
+    title = ident.title_name or game_id
+    # A plain build uses the clean engine's native Mac renderer; never fall back to the Vulkan one.
+    runtime = {"gpu_plugin": "metal"}
+    title_ids = [ident.title_id]
     jobs = getattr(args, "jobs", None)
-    launch = list(manifest.launch_modules) if manifest else list(auto.launch_modules)
+    launch = list(auto.launch_modules)
 
     def binary_manifest(own_name: str, own_exe: str) -> str:
         """Each binary names the other executables of the title as launch modules (XamLoaderLaunchTitle)."""
         siblings = [(m["file"], m["binary"]) for m in launch if m["binary"] != own_name]
         if own_name != game_id:
             siblings.insert(0, (executable, game_id))
-        text = compile_stage.game_manifest(game_id, own_exe, title_ids, runtime, siblings,
-                                           manifest.raw.get("guide") if manifest else None,
-                                           manifest.raw.get("guest") if manifest else None)
-        return text
+        return compile_stage.game_manifest(game_id, own_exe, title_ids, runtime, siblings)
 
     exe = _build_binary(args, work, game_id, executable, overrides, modules, rexglue, sdk_dir, log, title, unopt,
-                        pkg_dir / "native" if pkg_dir else None, binary_manifest(game_id, executable), game_api, jobs)
+                        binary_manifest(game_id, executable), jobs)
     extras = []
     for module in launch:
         sub = work / f"mod-{module['binary']}"
@@ -106,40 +84,38 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
         link = sub / "data"
         if not link.exists():
             link.symlink_to(Path("..") / "data")
-        mod_over = (pkg_dir or Path()) / module["overrides"] if module.get("overrides") else None
+        mod_over = Path(module["overrides"]) if module.get("overrides") else None
         # The module's own sha256 is checked here, like the extra modules of the main executable.
         mod_xex = work / "data" / "game" / module["file"]
         import hashlib
         if hashlib.sha256(mod_xex.read_bytes()).hexdigest() != module["sha256"]:
-            raise Metal360Error(f"Launch module {module['file']} does not match the package's sha256.", Exit.INPUT_REFUSED)
+            raise Metal360Error(f"Launch module {module['file']} does not match its recorded sha256.", Exit.INPUT_REFUSED)
         extras.append(_build_binary(args, sub, module["binary"], module["file"], mod_over, [], rexglue, sdk_dir, log,
-                                    f"{title} ({module['file']})", unopt, pkg_dir / "native" if pkg_dir else None,
-                                    binary_manifest(module["binary"], module["file"]), game_api, jobs))
+                                    f"{title} ({module['file']})", unopt,
+                                    binary_manifest(module["binary"], module["file"]), jobs))
     analysis_dir = work / "analysis"
 
     if getattr(args, "target", "macos") == "ios":
         print("stage 8: packing the iOS .ipa")
-        app_cfg = (getattr(args, "app_identity_config", None) or (packages.resolve_app_identity(manifest) if manifest else {}))
+        app_cfg = getattr(args, "app_identity_config", None) or {}
         return _pack_ios(args, root, work, game_id, ident, app_cfg.get("bundle_name", title), executable, exe, extras,
                          launch, sdk_dir)
 
     print("stage 8: packing")
-    app_cfg = (getattr(args, "app_identity_config", None) or (packages.resolve_app_identity(manifest) if manifest else {}))
-    # The launcher and recompiled game are separate executables in the bundle.
-    # Generic builds have no package name to distinguish them, so use the
+    app_cfg = getattr(args, "app_identity_config", None) or {}
+    # The launcher and recompiled game are separate executables in the bundle, so use the
     # requested bundle name (when supplied) instead of colliding with game_id.
     name = app_cfg.get("bundle_name", Path(args.out).stem if args.out else re.sub(r"\s+", " ", re.sub(r"[:/]", "", title)))
     out = args.out or (Path.home() / "Applications" / f"{name}.app")
     data_record_path = work / "data.json"
-    record = {"game": game_id, "package": pkg["id"], "sdk": sdk_status, "unoptimised": unopt,
+    record = {"game": game_id, "sdk": sdk_status, "unoptimised": unopt,
               "analysis_inputs": json.loads((analysis_dir / "summary.json").read_text())["inputs"]}
     if data_record_path.is_file():
         data_record = json.loads(data_record_path.read_text())
         record["has_dlc"] = bool(data_record.get("dlc"))
         record["has_title_update"] = bool(data_record.get("title_update"))
     icon = _title_icon(work / "data" / "game" / executable, work, sdk_dir)
-    bundle_id = (packages.effective_bundle_id(manifest, app_cfg) if manifest
-                 else app_cfg.get("bundle_id") or f"io.metal360.{app_cfg.get('bundle_id_suffix', game_id)}")
+    bundle_id = app_cfg.get("bundle_id") or f"io.metal360.{game_id}"
     support_name = ident.title_id   # saves, caches and logs live in Support/<title_id>/
     spec = bundle.PackSpec(out=Path(out), name=name, game_id=game_id, build_dir=exe.parent, extra_binaries=extras,
                            icon=icon,
@@ -147,8 +123,7 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
                            support_name=support_name,
                            microphone=app_cfg.get("microphone", f"{name} uses the microphone if requested by the game."),
                            data=work / "data", stamp=record,
-                           patches=list(getattr(args, "patches", None) or []),
-                           mods=pkg_dir / "mods" if pkg_dir else None)
+                           patches=list(getattr(args, "patches", None) or []))
     app = bundle.pack(spec)
     record["shader_prebuild"] = shader_prebuild_stage(args, app, work, spec.support_name or game_id,
                                                       spec.sign, spec.name)
@@ -233,7 +208,7 @@ def _physalias_toml(analysis_dir: Path) -> str | None:
 
 
 def _build_binary(args, work: Path, game_id: str, executable: str, overrides, modules, rexglue: Path, sdk_dir: Path,
-                  log: Path, title: str, unopt: bool, native, manifest_text: str, game_api: int, jobs) -> Path:
+                  log: Path, title: str, unopt: bool, manifest_text: str, jobs) -> Path:
     """Stages 6a-7 for one executable of the title: recompile, derive, apply, compile. Returns the built binary."""
     print(f"stage 6a: recompiling {executable} (this takes a while)")
     def recompile(*, ignore_stamp=False):
@@ -257,9 +232,9 @@ def _build_binary(args, work: Path, game_id: str, executable: str, overrides, mo
         new = {r["address"]: r for r in gj["data"]["functions"] if r["referenced"] and r["address"] not in known}
         jmp = _setjmp_toml(analysis_dir)
         if jmp and overrides and re.search(r"(?m)^\s*setjmp_address\s*=", Path(overrides).read_text()):
-            # An external package's own codegen overrides already name the pair (BO2); one source only. A
+            # The title's own codegen overrides already name the pair; one source only. A
             # comments-only note (no duplicate keys) tells the lost-facts check that the pair is routed.
-            note = "".join(f"# {line}\n" for line in jmp.splitlines()) + "# routed by the package's own overrides\n"
+            note = "".join(f"# {line}\n" for line in jmp.splitlines()) + "# routed by the title's own overrides\n"
             (work / "codegen" / "setjmp.toml").write_text(note)
             jmp = None
         jmp_new = jmp is not None and not (work / "codegen" / "setjmp.toml").is_file()
@@ -311,8 +286,8 @@ def _build_binary(args, work: Path, game_id: str, executable: str, overrides, mo
     ios = getattr(args, "target", "macos") == "ios"
     print(f"stage 7: compiling {game_id}" + (" for iOS (arm64-iphoneos)" if ios else ""))
     project = work / "codegen"  # the manifest folder: the generated rexglue.cmake needs it as the source dir
-    compile_stage.write_project(project, game_id, executable, gen, sdk_dir, analysis_dir, unopt, native,
-                                manifest_text=manifest_text, game_api=game_api, ios=ios)
+    compile_stage.write_project(project, game_id, executable, gen, sdk_dir, analysis_dir, unopt,
+                                manifest_text=manifest_text, ios=ios)
     if ios:
         built = compile_stage.build_ios(project, work / "build-ios", game_id, ios_build.ios_sdk_root(args), jobs, log)
     else:

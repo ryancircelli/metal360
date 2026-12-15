@@ -8,8 +8,8 @@ Extracted from [DESIGN.md](DESIGN.md) sections 8 and 9.
 
 | Layer | Runs where | Needs game files? | What |
 |---|---|---|---|
-| Unit tests | CI (Linux + macOS), local | no | CLI parsing, exit codes, doctor checks with faked tools, pin parsing, package schema validation, compat render, scanner rules, formats readers on synthetic headers |
-| No-game fixture | CI (macOS), local | no | `build --dry-run` on a synthetic disc folder with a generated fake XEX header (valid header, no code) → asserts identify, package match, refusal messages and exit codes; harness self-test with fake game scripts (port of `test_harness.sh`) |
+| Unit tests | CI (Linux + macOS), local | no | CLI parsing, exit codes, doctor checks with faked tools, pin parsing, compat render, scanner rules, formats readers on synthetic headers |
+| No-game fixture | CI (macOS), local | no | `build --dry-run` on a synthetic disc folder with a generated fake XEX header (valid header, no code) → asserts identify, refusal messages and exit codes; harness self-test with fake game scripts (port of `test_harness.sh`) |
 | SDK smoke | CI (macOS, on pin change and release tags only) | no | fetch the pinned SDK, configure + build the SDK runtime library and the test recompiler target (`rexglue test_recompiler` on its own synthetic PPC tests) |
 | Game-backed release gates | local only, owner's Mac, owner's dumps | yes | per title: boot gate, gameplay gate, replay bit-exactness gate, DLC load gate |
 
@@ -36,11 +36,11 @@ Results are written to `harness/results/<date>/<title>/` outside the repo (owner
 
 ### Versioning
 
-- metal360 uses SemVer `MAJOR.MINOR.PATCH`. `0.x` until the CLI and package API are declared stable.
-- MAJOR: package API version bump or an incompatible CLI change (removed command/flag, changed exit code meaning).
-- MINOR: new commands/flags, new packages, SDK pin bumps that pass all gates.
+- metal360 uses SemVer `MAJOR.MINOR.PATCH`. `0.x` until the CLI is declared stable.
+- MAJOR: an incompatible CLI change (removed command/flag, changed exit code meaning).
+- MINOR: new commands/flags, SDK pin bumps that pass all gates.
 - PATCH: fixes with no interface change.
-- The package API integer and the pinned SDK `game_api` are printed by `metal360 version` and stored in every build record.
+- The pinned SDK commit and `game_api` are printed by `metal360 version` and stored in every build record.
 
 ### Checklist (docs/release.md)
 
@@ -49,7 +49,7 @@ Results are written to `harness/results/<date>/<title>/` outside the repo (owner
 3. CI green on the release commit (Linux + macOS).
 4. Local game-backed gates run on the release commit for every title at "menu" or better; results summarized in `compat/compat.toml`; `docs/compat.md` regenerated.
 5. NOTICE matches pins and adapted files; every source file has an allowed SPDX id.
-6. CHANGELOG entry; package API / game_api changes called out.
+6. CHANGELOG entry; game_api changes called out.
 7. Tag `vX.Y.Z` signed by a maintainer; GitHub release with release notes.
 8. Confirm `deps/pins.toml` and all documentation links point only to public repositories.
 
