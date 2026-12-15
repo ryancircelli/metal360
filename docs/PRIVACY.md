@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: 0BSD -->
 # Metal360 Privacy Policy
 
-**Effective date: December 15, 2026** · Applies to Metal360 for iPhone and iPad, version 0.5.0 and later.
+**Effective date: December 15, 2026** · Applies to Metal360 for iPhone and iPad, version 1.0.0 and later.
 
 **Short version:** Metal360 does not collect, store on a server, sell or share any personal data. It has no analytics, no tracking, no ads and no third-party SDKs. Everything you import or create stays on your device.
 

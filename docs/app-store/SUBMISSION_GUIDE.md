@@ -66,7 +66,7 @@ The App Store build is the **Universal Zero-JIT VM** flavour: one engine, about 
    - **Other Swift Flags**: add `-DMETAL360_APP_STORE`.
    - Engine side: build the engine runtime with `REX_APPSTORE_MODE` set. If your engine build does not yet read that setting, stop and ask; do not ship without it.
    - Signing: automatic, your team. Entitlements file: the one from step 2.
-   - Check `MARKETING_VERSION` is `0.5.0` and `CURRENT_PROJECT_VERSION` is higher than any build already uploaded.
+   - Check `MARKETING_VERSION` is `1.0.0` and `CURRENT_PROJECT_VERSION` is higher than any build already uploaded.
 4. Pack the engine into the universal flavour with no game modules:
 
    ```sh
@@ -128,7 +128,7 @@ On the TestFlight build:
 ## 8. Screenshots and submit
 
 1. Capture the five clean-room screenshots described in [LISTING.md](LISTING.md#screenshot-plan): iPhone 6.9" (1320×2868), 6.5" (1284×2778) if needed, and iPad 13" (2064×2752). No commercial artwork anywhere.
-2. In App Store Connect, open the version page for 0.5.0 and paste: Promotional Text, Description, Keywords, What's New, Support URL, Marketing URL and Copyright from LISTING.md.
+2. In App Store Connect, open the version page for 1.0.0 and paste: Promotional Text, Description, Keywords, What's New, Support URL, Marketing URL and Copyright from LISTING.md.
 3. **Build**: choose the build you tested.
 4. **App Review Information**: no sign-in; paste [REVIEW_NOTES.md](REVIEW_NOTES.md); attach the clean-room test archive.
 5. **Age Rating**: fill the questionnaire; expect 4+.

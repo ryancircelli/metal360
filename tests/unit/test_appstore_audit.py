@@ -80,6 +80,12 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(r["Entitlements (IPA)"], audit.FAIL)
         self.assertEqual(self.run_ipa(ents={k: False for k in audit.REQUIRED_ENTITLEMENTS})["Entitlements (IPA)"], audit.FAIL)
 
+    def test_icloud_entitlements_are_accepted_alongside_the_kernel_ones(self):
+        icloud = {"com.apple.developer.icloud-container-identifiers": ["iCloud.io.metal360.launcher"],
+                  "com.apple.developer.icloud-services": ["CloudDocuments"],
+                  "com.apple.developer.ubiquity-container-identifiers": ["iCloud.io.metal360.launcher"]}
+        self.assertEqual(set(self.run_ipa(ents={**ENTS, **icloud}).values()), {audit.PASS})
+
     def test_shipped_repo_passes_every_check(self):
         self.assertEqual({c.name: c.status for c in audit.repo_checks(REPO) if c.status != audit.PASS}, {})
 
@@ -116,7 +122,7 @@ class AuditTests(unittest.TestCase):
 
 MAGIC = b"\xcf\xfa\xed\xfe"
 FW_INFO = {"CFBundleExecutable": "rexbase", "CFBundleIdentifier": "io.metal360.framework.rexbase", "CFBundlePackageType": "FMWK",
-           "CFBundleVersion": "1", "CFBundleShortVersionString": "0.5.0", "MinimumOSVersion": "17.0"}
+           "CFBundleVersion": "1", "CFBundleShortVersionString": "1.0.0", "MinimumOSVersion": "17.0"}
 
 
 def framework(stem="rexbase", info=None, binary=MAGIC + b"x") -> dict[str, bytes]:

@@ -13,11 +13,14 @@ struct CloudSaveSyncSection: View {
     @State private var syncing = false
     @State private var status: String?
     @State private var pickingFolder = false
+    private let iCloudAvailable = CloudSaveSync.iCloudAvailable
+    /// Where syncing can go: iCloud Drive when this build/account has it, else a folder the user picked.
+    private var hasDestination: Bool { iCloudAvailable || customRoot != nil }
 
     var body: some View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Sync saves with iCloud Drive", isOn: $enabled)
+                Toggle(iCloudAvailable ? "Sync saves with iCloud Drive" : "Sync saves to a folder", isOn: $enabled)
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(BladesTheme.textPrimary)
                 Text("Newest save wins; the older copy is kept in .sync-conflicts. Nothing is ever deleted.")
@@ -26,19 +29,19 @@ struct CloudSaveSyncSection: View {
                 if enabled {
                     HStack(spacing: 10) {
                         BladeActionButton(syncing ? "Syncing…" : "Sync Now", systemImage: "icloud", accent: accent,
-                                          isPrimary: false, isDisabled: syncing) { syncNow() }
+                                          isPrimary: false, isDisabled: syncing || !hasDestination) { syncNow() }
                         BladeActionButton("Choose Folder…", systemImage: "folder", accent: accent, isPrimary: false) {
                             pickingFolder = true
                         }
-                        if customRoot != nil {
+                        if customRoot != nil && iCloudAvailable {
                             BladeActionButton("Use iCloud Drive", systemImage: "arrow.uturn.backward", accent: accent, isPrimary: false) {
                                 customRoot = nil
                             }
                         }
                     }
-                    Text(customRoot == nil
-                         ? "Syncing to iCloud Drive. Sideloaded builds without iCloud can pick any Files folder instead."
-                         : "Syncing to the folder you chose.")
+                    Text(customRoot != nil ? "Syncing to the folder you chose."
+                         : iCloudAvailable ? "Syncing to iCloud Drive."
+                         : "iCloud Drive isn't available here. Choose a Files folder to sync to.")
                         .font(.system(size: 12))
                         .foregroundStyle(BladesTheme.textSecondary)
                     if let status {
@@ -73,7 +76,7 @@ struct CloudSaveSyncSection: View {
             let text: String = await withCheckedContinuation { done in
                 CloudSaveSync.queue.async {
                     let reports = CloudSaveSync.withSavesRoot { CloudSaveSync(savesRoot: $0).syncAllTitles(titles) }
-                    guard let reports else { return done.resume(returning: "iCloud Drive is unavailable. Choose a sync folder.") }
+                    guard let reports else { return done.resume(returning: "No sync destination. Choose a sync folder.") }
                     let all = reports.values
                     done.resume(returning: all.compactMap(\.error).first.map { "Error: \($0)" }
                         ?? "↑\(all.map(\.uploaded).reduce(0, +)) ↓\(all.map(\.downloaded).reduce(0, +)) backups \(all.map(\.conflictsBackedUp).reduce(0, +))")

@@ -44,9 +44,13 @@ public struct CloudSaveSync: Sendable {
         customSyncRootBookmark = try url?.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
+    /// False in builds signed without the iCloud entitlement and when the user is signed out of iCloud. Cheap; safe on the main thread.
+    public static var iCloudAvailable: Bool { FileManager.default.ubiquityIdentityToken != nil }
+
     /// `nil` when iCloud Drive is unavailable. Can block: call off the main thread.
     public static func iCloudSavesRoot() -> URL? {
-        FileManager.default.url(forUbiquityContainerIdentifier: nil)?
+        guard iCloudAvailable else { return nil }
+        return FileManager.default.url(forUbiquityContainerIdentifier: nil)?
             .appendingPathComponent("Documents/Metal360/Saves", isDirectory: true)
     }
 

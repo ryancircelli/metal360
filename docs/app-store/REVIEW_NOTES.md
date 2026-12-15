@@ -23,7 +23,7 @@ ENTITLEMENTS
 - Both are standard capabilities, enabled on the App ID in the developer portal.
 
 LOCAL NETWORK PERMISSION (NSLocalNetworkUsageDescription, Bonjour service _metal360link._udp)
-- Used only for features the user starts: (1) optional Wi-Fi transfer of an archive from the user's own Mac, behind a PIN, (2) optional System Link local multiplayer between nearby devices, (3) downloading an archive from a web address the user enters.
+- Used only for features the user starts: (1) optional Wi-Fi transfer of an archive from the user's own Mac, behind a PIN, (2) optional local multiplayer between nearby devices, (3) downloading an archive from a web address the user enters.
 - Declining the permission does not affect the rest of the app.
 
 PRIVACY

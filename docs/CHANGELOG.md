@@ -5,6 +5,15 @@ All notable changes to **Metal360** are documented in this file.
 
 ---
 
+## v1.0.0 (2026-12-15)
+
+First public App Store release.
+
+- **iCloud Drive save sync:** The app now carries the iCloud Documents capability. Where iCloud is unavailable (a sideloaded build or a signed-out account) the toggle becomes "Sync saves to a folder" and Sync Now stays off until a folder is chosen.
+- **Clean-room wording:** The local network permission text and in-app labels no longer use console brand terms.
+
+---
+
 ## v0.5.0 (2026-12-15)
 
 ### Speed

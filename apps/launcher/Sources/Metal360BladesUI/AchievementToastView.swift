@@ -66,6 +66,6 @@ struct AchievementToastView: View {
         .background(Capsule().fill(Color.black.opacity(0.55)))
         .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
-        .accessibilityLabel("Achievement unlocked: \(toast.name), \(toast.gamerscore) gamerscore")
+        .accessibilityLabel("Achievement unlocked: \(toast.name), \(toast.gamerscore) points")
     }
 }

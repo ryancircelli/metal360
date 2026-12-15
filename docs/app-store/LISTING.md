@@ -92,7 +92,7 @@ BIG SCREEN
 - TV Mode: play on a TV through AirPlay or a USB-C to HDMI adapter, with your phone as the controller.
 
 PLAY WITH FRIENDS
-- System Link: local multiplayer with nearby Metal360 devices over Wi-Fi.
+- Local multiplayer: play with nearby Metal360 devices over Wi-Fi.
 - Optional online relay: connect through a relay server that you run yourself. Metal360 does not provide one.
 
 PRIVATE BY DESIGN
@@ -106,17 +106,17 @@ REQUIREMENTS
 Metal360 is an independent project and is not affiliated with, endorsed by, or sponsored by any console maker or game publisher. All product names and trademarks belong to their respective owners.
 ```
 
-## What's New in Version 0.5.0 (max 4000)
+## What's New in Version 1.0.0 (max 4000)
 
 <!-- field: whats_new limit=4000 -->
 ```
-Metal360 0.5.0 gets the app ready for the App Store.
+Metal360 1.0.0 is the first App Store release.
 
 - New: Quick Resume. Reopen a game and continue where you left off.
 - New: Save Backup. Export a game's saves to one zip file and restore them on another device.
 - New: Send games to your iPhone over Wi-Fi from your Mac with the metal360 command-line tool.
 - New: Per-game touch layout presets, including a racing preset, and an in-game layout editor.
-- New: Custom gamertag for System Link.
+- New: Custom player name for local multiplayer.
 - New: Share logs with one tap, and a refresh rate setting.
 - New: Achievement chime.
 - Improved: Every game now loads through the one universal engine. No per-game files are needed.
@@ -157,7 +157,7 @@ Capture on the Simulator or a real device with the App Store build (`-DMETAL360_
 | 4 | Quick Resume and Save Backup | The game detail sheet showing Quick Resume and Save Backup rows. | Pick up where you left off |
 | 5 | TV Mode and Controllers | The TV Mode and Controllers screen with a controller listed. No game picture. | Big screen, your controller |
 
-Pre-upload check for every image: no trademarks in the UI text, no commercial cover art, no personal data (device name, gamertag, Wi-Fi address, PIN) visible.
+Pre-upload check for every image: no trademarks in the UI text, no commercial cover art, no personal data (device name, player name, Wi-Fi address, PIN) visible.
 
 ## Character-count check
 
