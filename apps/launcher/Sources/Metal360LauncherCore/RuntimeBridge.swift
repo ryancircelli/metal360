@@ -25,6 +25,7 @@ public enum Metal360RuntimeSymbol {
     public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
     public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
     public static let iosRunTitle = "rex_ios_run_title"
+    public static let setAchievementCallback = "rex_set_achievement_callback"
     /// Headless shader precompile + cancel (`rex/ui/shader_progress_c.h`, exported by `librexgpu-xenos-metal.dylib`).
     public static let metalPrecompileM360Shaders = "rex_metal_precompile_m360_shaders"
     public static let shaderPrecompileCancel = "rex_shader_precompile_cancel"
@@ -164,6 +165,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var touchSetConnected: TouchSetConnectedFunction?
     private var touchSetRumbleCallback: TouchSetRumbleCallbackFunction?
     private var rumbleContext: RumbleContext?
+    private var achievementContext: AchievementContext?
     private var hostLayerSet: IOSSetHostMetalLayerFunction?
     private var hostLayerSetScale: IOSSetHostMetalLayerScaleFunction?
     private var hostLayerResize: IOSResizeHostMetalLayerFunction?
@@ -592,6 +594,41 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         Unmanaged<RumbleContext>.fromOpaque(userdata).takeUnretainedValue().deliver(user, left, right)
     }
 
+    /// `void (*RexAchievementUnlockCallback)(title_id, achievement_id, gamerscore, name_utf8, description_utf8, user_data)`.
+    public typealias AchievementCallbackFunction = @convention(c) (
+        UInt32, UInt32, UInt32, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?
+    ) -> Void
+    public typealias SetAchievementCallbackFunction = @convention(c) (AchievementCallbackFunction?, UnsafeMutableRawPointer?) -> Void
+
+    /// Installs `handler` for engine achievement unlocks, or removes it with `nil`. Looked up lazily via
+    /// `dlsym`, so it is a safe no-op (returns `false`) on engines that predate `rex_set_achievement_callback`.
+    /// The handler runs asynchronously on a serial queue, never under the engine lock.
+    @discardableResult
+    public func setAchievementHandler(
+        _ handler: (@Sendable (_ titleID: UInt32, _ achievementID: UInt32, _ gamerscore: UInt32, _ name: String, _ detail: String) -> Void)?
+    ) -> Bool {
+        guard let raw = resolver.resolve(Metal360RuntimeSymbol.setAchievementCallback) else { return false }
+        let fn = unsafeBitCast(raw, to: SetAchievementCallbackFunction.self)
+        lock.lock()
+        let old = achievementContext
+        achievementContext = handler.map(AchievementContext.init)
+        let context = achievementContext
+        lock.unlock()
+        if let context {
+            fn(Metal360RuntimeBridge.achievementTrampoline, Unmanaged.passUnretained(context).toOpaque())
+        } else {
+            fn(nil, nil)
+        }
+        withExtendedLifetime(old) {}  // released only after the engine can no longer reference it
+        return true
+    }
+
+    private static let achievementTrampoline: AchievementCallbackFunction = { title, id, score, name, detail, userdata in
+        guard let userdata else { return }
+        Unmanaged<AchievementContext>.fromOpaque(userdata).takeUnretainedValue().deliver(
+            title, id, score, name.map { String(cString: $0) } ?? "", detail.map { String(cString: $0) } ?? "")
+    }
+
     /// Connects/disconnects the virtual pad without clobbering axes when connecting.
     /// Caches the desired state and replays it inside `bindResolvedSymbols()` if `librexbase.dylib`
     /// is not loaded yet. Falls back to `clearTouchState()` when disconnecting on engines without the symbol.
@@ -685,5 +722,19 @@ private final class RumbleContext: @unchecked Sendable {
 
     func deliver(_ user: UInt32, _ left: UInt16, _ right: UInt16) {
         queue.async { [handler] in handler(user, left, right) }
+    }
+}
+
+/// Heap context handed to the engine as achievement callback userdata.
+private final class AchievementContext: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "metal360.achievement.dispatch")
+    private let handler: @Sendable (UInt32, UInt32, UInt32, String, String) -> Void
+
+    init(_ handler: @escaping @Sendable (UInt32, UInt32, UInt32, String, String) -> Void) {
+        self.handler = handler
+    }
+
+    func deliver(_ title: UInt32, _ id: UInt32, _ score: UInt32, _ name: String, _ detail: String) {
+        queue.async { [handler] in handler(title, id, score, name, detail) }
     }
 }

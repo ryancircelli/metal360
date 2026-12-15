@@ -16,6 +16,7 @@ import UIKit
 public struct GameHostView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     @ObservedObject private var session: IOSGameSessionController
+    @ObservedObject private var achievements = AchievementStore.shared
     @State private var showQuitConfirmation = false
     @State private var isTopBarCollapsed = false
     @State private var autoCollapseTask: Task<Void, Never>?
@@ -31,6 +32,18 @@ public struct GameHostView: View {
     private var plan: IOSGameLaunchPlan? { session.activePlan }
 
     private var isRunning: Bool { session.isRunning }
+
+    /// Routes engine unlocks to the HUD toast; no-op when the engine predates `rex_set_achievement_callback`.
+    private func installAchievementHandler() {
+        guard let titleKey = plan?.titleKey else { return }
+        viewModel.runtimeBridge.setAchievementHandler { _, id, score, name, detail in
+            DispatchQueue.main.async {
+                AchievementStore.shared.recordUnlock(
+                    titleKey: titleKey,
+                    UnlockedAchievement(id: id, name: name, detail: detail, gamerscore: score))
+            }
+        }
+    }
 
     public var body: some View {
         ZStack {
@@ -57,6 +70,8 @@ public struct GameHostView: View {
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
+
+            AchievementToastView(store: achievements)
 
             VStack {
                 HStack(alignment: .top) {
@@ -93,6 +108,7 @@ public struct GameHostView: View {
         .onAppear {
             Self.lockLandscape(true)
             viewModel.syncVirtualTouchConnection(reason: "host-appear")
+            installAchievementHandler()
             if isRunning {
                 isTopBarCollapsed = false
                 scheduleAutoCollapse(after: Self.initialAutoCollapseDelay)
@@ -100,12 +116,14 @@ public struct GameHostView: View {
         }
         .onDisappear {
             cancelAutoCollapse()
+            viewModel.runtimeBridge.setAchievementHandler(nil)
             viewModel.runtimeBridge.clearTouchState()
             viewModel.runtimeBridge.clearHostMetalLayer()
             Self.lockLandscape(false)
         }
         .onChange(of: isRunning) { _, running in
             if running {
+                installAchievementHandler()
                 viewModel.syncVirtualTouchConnection(reason: "session-running")
                 isTopBarCollapsed = false
                 scheduleAutoCollapse(after: Self.initialAutoCollapseDelay)

@@ -883,6 +883,7 @@ public struct IOSGameLaunchPlanner: Sendable {
         }
         // Always set so switching games with different overrides updates the engine on every launch.
         env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
+        env.merge(settings.upscaleEnvironment(for: game.titleKey)) { _, new in new }
         env["METAL360_IOS_SUPPORT_DIR"] = supportURL.path
         env["METAL360_IOS_SAVEPOINTS_DIR"] = savepointsURL.path
         env["METAL360_IOS_ASSET_SOURCE"] = resolved.source.rawValue

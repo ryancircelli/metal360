@@ -108,6 +108,7 @@ public struct GameSettingsView: View {
     public let game: GameEntry
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showAchievements = false
     @State private var shaderCacheBytes: UInt64 = 0
     @State private var shaderCacheStatusText: String = "Not yet compiled"
     @State private var showClearCacheConfirmation: Bool = false
@@ -172,6 +173,9 @@ public struct GameSettingsView: View {
         .onAppear {
             refreshShaderCacheStatus()
             refreshStorage()
+        }
+        .sheet(isPresented: $showAchievements) {
+            AchievementsSheetView(store: .shared, titleKey: liveGame.titleKey, gameName: liveGame.displayName)
         }
         .sheet(isPresented: Binding(
             get: { precompileSession != nil },
@@ -395,6 +399,39 @@ public struct GameSettingsView: View {
                     Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
                         .font(.system(size: 11))
                         .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                // MetalFX Upscaling + Metal render scale
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("MetalFX Upscaling")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("MetalFX Upscaling", selection: upscaleModeBinding) {
+                        Text("Global (\(viewModel.settings.upscaleMode.label))").tag(UpscaleMode?.none)
+                        ForEach(UpscaleMode.allCases) { Text($0.label).tag(UpscaleMode?.some($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Metal Render Scale")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("Metal Render Scale", selection: metalScaleBinding) {
+                        Text("Global (\(viewModel.settings.metalRenderScale.label))").tag(RenderScalePreset?.none)
+                        ForEach(RenderScalePreset.allCases) { Text($0.label).tag(RenderScalePreset?.some($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Renders at a lower or higher internal scale; MetalFX upscales to the screen")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                Button {
+                    showAchievements = true
+                } label: {
+                    Label("Achievements · \(AchievementStore.shared.gamerscore(for: liveGame.titleKey))G", systemImage: "trophy.fill")
                 }
 
                 Divider().overlay(Color.white.opacity(0.08))
@@ -863,6 +900,20 @@ public struct GameSettingsView: View {
             set: { newValue in
                 viewModel.updateGameOverride(for: liveGame) { $0.frameGeneration = newValue.boolValue }
             }
+        )
+    }
+
+    private var upscaleModeBinding: Binding<UpscaleMode?> {
+        Binding(
+            get: { currentOverride.upscaleMode },
+            set: { newValue in viewModel.updateGameOverride(for: liveGame) { $0.upscaleMode = newValue } }
+        )
+    }
+
+    private var metalScaleBinding: Binding<RenderScalePreset?> {
+        Binding(
+            get: { currentOverride.metalRenderScale },
+            set: { newValue in viewModel.updateGameOverride(for: liveGame) { $0.metalRenderScale = newValue } }
         )
     }
 
