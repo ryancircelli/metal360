@@ -2,7 +2,7 @@
 
 # `.m360` Single-File Game Container Format (v1, v2)
 
-The `.m360` format is a clean-room, uncompressed, 4096-byte-aligned, seekable binary archive designed for Xbox 360 titles packaged for **Metal360** (macOS and iOS).
+The `.m360` format is a clean-room, 4096-byte-aligned, seekable binary archive (uncompressed in v1, with optional per-entry seekable LZ4/zlib block compression in v2) designed for Xbox 360 titles packaged for **Metal360** (macOS and iOS).
 
 ## Design Goals
 
@@ -252,13 +252,21 @@ metal360 pack-m360 --god ./disc1_god --god ./disc2_god -o me2.m360
 # Full Xbox 360 Content tree (auto-picks 00007000 GOD, highest-version 000B0000 TU, and 00000002 DLCs)
 metal360 pack-m360 --content-tree ./Content/0000000000000000/415608C3 --cover ./cover.png --shader-seed-dir ./shader_seed -o bo2.m360
 
+# Pack directly with M360 v2 seekable LZ4 block compression (recommended for streamed game data)
+metal360 pack-m360 --iso ./bo2.iso --compress lz4 --block-size 65536 -o bo2-lz4.m360
+
+# Re-pack an existing .m360 archive with LZ4 or zlib (verified before atomic replace)
+metal360 compress-m360 bo2.m360 --in-place --compress lz4
+metal360 compress-m360 bo2.m360 -o bo2-zlib.m360 --compress zlib --jobs 4
+metal360 compress-m360 bo2-lz4.m360 -o bo2-v1.m360 --compress none
+
 # Tail-append shader seeds and/or cover art into an existing .m360 in milliseconds (zero base recopy)
 metal360 merge-m360 bo2.m360 --shader-seed-dir ./shader_seed --cover ./cover.png
 
 # Tail-append iOS shader prebuilds (metallib, binary archive, manifest)
 metal360 merge-m360 bo2.m360 --shader-prebuild-dir ./shader_prebuild
 
-# Inspect and verify
+# Inspect and verify (v2 archives also verify every block table and decode every compressed block)
 metal360 inspect-m360 bo2.m360
 metal360 verify-m360 bo2.m360
 ```
