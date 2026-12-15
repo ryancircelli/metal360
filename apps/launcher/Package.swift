@@ -26,7 +26,8 @@ let package = Package(
     targets: [
         .target(
             name: "Metal360LauncherCore",
-            path: "Sources/Metal360LauncherCore"
+            path: "Sources/Metal360LauncherCore",
+            resources: [.copy("Resources/content-catalog.json")]
         ),
         .target(
             name: "Metal360BladesUI",

@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from metal360 import PACKAGE_API, __version__, build, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
+from metal360 import PACKAGE_API, __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, packages, pins, titleid
 from metal360.errors import Exit, Metal360Error
 from metal360 import ios_build, split_screen
 
@@ -185,6 +185,13 @@ def build_parser() -> argparse.ArgumentParser:
     im = sub.add_parser("inspect-m360", help="inspect header and TOC metadata of an .m360 archive")
     im.add_argument("archive", type=Path)
     im.add_argument("--json", action="store_true")
+
+    ct = sub.add_parser("catalog", help="Title Update / DLC catalog")
+    ctsub = ct.add_subparsers(dest="catalog_command", required=True, parser_class=_Parser)
+    cc = ctsub.add_parser("check", help="compare an .m360 against the catalog, or print a title's catalog entry")
+    cc.add_argument("target", help="path to an .m360, or a title id such as 415608C3 [Name]")
+    cc.add_argument("--online", action="store_true", help="also query XboxUnity update metadata (no downloads)")
+    cc.add_argument("--json", action="store_true")
 
     vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, and entry bounds of an .m360 archive")
     vm.add_argument("archive", type=Path)
@@ -374,7 +381,7 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
     return Exit.OK
 
 
-def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: bool = False) -> None:
+def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: bool = False, check: dict | None = None) -> None:
     if as_json:
         payload = {
             "path": str(path),
@@ -395,16 +402,29 @@ def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: b
             "meta": info.meta_summary(),
             "mount_stats": {k: {"files": v[0], "bytes": v[1]} for k, v in info.mount_stats().items()},
         }
+        if check is not None:
+            payload["catalog_check"] = check
         print(json.dumps(payload, indent=2))
     else:
         print(m360.format_info(info, path))
+        if check is not None:
+            print(catalog.format_check(check))
         if verified:
             print("Status:       OK (header, size, CRC32, bounds, and non-overlap verified)")
 
 
 def cmd_inspect_m360(args: argparse.Namespace) -> int:
     info = m360.inspect_m360(args.archive)
-    _print_m360_info(info, args.archive, args.json, verified=False)
+    try:
+        check = catalog.compare_m360_against_catalog(info, catalog.load_catalog())
+    except Metal360Error:
+        check = None
+    _print_m360_info(info, args.archive, args.json, verified=False, check=check)
+    return Exit.OK
+
+
+def cmd_catalog(args: argparse.Namespace) -> int:
+    print(catalog.check_target(args.target, online=args.online, as_json=args.json))
     return Exit.OK
 
 
@@ -443,6 +463,7 @@ HANDLERS = {
     "pack-m360": cmd_pack_m360,
     "pack-ipa": lambda args: ios_build.cmd_pack_ipa(args, repo_root()),
     "inspect-m360": cmd_inspect_m360,
+    "catalog": cmd_catalog,
     "verify-m360": cmd_verify_m360,
     "merge-m360": cmd_merge_m360,
 }

@@ -512,7 +512,9 @@ public struct GameSettingsView: View {
 
                 if let summary = archiveSummary {
                     storageRow("Archive", value: summary.summaryLine)
-                    if !summary.dlcs.isEmpty {
+                    if let audit = ContentCatalog.bundled?.audit(titleID: liveGame.titleKey, summary: summary) {
+                        contentAuditView(audit)
+                    } else if !summary.dlcs.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(summary.dlcs, id: \.name) { dlc in
                                 Text("\(dlc.name) • \(M360ArchiveMetadata.formatByteCount(dlc.size))")
@@ -573,6 +575,45 @@ public struct GameSettingsView: View {
         ) {
             showSaveImporter = true
         }
+    }
+
+    private func contentAuditView(_ audit: TitleContentAudit) -> some View {
+        let good = audit.status == .upToDate || audit.status == .notNeeded
+        return VStack(alignment: .leading, spacing: 4) {
+            Label(audit.badgeText, systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(good ? Color.green : Color.orange)
+            if !audit.installed.isEmpty || !audit.missing.isEmpty {
+                Text(audit.dlcCountLine)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(BladesTheme.textSecondary)
+            }
+            ForEach(audit.installed, id: \.dlc.id) { item in
+                Label("\(item.dlc.name) • \(M360ArchiveMetadata.formatByteCount(item.size))", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            ForEach(audit.missing, id: \.id) { dlc in
+                HStack(spacing: 6) {
+                    Text(dlc.name)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                        .lineLimit(1)
+                    Text("Missing")
+                        .font(.system(size: 9, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .background(Capsule().fill(Color.orange.opacity(0.25)))
+                        .foregroundStyle(Color.orange)
+                }
+            }
+            if !audit.missing.isEmpty {
+                Text("Use Merge .m360 to add missing content.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(BladesTheme.textSecondary)
+            }
+        }
+        .padding(.leading, 8)
     }
 
     private func storageRow(_ title: String, value: String) -> some View {

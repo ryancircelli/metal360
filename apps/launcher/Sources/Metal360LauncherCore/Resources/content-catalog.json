@@ -1,0 +1,385 @@
+{
+  "_license": "0BSD",
+  "_comment": "Factual metadata only: title ids, update numbers, official content names and STFS package folder names. Null means not verified.",
+  "titles": {
+    "415608C3": {
+      "name": "Call of Duty: Black Ops II",
+      "titleUpdate": {
+        "latestVersion": 18,
+        "recommendedVersion": 18,
+        "notes": "Title Update 18 is the final public release; earlier updates are required for current DLC."
+      },
+      "dlcs": [
+        {
+          "id": "revolution",
+          "name": "Revolution",
+          "contentIds": [
+            "303D76C31440625195B6B338D4F88241661B782E41"
+          ],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "uprising",
+          "name": "Uprising",
+          "contentIds": [
+            "335A216E95BD954F250BD37B87925A6224CB6A1641"
+          ],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "vengeance",
+          "name": "Vengeance",
+          "contentIds": [
+            "F56FA9BEE7E5DEE624BD7BAE7206A75D230081CF41"
+          ],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "apocalypse",
+          "name": "Apocalypse",
+          "contentIds": [
+            "4F8383F730574C84C1672FC81036E9BC375B112D41"
+          ],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "nuketown-zombies",
+          "name": "Nuketown Zombies",
+          "contentIds": [
+            "449174A75B1D08B8825CC2047CBBE609D9C2C56B41"
+          ],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "bonus-content-dlc0",
+          "name": "Bonus Multiplayer Content",
+          "contentIds": [
+            "96C87E4AB044B236F8A2272C65E8B7396172668A41"
+          ],
+          "requiresTU": null,
+          "category": "bonus"
+        },
+        {
+          "id": "season-pass",
+          "name": "Season Pass",
+          "contentIds": [
+            "16C67BC8F88F42071A3885CE2B1BA5E92B2B4B2341"
+          ],
+          "requiresTU": null,
+          "category": "bonus"
+        },
+        {
+          "id": "microtransactions",
+          "name": "Microtransaction Content",
+          "contentIds": [
+            "32F15B3AE2F96063335D6AA36FDC98638258375941"
+          ],
+          "requiresTU": null,
+          "category": "bonus"
+        }
+      ],
+      "titleId": "415608C3"
+    },
+    "41560855": {
+      "name": "Call of Duty: Black Ops",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "first-strike",
+          "name": "First Strike",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "escalation",
+          "name": "Escalation",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "annihilation",
+          "name": "Annihilation",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "rezurrection",
+          "name": "Rezurrection",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        }
+      ],
+      "titleId": "41560855"
+    },
+    "454107D9": {
+      "name": "Need for Speed: Most Wanted",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [],
+      "titleId": "454107D9"
+    },
+    "4D5307E6": {
+      "name": "Halo 3",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "heroic",
+          "name": "Heroic Map Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "legendary",
+          "name": "Legendary Map Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        },
+        {
+          "id": "mythic",
+          "name": "Mythic Map Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        }
+      ],
+      "titleId": "4D5307E6"
+    },
+    "4D5309C9": {
+      "name": "Forza Horizon",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "rally-expansion",
+          "name": "Rally Expansion Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        }
+      ],
+      "titleId": "4D5309C9"
+    },
+    "4D5307D5": {
+      "name": "Gears of War",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "hidden-fronts",
+          "name": "Hidden Fronts",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "map_pack"
+        }
+      ],
+      "titleId": "4D5307D5"
+    },
+    "425307D5": {
+      "name": "Fallout 3",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "operation-anchorage",
+          "name": "Operation: Anchorage",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "the-pitt",
+          "name": "The Pitt",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "broken-steel",
+          "name": "Broken Steel",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "point-lookout",
+          "name": "Point Lookout",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "mothership-zeta",
+          "name": "Mothership Zeta",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        }
+      ],
+      "titleId": "425307D5"
+    },
+    "454108CE": {
+      "name": "Mass Effect 2",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "lair-of-the-shadow-broker",
+          "name": "Lair of the Shadow Broker",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "kasumi-stolen-memory",
+          "name": "Kasumi - Stolen Memory",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        },
+        {
+          "id": "overlord",
+          "name": "Overlord",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        },
+        {
+          "id": "arrival",
+          "name": "Arrival",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "expansion"
+        }
+      ],
+      "titleId": "454108CE"
+    },
+    "555307D4": {
+      "name": "Assassin's Creed",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No downloadable content was released for this title. No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [],
+      "titleId": "555307D4"
+    },
+    "45410903": {
+      "name": "Need for Speed: Hot Pursuit",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "lamborghini-untamed",
+          "name": "Lamborghini Untamed Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        },
+        {
+          "id": "super-sports",
+          "name": "Super Sports Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        },
+        {
+          "id": "armed-and-dangerous",
+          "name": "Armed & Dangerous Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        },
+        {
+          "id": "porsche-unleashed",
+          "name": "Porsche Unleashed Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        }
+      ],
+      "titleId": "45410903"
+    },
+    "45410961": {
+      "name": "Need for Speed: Most Wanted (2012)",
+      "titleUpdate": {
+        "latestVersion": null,
+        "recommendedVersion": null,
+        "notes": "No version number is recorded here; use the installed Title Update label."
+      },
+      "dlcs": [
+        {
+          "id": "ultimate-speed",
+          "name": "Ultimate Speed Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        },
+        {
+          "id": "movie-legends",
+          "name": "Movie Legends Pack",
+          "contentIds": [],
+          "requiresTU": null,
+          "category": "content_pack"
+        }
+      ],
+      "titleId": "45410961"
+    },
+    "58410889": {
+      "name": "Peggle",
+      "titleUpdate": {
+        "latestVersion": 2,
+        "recommendedVersion": 2,
+        "notes": "Title Update 2 is required for Peggle Nights DLC."
+      },
+      "dlcs": [
+        {
+          "id": "peggle-nights",
+          "name": "Peggle Nights",
+          "contentIds": [
+            "6AE5772224F8D86683B03E3A1B7509A48D1D4AAE58"
+          ],
+          "requiresTU": 2,
+          "category": "expansion"
+        }
+      ],
+      "titleId": "58410889"
+    }
+  }
+}
