@@ -25,10 +25,10 @@ notes = "Zero C++, zero TOML (generic auto-discovery). Unified SP + MP/Zombies (
 [[title]]
 title_id = "415608C3"
 name = "Call of Duty: Black Ops II"
-package = "bo2"
+slug = "bo2"
 level = "untested"
 has_dlc = true
-notes = "Pure TOML (zero C++); Xenia-format Zombies cheats patch pack. Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery); optional Xenia-format Zombies cheats pack in patches/415608C3. Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "425307D5"
@@ -41,11 +41,11 @@ notes = "Zero C++, zero TOML (generic auto-discovery). Supports multi-disc GOTY 
 [[title]]
 title_id = "4D5309C9"
 name = "Forza Horizon"
-package = "fh1"
+slug = "fh1"
 level = "untested"
 has_dlc = true
-notes = "Pure TOML (zero C++). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), Guide settings, DLC. Supported on macOS and iOS (.m360)."
-issues = ["120 Hz refresh default (core debt: guest vblank clock)", "invalid fetch constants drawn anyway is a package setting (core debt: renderer default)"]
+notes = "Zero C++, zero TOML (generic auto-discovery). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), DLC. Supported on macOS and iOS (.m360)."
+issues = ["draws every second vblank, so a 60 Hz guest vblank caps it at 30 fps (core debt: guest vblank clock independent of the host display)"]
 
 [[title]]
 title_id = "4D5307D5"
@@ -78,10 +78,9 @@ notes = "Zero C++, zero TOML (generic auto-discovery). Companion DLL module (Ala
 [[title]]
 title_id = "454107D9"
 name = "Need for Speed: Most Wanted"
-package = "nfsmw"
+slug = "nfsmw"
 level = "untested"
-notes = "Pure TOML (zero C++). Guide auto-exposure toggle. Supported on macOS and iOS (.m360)."
-issues = ["auto-exposure resolve readback is a package setting (core debt: renderer default)"]
+notes = "Zero C++, zero TOML (generic auto-discovery). Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "45410961"

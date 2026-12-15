@@ -106,7 +106,7 @@ where the shared Guide registers them.
 Packages are source-level plugins resolved at build time, not runtime dylibs. A recompiled game is one static binary; a runtime plugin ABI would add a C ABI shim, symbol versioning and code signing work for no user-visible gain.
 
 1. `build` reads the title id from the XEX execution-info header (unencrypted).
-2. It looks the title id up in `packages/index.toml`. Entries are either in-repo (`path = "packages/454107D9"`) or external (`repo`, `commit`, `subdir`, `sha256` of the manifest), fetched by commit like the SDK.
+2. It looks the title id up in `packages/index.toml`. Entries are either in-repo (`path = "packages/AABBCCDD"`) or external (`repo`, `commit`, `subdir`, `sha256` of the manifest), fetched by commit like the SDK.
 3. The manifest is validated against the schema. `core_api` must include this metal360's package API version; `native.game_api` must equal the pinned SDK's `game_api`. A mismatch is exit 4 with the two versions named.
 4. The executable's SHA-256 must be in `accepted_executables`. A miss is refused with the hash printed, so a new disc revision is a one-line package change.
 5. The core generates the CMake project from `src/metal360/templates/`: the rexglue codegen manifest, the compiled-in game manifest from `[runtime]`, the guest-memory header, and `add_subdirectory(native)` if present.

@@ -194,8 +194,8 @@ class PackageTests(unittest.TestCase):
 
     def test_repo_index(self):
         entries = packages.load_index(ROOT / "packages/index.toml")
-        self.assertEqual(packages.match_title(entries, "454107d9").id, "nfsmw")
-        self.assertIsNone(packages.match_title(entries, "00000000"))
+        self.assertEqual(entries, [], "no game needs a package")
+        self.assertIsNone(packages.match_title(entries, "454107d9"))
 
     def test_schema_matches_validator_sections(self):
         import json
@@ -262,7 +262,6 @@ class CliTests(unittest.TestCase):
     def test_packages_list(self):
         code, out, _ = run("packages", "list")
         self.assertEqual(code, 0)
-        self.assertIn("nfsmw", out)
 
     def test_unknown_package(self):
         code, _, err = run("packages", "info", "nope")

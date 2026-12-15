@@ -92,4 +92,4 @@ In addition to building standalone macOS `.app` bundles, `metal360 pack-m360` pa
 
 ## External packages
 
-The 3 packages left in this repository (`packages/415608C3`, `454107D9`, `4D5309C9`) are clean-room `0BSD` in-repo packages; every other supported game builds without one. `packages/index.toml` also supports referencing an external package in another repository (`repo`, a full 40-character `commit`, `subdir`) fetched on demand, without copying third-party code into this repository.
+No game needs a package: all 13 supported games build from their own files, so `packages/` holds only an empty registry. `packages/index.toml` also supports referencing an external package in another repository (`repo`, a full 40-character `commit`, `subdir`) fetched on demand, without copying third-party code into this repository.

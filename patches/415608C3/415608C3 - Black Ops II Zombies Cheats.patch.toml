@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: 0BSD
 # Black Ops II Zombies (default_mp.xex, module hash 5699D5C3866AD7DF) cheats for metal360, Xenia Canary patch format.
 # Written from our own reading of the game image (2026-12-06); every address below was found by us.
-# Code patches are built in by `metal360 build` (the package's patches/ folder); data patches are held live.
+# Optional: build with `metal360 build GAME --patches patches/415608C3` to include it (code patches are built in); data patches are held live.
 title_name = "Call of Duty: Black Ops II (Zombies)"
 title_id = "415608C3"
 hash = "5699D5C3866AD7DF"

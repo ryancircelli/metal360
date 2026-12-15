@@ -111,7 +111,7 @@ class DiscoverTests(unittest.TestCase):
         self.assertEqual(found.launch_modules[0]["overrides"], str(pkg / "default_mp-overrides.toml"))
         self.assertIsNone(discover.find_overrides(self.root, "454107D9"))
 
-    def test_repo_games_need_no_package_except_the_three_with_core_debt(self):
+    def test_every_repo_game_builds_without_a_package(self):
         import argparse
         from metal360 import compat
         root = Path(__file__).resolve().parents[2]
@@ -122,10 +122,7 @@ class DiscoverTests(unittest.TestCase):
             with self.subTest(e.name):
                 self.assertEqual(ident.slug, e.slug)
                 self.assertTrue(ident.slug)
-                if e.title_id in {"415608C3", "454107D9", "4D5309C9"}:   # their packages still carry core debt
-                    self.assertEqual(ident.package, e.package)
-                else:
-                    self.assertEqual(build.choose_package(ident, root, args)["id"], "generic")
+                self.assertEqual(build.choose_package(ident, root, args)["id"], "generic")
 
     def test_unindexed_title_builds_without_a_package(self):
         (self.game / "default.xex").write_bytes(synth.make_xex(0x12345678))

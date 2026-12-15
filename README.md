@@ -44,21 +44,21 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 - **Storage & Single-File `.m360` v2 Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with optional **M360 v2** seekable LZ4/zlib block compression (`pack-m360 --compress` & `compress-m360`), millisecond crash-safe tail-append merges (`merge-m360`), and iOS dylib slimming (`-27%` size, `-98%` `__LINKEDIT`).
 - **Daily-Driver Console Launcher (`apps/launcher/`):** Native 2008 NXE-inspired SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** featuring 120 Hz GPU-layer touch controls + layout editor + CoreMotion gyro aiming, Xbox 360 Achievements persistence & live HUD toast, iCloud Drive / folder save sync, Save States (Quick Save / Load), offline TU/DLC missing-content catalog, Live FPS + Device Headroom HUD, opt-in Wi-Fi diagnostics dashboard, and macOS split-screen (2–4 copies).
 - **Zero per-game C++ (13/13) & Universal Title ID:** None of the 13 supported games carries per-game C++ code, `[functions]` overrides, or `[shim]` overrides. A game is its 8-hex title id (`415608C3`) everywhere, and any Xbox 360 title can be built or launched with no manifest at all.
-- **Clean-Room `0BSD`:** All original Metal360 code and in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
+- **Clean-Room `0BSD`:** All original Metal360 code and any in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
 
 ---
 
 ## Supported Game Catalog (13 Supported Games)
 
-Any Xbox 360 title can be attempted with no package at all, and 10 of the 13 games below build that way: the title id, companion DLL modules, extra launch executables (`default_mp.xex`), the app name and the `io.metal360.<id>` bundle id all come from the game's own files and [compat/compat.toml](compat/compat.toml). Every build also gets the same default settings and a General Guide page (FPS Counter, FPS Cap, Auto Exposure, Remember Controllers; Full Screen and Vertical Sync are in the engine's Display page). `--generic` skips a matching package on purpose. See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
+Any Xbox 360 title can be attempted with no package at all, and all 13 games below build that way: the title id, companion DLL modules, extra launch executables (`default_mp.xex`), the app name and the `io.metal360.<id>` bundle id all come from the game's own files and [compat/compat.toml](compat/compat.toml). Every build also gets the same default settings and a General Guide page (FPS Counter, FPS Cap, Auto Exposure, Remember Controllers; Full Screen and Vertical Sync are in the engine's Display page). `--generic` skips a matching external package on purpose. See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
 
-Three games still keep a package folder, each for a fix the core has not absorbed yet (see `packages/index.toml`). Deleting a folder is the goal, not adding one.
+No game keeps a package folder: `packages/` holds only an empty registry (`packages/index.toml`). Deleting folders was the goal, and it is done.
 
 | Title | Title ID | Package folder | Features | Platforms |
 |---|---|---|---|---|
-| **Call of Duty: Black Ops II** | `415608C3` | `packages/415608C3` | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats (`415608C3 - Black Ops II Zombies Cheats.patch.toml`), DLC | macOS, iOS |
-| **Need for Speed: Most Wanted (2005)** | `454107D9` | `packages/454107D9` | Recompiler function-bound hints | macOS, iOS |
-| **Forza Horizon** | `4D5309C9` | `packages/4D5309C9` | 2 companion facade XEXs, Guide settings, DLC | macOS, iOS |
+| **Call of Duty: Black Ops II** | `415608C3` | none (generic) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, DLC; optional Zombies cheats pack in `patches/415608C3` (`--patches patches/415608C3`) | macOS, iOS |
+| **Need for Speed: Most Wanted (2005)** | `454107D9` | none (generic) | Single disc | macOS, iOS |
+| **Forza Horizon** | `4D5309C9` | none (generic) | 2 companion facade XEXs, DLC | macOS, iOS |
 | **Call of Duty: Black Ops** | `41560855` | none (generic) | Unified SP + MP/Zombies (`default_mp.xex` is found automatically), DLC | macOS, iOS |
 | **Need for Speed: Most Wanted (2012)** | `45410961` | none (generic) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
 | **Need for Speed: Hot Pursuit (2010)** | `45410903` | none (generic) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
@@ -190,4 +190,4 @@ All documentation lives under [docs/](docs/README.md):
 
 ## License & Attribution
 
-All original Metal360 code and in-repo game packages (including `packages/415608C3`) are licensed under the [Zero-Clause BSD license (0BSD)](LICENSE). External dependencies (such as the pinned `rexglue-sdk` engine under `BSD-3-Clause`) are fetched at exact commits from their own repositories under their own licenses; see [NOTICE](NOTICE) and [deps/pins.toml](deps/pins.toml).
+All original Metal360 code, in-repo game packages and the optional patch pack in `patches/` are licensed under the [Zero-Clause BSD license (0BSD)](LICENSE). External dependencies (such as the pinned `rexglue-sdk` engine under `BSD-3-Clause`) are fetched at exact commits from their own repositories under their own licenses; see [NOTICE](NOTICE) and [deps/pins.toml](deps/pins.toml).

@@ -66,7 +66,7 @@ laptop-check --source /path/to/engine --build /path/to/configured-build
 ```
 
 Paths belong to the selected host. The source must match `CMakeCache.txt`.
-BO2 uses the in-repo `0BSD` `packages/415608C3` package with zero GPL-3.0 dependency. Game codegen
+BO2 builds generically from its own files with zero GPL-3.0 dependency. Game codegen
 checks for Metal360 belong to the package pipeline; traces and goldens must be supplied
 separately. Missing tests fail rather than reporting a vacuous PASS.
 

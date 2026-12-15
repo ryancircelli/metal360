@@ -13,7 +13,7 @@ Everything original here is under 0BSD ([LICENSE](../LICENSE)). Every source fil
   from their own repository (`deps/pins.toml`) and built on the user's machine. They are not vendored.
 - Per-dependency licence and obligations are in [DESIGN.md](DESIGN.md) section 5. Add a row there and in NOTICE whenever you
   pin something new.
-- All in-repo game packages (`packages/415608C3`, `454107D9`, `4D5309C9`) are clean-room `0BSD`. If an external package under another license is ever referenced in `packages/index.toml`, it is fetched by commit when the user builds that title; nothing from it is copied into this repository.
+- No game needs an in-repo package; the optional Zombies cheats pack in `patches/415608C3` is a clean-room `0BSD` patch file. Any in-repo package added later is clean-room `0BSD`. If an external package under another license is ever referenced in `packages/index.toml`, it is fetched by commit when the user builds that title; nothing from it is copied into this repository.
 - Prefer a clean-room reimplementation to copying copyleft code. Where that was done (for example the boot gate and frames tool), the tool's spec describes behaviour only, and the implementer works solely from the behaviour spec.
 
 ## Never in the repository

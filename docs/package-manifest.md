@@ -60,9 +60,8 @@ companion executables and DLL modules from the game itself (see "Zero-manifest b
 
 ### Example (a package with a second executable and runtime workaround)
 
-`packages/41560855/metal360-package.toml` is the reference: it has `accepted_executables`, one `launch_modules` entry with its
-own overrides file, a `[runtime.cvars]` workaround with a debt comment, and `[app]` identity keys. Packages may define named build-time identities under `[app.identities.<name>]` (every in-repo package defines
-`[app.identities.unified]` with `io.metal360.<id>`); `metal360 build ... --identity <name>`
+A package for a game with a second executable has `accepted_executables`, one `launch_modules` entry with its
+own overrides file, a `[runtime.cvars]` workaround with a debt comment, and `[app]` identity keys. No game in this repository needs one today (all build generically). Packages may define named build-time identities under `[app.identities.<name>]` (for example `[app.identities.unified]` with `io.metal360.<id>`); `metal360 build ... --identity <name>`
 selects one. The ordinary `[app]` identity remains the default.
 
 Packages that support migrating update payloads declare `[migrate]` with `allow_preserve_update = true` (and optionally

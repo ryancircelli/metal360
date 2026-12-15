@@ -51,7 +51,7 @@ If it builds and boots, you need no package. `--generic` skips a matching packag
 
 ## 3. Write the package
 
-Copy a small one (`packages/454107D9`; name the folder after the title id) and edit. The minimum for a plain single-executable game:
+Start from the example below (name the folder after the title id). Most games need no package at all: try a generic build first. The minimum for a plain single-executable game:
 
 ```toml
 # SPDX-License-Identifier: 0BSD

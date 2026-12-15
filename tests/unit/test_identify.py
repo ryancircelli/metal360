@@ -92,7 +92,7 @@ class IdentifyTests(Base):
         self.assertEqual(code, 0)
         self.assertIn("415608C3", out)
         self.assertIn("Call of Duty: Black Ops II", out)
-        self.assertIn("bo2", out)
+        self.assertIn("none needed", out)
 
     def test_unknown_title_names_generic(self):
         code, out, _ = run("identify", str(self.folder(0x12345678)))
@@ -234,11 +234,11 @@ class BuildTests(Base):
         self.assertIn("Plan: package generic", out)
         self.assertFalse(work.exists())
 
-    def test_dry_run_checks_in_repo_bo2_manifest_executable_hash(self):
+    def test_dry_run_builds_black_ops_2_generically(self):
         work = self.tmp / "dw_bo2"
-        code, _, err = run("build", str(self.iso()), "--dry-run", "--work", str(work))
-        self.assertEqual(code, Exit.INPUT_REFUSED)
-        self.assertIn("bo2 package", err)
+        code, out, _ = run("build", str(self.iso()), "--dry-run", "--work", str(work))
+        self.assertEqual(code, 0)
+        self.assertIn("Plan: package generic", out)
         self.assertFalse(work.exists())
 
     def test_dry_run_selects_named_package_identity_without_changing_default(self):
