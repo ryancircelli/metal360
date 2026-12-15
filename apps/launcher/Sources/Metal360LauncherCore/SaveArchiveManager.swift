@@ -160,6 +160,7 @@ public enum SaveArchiveManager {
             }
             try fm.moveItem(at: item.source, to: item.destination)
         }
+        CloudSaveSync.syncIfEnabled(titleKey: titleID, localDirectory: supportURL) // push restored saves to iCloud
         return staged.count
     }
 

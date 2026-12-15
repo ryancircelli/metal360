@@ -497,6 +497,9 @@ public final class IOSGameSessionController: ObservableObject {
             withIntermediateDirectories: true
         )
         try? FileManager.default.createDirectory(at: plan.savepointsURL, withIntermediateDirectories: true)
+        if let report = CloudSaveSync.syncIfEnabled(titleKey: plan.titleKey, localDirectory: plan.supportURL) {
+            diag?.log("iCloud save sync (pre-launch): up=\(report.uploaded) down=\(report.downloaded) conflicts=\(report.conflictsBackedUp) skipped=\(report.skipped) error=\(report.error ?? "-")", category: "saves")
+        }
 
         titleStarted = true
         isShuttingDown = false
@@ -577,6 +580,9 @@ public final class IOSGameSessionController: ObservableObject {
             let cleanInAppReturn = (code == 0 && bridge.supportsInAppShutdown)
             let unlockSession = clearedForRetry || cleanInAppReturn
             bridge.clearTouchState()
+            if let report = CloudSaveSync.syncIfEnabled(titleKey: plan.titleKey, localDirectory: plan.supportURL) {
+                diag?.log("iCloud save sync (post-exit): up=\(report.uploaded) down=\(report.downloaded) conflicts=\(report.conflictsBackedUp) skipped=\(report.skipped) error=\(report.error ?? "-")", category: "saves")
+            }
             diag?.log("title exited with code \(code) after \(String(format: "%.2f", duration))s (unlock=\(unlockSession))", category: "session")
             if clearedForRetry {
                 diag?.log("startup failure cleared session lock for immediate retry", category: "session")

@@ -43,6 +43,8 @@ public struct SaveStatesBladeView: View {
                 }
             }
 
+            CloudSaveSyncSection(viewModel: viewModel, accent: accent)
+
             let saves = viewModel.selectedGameSaveStates
             #if os(iOS)
             HStack(spacing: 10) {
