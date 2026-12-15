@@ -216,5 +216,9 @@ def run(args: argparse.Namespace, root: Path) -> int:
         count = preserve_update_assets(preserve_from, work / "data" / "update")
         print(f"Preserved {count} existing app update asset(s).")
     app = stages.run(args, root, work, pkg, ident, cache_root())
+    if not getattr(args, "keep_work", False):
+        from metal360.pipeline import storage
+        freed = storage.scrub_intermediates(work)
+        print(f"Removed build intermediates ({freed / 2**30:.1f} GB); pass --keep-work to keep them.")
     print(f"App: {app}")
     return Exit.OK

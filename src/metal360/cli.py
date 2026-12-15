@@ -76,6 +76,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--patches", action="append", default=[], type=Path,
                    help="folder of Xenia Canary game patch files to bundle (code patches are built in); repeatable")
     b.add_argument("--keep-going", action="store_true")
+    b.add_argument("--keep-work", action="store_true",
+                   help="keep the build objects, CMake cache and generated sources after a successful build "
+                        "(default: delete them; they are several GB per game)")
     b.add_argument("--strict", action="store_true")
     b.add_argument("--unoptimised", action="store_true",
                    help="developer only: no derived optimisations (all games alike; release gates refuse it)")
@@ -129,6 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     cl = sub.add_parser("clean", help="delete metal360's own work dir and/or cache")
     cl.add_argument("--work", action="store_true")
     cl.add_argument("--cache", action="store_true")
+    cl.add_argument("--dry-run", action="store_true", help="list what would be deleted and the bytes reclaimable")
 
     sub.add_parser("version", help="print versions and the pinned SDK commit")
 
@@ -334,6 +338,14 @@ def cmd_migrate_saves(args: argparse.Namespace) -> int:
     return Exit.OK
 
 
+def cmd_clean(args: argparse.Namespace) -> int:
+    from metal360.pipeline import storage
+    if not (args.work or args.cache):
+        raise Metal360Error("Say what to clean: --work and/or --cache.", Exit.USAGE)
+    storage.clean(doctor.default_work_dir() / "work", cache_root(), args.work, args.cache, args.dry_run)
+    return Exit.OK
+
+
 def cmd_not_yet(args: argparse.Namespace) -> int:
     raise Metal360Error(
         f"metal360 {args.command} is not implemented yet in this version (follow-on: metal360-cli-build).",
@@ -489,7 +501,7 @@ HANDLERS = {
     "deps": cmd_deps,
     "compat": cmd_compat,
     "migrate-saves": cmd_migrate_saves,
-    "clean": cmd_not_yet,
+    "clean": cmd_clean,
     "version": cmd_version,
     "gate": cmd_gate,
     "split-screen": cmd_split_screen,

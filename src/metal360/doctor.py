@@ -20,7 +20,7 @@ from typing import Callable
 MIN_MACOS = (15, 0)  # the build targets macOS 15 (compile.py, bundle.py, the SDK's Metal shaders)
 MIN_CMAKE = (3, 25)
 MIN_PYTHON = (3, 11)
-MIN_FREE_GB = 30
+MIN_FREE_GB = 20  # game data is APFS-cloned, not copied; the build objects are removed after a build
 
 
 @dataclass
