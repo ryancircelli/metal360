@@ -19,6 +19,8 @@ public struct SettingsBladeView: View {
     @State private var showBackupImporter = false
     @State private var pendingRestoreURL: URL?
     @ObservedObject private var multiplayer = MultiplayerSessionState.shared
+    /// Mirrors `settings.gamertag`; a local copy lets the field drop a 16th character it has already shown.
+    @State private var gamertagText = ""
 
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
@@ -27,6 +29,7 @@ public struct SettingsBladeView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                profileCard
                 videoCard
                 performanceCard
                 touchGamepadCard
@@ -110,6 +113,41 @@ public struct SettingsBladeView: View {
         }
     }
     #endif
+
+    private var profileCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Profile", systemImage: "person.crop.circle.fill")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                HStack(spacing: 10) {
+                    Text("Gamertag")
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    TextField("User", text: $gamertagText)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .accessibilityLabel("Gamertag")
+                    Text("\(gamertagText.count)/\(LauncherSettings.gamertagMaxLength)")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(BladesTheme.textSecondary)
+                        .accessibilityLabel("\(gamertagText.count) of \(LauncherSettings.gamertagMaxLength) characters")
+                }
+                Text("Player 1's name in games. Up to 15 letters, digits, spaces or symbols (no emoji or accents). Leave empty to use \"User\". Applies from the next launch.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { gamertagText = viewModel.settings.gamertag }
+        .onChange(of: gamertagText) { _, typed in
+            let clean = LauncherSettings.sanitizeGamertag(typed, trimming: false)
+            if clean != typed { gamertagText = clean }
+            if viewModel.settings.gamertag != clean { viewModel.settings.gamertag = clean }
+        }
+    }
 
     private var multiplayerCard: some View {
         let env = multiplayer.launchEnvironmentOverrides()
@@ -314,6 +352,17 @@ public struct SettingsBladeView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
+
+                #if os(iOS)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Quick Resume", isOn: $viewModel.settings.quickResumeEnabled)
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Text("Saves your game when you leave the app, so you can jump straight back in after iOS closes it. Needs an engine build with save states.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                #endif
             }
         }
     }

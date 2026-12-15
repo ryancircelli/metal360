@@ -690,6 +690,10 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var executionEngine: ExecutionEngineMode
     /// Refresh rate the guest sees. Default 60 Hz (console default).
     public var guestRefreshRate: GuestRefreshRate
+    /// iOS: save the running game when the app goes to the background so the next launch can resume it. Default on.
+    public var quickResumeEnabled: Bool
+    /// Player 1's gamertag as typed (see `sanitizeGamertag`). Empty keeps the engine default, "User".
+    public var gamertag: String
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -704,10 +708,14 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         upscaleMode: UpscaleMode = .off,
         metalRenderScale: RenderScalePreset = .s100,
         executionEngine: ExecutionEngineMode = .auto,
-        guestRefreshRate: GuestRefreshRate = .hz60
+        guestRefreshRate: GuestRefreshRate = .hz60,
+        quickResumeEnabled: Bool = true,
+        gamertag: String = ""
     ) {
         self.executionEngine = executionEngine
         self.guestRefreshRate = guestRefreshRate
+        self.quickResumeEnabled = quickResumeEnabled
+        self.gamertag = gamertag
         self.upscaleMode = upscaleMode
         self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
@@ -735,6 +743,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case metalRenderScale
         case executionEngine
         case guestRefreshRate
+        case quickResumeEnabled
+        case gamertag
     }
 
     public init(from decoder: Decoder) throws {
@@ -760,6 +770,29 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? .s100
         self.executionEngine = (try? container.decodeIfPresent(ExecutionEngineMode.self, forKey: .executionEngine)) ?? .auto
         self.guestRefreshRate = (try? container.decodeIfPresent(GuestRefreshRate.self, forKey: .guestRefreshRate)) ?? .hz60
+        self.quickResumeEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .quickResumeEnabled)) ?? true
+        self.gamertag = (try? container.decodeIfPresent(String.self, forKey: .gamertag)) ?? ""
+    }
+
+    /// Xbox 360 gamertag limit, matching the engine's `UserProfile::SanitizeName`.
+    public static let gamertagMaxLength = 15
+    /// `REX_USER_GAMERTAG` and the `xam.gamertag` setting (`REX_CVAR_XAM_GAMERTAG`) both name player 1.
+    public static let gamertagEnvKeys = ["REX_USER_GAMERTAG", "REX_CVAR_XAM_GAMERTAG"]
+
+    /// Same rules as the engine: leading whitespace dropped, printable ASCII only, at most 15 characters, trailing
+    /// spaces dropped. `trimming: false` keeps the trailing space so a text field can still type "Big Boss".
+    public static func sanitizeGamertag(_ raw: String, trimming: Bool = true) -> String {
+        let start = trimming ? raw.drop(while: { $0 == " " || $0 == "\t" || $0 == "\r" || $0 == "\n" }) : Substring(raw)
+        var clean = String(start.filter { $0.isASCII && (0x20...0x7E).contains($0.asciiValue ?? 0) }.prefix(gamertagMaxLength))
+        if trimming { while clean.hasSuffix(" ") { clean.removeLast() } }
+        return clean
+    }
+
+    /// Env that names player 1, or nothing when the gamertag is empty (the engine then uses "User").
+    public var gamertagEnvironment: [String: String] {
+        let tag = Self.sanitizeGamertag(gamertag)
+        guard !tag.isEmpty else { return [:] }
+        return Dictionary(uniqueKeysWithValues: Self.gamertagEnvKeys.map { ($0, tag) })
     }
 
     /// Effective frame-generation setting for the game keyed by `titleKey` (per-game override, else global).

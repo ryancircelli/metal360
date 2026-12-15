@@ -80,6 +80,8 @@ public struct LaunchSpecBuilder: Sendable {
         env.merge(settings.upscaleEnvironment(for: game.titleKey)) { _, new in new }
         env[LauncherSettings.refreshRateEnvKey] = String(settings.effectiveGuestRefreshRate(for: game.titleKey).rawValue)
         env.merge(MultiplayerSessionState.shared.launchEnvironmentOverrides()) { _, new in new }
+        for key in LauncherSettings.gamertagEnvKeys { env.removeValue(forKey: key) }
+        env.merge(settings.gamertagEnvironment) { _, new in new }
         if case .iOSModule(_, _, let assetsURL?, _) = game.source {
             // Only patches whose header hash matches this executable are exported (iOS builds reach here too).
             env.merge(GamePatchStore.shared.launchEnvironmentOverrides(
