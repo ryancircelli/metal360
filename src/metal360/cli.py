@@ -15,7 +15,7 @@ from pathlib import Path
 
 from metal360 import __version__, build, catalog, compat, doctor, identify, m360, migrate_saves, pins, titleid
 from metal360.errors import Exit, Metal360Error
-from metal360 import ios_build, split_screen
+from metal360 import ios_build, push, split_screen
 
 
 def repo_root() -> Path:
@@ -189,6 +189,13 @@ def build_parser() -> argparse.ArgumentParser:
     im = sub.add_parser("inspect-m360", help="inspect header and TOC metadata of an .m360 archive")
     im.add_argument("archive", type=Path)
     im.add_argument("--json", action="store_true")
+
+    pu = sub.add_parser("push", help="send an .m360 to an iPhone over Wi-Fi (turn on Wi-Fi Local Diagnostics in the app first)")
+    pu.add_argument("archive", type=Path)
+    pu.add_argument("--host", help="iPhone address as ip:port (found automatically with Bonjour when omitted)")
+    pu.add_argument("--pin", help="PIN shown on the iPhone (or set METAL360_PIN; asked for when omitted)")
+    pu.add_argument("--timeout", type=float, default=30.0, help="seconds to wait on a stalled connection (default 30)")
+    pu.add_argument("--force", action="store_true", help="send even when a same-size file is already on the iPhone")
 
     ct = sub.add_parser("catalog", help="Title Update / DLC catalog")
     ctsub = ct.add_subparsers(dest="catalog_command", required=True, parser_class=_Parser)
@@ -428,6 +435,11 @@ def cmd_inspect_m360(args: argparse.Namespace) -> int:
     return Exit.OK
 
 
+def cmd_push(args: argparse.Namespace) -> int:
+    push.push(args.archive, host=args.host, pin=args.pin, timeout=args.timeout, force=args.force)
+    return Exit.OK
+
+
 def cmd_catalog(args: argparse.Namespace) -> int:
     print(catalog.check_target(args.target, online=args.online, as_json=args.json))
     return Exit.OK
@@ -483,6 +495,7 @@ HANDLERS = {
     "verify-m360": cmd_verify_m360,
     "merge-m360": cmd_merge_m360,
     "compress-m360": cmd_compress_m360,
+    "push": cmd_push,
 }
 
 
