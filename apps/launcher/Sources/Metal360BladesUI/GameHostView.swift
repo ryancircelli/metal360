@@ -64,6 +64,9 @@ public struct GameHostView: View {
                         shaderCompilePill
                             .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
                     }
+                    if isRunning && viewModel.settings.video.showFPS, let x = session.vmHeadroom {
+                        headroomPill(x)
+                    }
                     Spacer(minLength: 0)
                     topBarOverlay
                 }
@@ -236,6 +239,19 @@ public struct GameHostView: View {
     }
 
     // MARK: - Subtle top-left shader compilation pill & top-right auto-collapsing HUD handle
+
+    /// Live universal-VM headroom next to the engine's FPS counter (green >=3.5x, yellow 2-3.5x, orange <2x).
+    private func headroomPill(_ x: Double) -> some View {
+        let color: Color = x >= 3.5 ? .green : (x >= 2.0 ? .yellow : .orange)
+        return Text(String(format: "%.1f×", x))
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
+            .allowsHitTesting(false)
+            .accessibilityLabel("VM headroom \(String(format: "%.1f", x)) times")
+    }
 
     private var shaderCompilePill: some View {
         VStack(alignment: .leading, spacing: 3) {

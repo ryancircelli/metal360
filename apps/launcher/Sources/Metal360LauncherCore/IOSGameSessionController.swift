@@ -99,6 +99,10 @@ public final class IOSGameSessionController: ObservableObject {
     /// Count of shader/pipeline compilation events observed in the active session.
     @Published public private(set) var compiledShaderEventCount: Int = 0
 
+    /// Latest universal-VM headroom multiplier (nil until the first 1 s sample); drives the HUD pill.
+    @Published public private(set) var vmHeadroom: Double?
+    private var headroomMonitor: DeviceHeadroomMonitor?
+
     /// Invoked on `@MainActor` when a user-requested in-app quit finishes cleanly (`code == 0`).
     public var onCleanInAppQuit: (() -> Void)?
 
@@ -518,6 +522,11 @@ public final class IOSGameSessionController: ObservableObject {
         // Capture every rexglue / Metal / SDL3 stdout+stderr line while the title runs.
         diag?.beginOutputCapture()
         startShaderCompileMonitor()
+        let headroom = DeviceHeadroomMonitor(titleID: gameID, diagnostics: diag) { [weak self] sample in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.vmHeadroom = sample.vmHeadroomMultiplier } }
+        }
+        headroomMonitor = headroom
+        headroom.start()
         diag?.log("entering \(plan.entrySymbol) (\(plan.runOnMainThread ? "main thread" : "title thread"))", category: "session")
 
         let holdScopedRoot = scopedAccessActive ? securityScopedRoot : nil
@@ -583,6 +592,9 @@ public final class IOSGameSessionController: ObservableObject {
                     self.isShuttingDown = false
                     self.cancelShutdownWatchdog()
                     self.stopShaderCompileMonitor()
+                    self.headroomMonitor?.stop()
+                    self.headroomMonitor = nil
+                    self.vmHeadroom = nil
                     if unlockSession {
                         self.titleStarted = false
                     }
