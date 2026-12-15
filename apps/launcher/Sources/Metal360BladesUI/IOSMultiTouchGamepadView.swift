@@ -12,19 +12,31 @@ import UIKit
 /// or trigger SwiftUI layout passes at 120 Hz.
 public struct IOSMultiTouchGamepadView: UIViewRepresentable {
     public let layout: TouchPadLayout
+    public let hiddenControls: Set<String>
+    public let placements: [String: TouchControlPlacement]
+    public let gyro: GyroAimProcessor
     public let onSnapshotChange: (VirtualGamepadSnapshot) -> Void
 
     public init(
         layout: TouchPadLayout,
+        hiddenControls: Set<String> = [],
+        placements: [String: TouchControlPlacement] = [:],
+        gyro: GyroAimProcessor = GyroAimProcessor(),
         onSnapshotChange: @escaping (VirtualGamepadSnapshot) -> Void
     ) {
         self.layout = layout
+        self.hiddenControls = hiddenControls
+        self.placements = placements
+        self.gyro = gyro
         self.onSnapshotChange = onSnapshotChange
     }
 
     public func makeUIView(context: Context) -> MultiTouchGamepadCanvasView {
         let view = MultiTouchGamepadCanvasView(frame: .zero)
         view.layout = layout
+        view.hiddenControls = hiddenControls
+        view.placements = placements
+        view.gyro = gyro
         view.onSnapshotChange = onSnapshotChange
         return view
     }
@@ -33,6 +45,15 @@ public struct IOSMultiTouchGamepadView: UIViewRepresentable {
         uiView.onSnapshotChange = onSnapshotChange
         if uiView.layout != layout {
             uiView.layout = layout
+        }
+        if uiView.hiddenControls != hiddenControls {
+            uiView.hiddenControls = hiddenControls
+        }
+        if uiView.placements != placements {
+            uiView.placements = placements
+        }
+        if uiView.gyro != gyro {
+            uiView.gyro = gyro
         }
     }
 }
@@ -48,8 +69,32 @@ public final class MultiTouchGamepadCanvasView: UIView {
         }
     }
 
+    public var hiddenControls: Set<String> = [] {
+        didSet {
+            if hiddenControls != oldValue {
+                invalidateGeometry()
+                setNeedsDisplay()
+            }
+        }
+    }
+
+    public var placements: [String: TouchControlPlacement] = [:] {
+        didSet {
+            if placements != oldValue {
+                invalidateGeometry()
+                setNeedsDisplay()
+            }
+        }
+    }
+
+    /// Motion aiming config; CoreMotion only runs while the mode is not `.off` and the view is on screen.
+    public var gyro = GyroAimProcessor() {
+        didSet { updateGyroDriver() }
+    }
+
     public var onSnapshotChange: ((VirtualGamepadSnapshot) -> Void)?
 
+    private let gyroDriver = GyroAimMotionDriver()
     private var reducer = MultiTouchGamepadReducer()
     private var cachedGeometry: MultiTouchGamepadGeometry?
     private let impactGenerator = UIImpactFeedbackGenerator(style: .light)
@@ -92,6 +137,7 @@ public final class MultiTouchGamepadCanvasView: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        updateGyroDriver()
         if window == nil {
             resetAllTouches()
         } else {
@@ -232,6 +278,35 @@ public final class MultiTouchGamepadCanvasView: UIView {
         }
     }
 
+    private func updateGyroDriver() {
+        let wantsGyro = gyro.mode != .off && window != nil
+        if wantsGyro && !gyroDriver.isRunning {
+            gyroDriver.start { [weak self] pitchRate, yawRate, dt in
+                self?.applyGyroSample(pitchRate: pitchRate, yawRate: yawRate, dt: dt)
+            }
+        } else if !wantsGyro && gyroDriver.isRunning {
+            gyroDriver.stop()
+            let update = reducer.setGyroDelta(rx: 0, ry: 0, geometry: currentGeometry())
+            if update.snapshotChanged {
+                onSnapshotChange?(update.snapshot)
+            }
+        }
+    }
+
+    private func applyGyroSample(pitchRate: Double, yawRate: Double, dt: Double) {
+        let delta = gyro.stickDelta(
+            pitchRate: pitchRate,
+            yawRate: yawRate,
+            dt: dt,
+            leftTrigger: reducer.snapshot.leftTrigger
+        )
+        let update = reducer.setGyroDelta(rx: delta.rx, ry: delta.ry, geometry: currentGeometry())
+        // Gyro never changes what is drawn, so skip the redraw and only forward input.
+        if update.snapshotChanged {
+            onSnapshotChange?(update.snapshot)
+        }
+    }
+
     private static func touchID(for touch: UITouch) -> TouchID {
         TouchID(UInt(bitPattern: ObjectIdentifier(touch)))
     }
@@ -249,7 +324,9 @@ public final class MultiTouchGamepadCanvasView: UIView {
         let geom = MultiTouchGamepadGeometry(
             canvasSize: bounds.size,
             safeInsets: effectiveSafeInsets(),
-            layout: layout
+            layout: layout,
+            hiddenControls: hiddenControls,
+            placements: placements
         )
         cachedGeometry = geom
         return geom
@@ -296,27 +373,33 @@ public final class MultiTouchGamepadCanvasView: UIView {
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
 
         // Thumbsticks
-        drawThumbstick(
-            in: ctx,
-            geometry: geom,
-            restCenter: geom.leftStickCenter,
-            activeOrigin: reducer.leftStickVisualOrigin,
-            knobOffset: reducer.leftStickKnobOffset,
-            label: "L",
-            clickHeld: snap.buttons.contains(.leftThumb)
-        )
-        drawThumbstick(
-            in: ctx,
-            geometry: geom,
-            restCenter: geom.rightStickCenter,
-            activeOrigin: reducer.rightStickVisualOrigin,
-            knobOffset: reducer.rightStickKnobOffset,
-            label: "R",
-            clickHeld: snap.buttons.contains(.rightThumb)
-        )
+        if geom.isVisible(TouchControlID.leftStick) {
+            drawThumbstick(
+                in: ctx,
+                geometry: geom,
+                restCenter: geom.leftStickCenter,
+                activeOrigin: reducer.leftStickVisualOrigin,
+                knobOffset: reducer.leftStickKnobOffset,
+                label: "L",
+                clickHeld: snap.buttons.contains(.leftThumb)
+            )
+        }
+        if geom.isVisible(TouchControlID.rightStick) {
+            drawThumbstick(
+                in: ctx,
+                geometry: geom,
+                restCenter: geom.rightStickCenter,
+                activeOrigin: reducer.rightStickVisualOrigin,
+                knobOffset: reducer.rightStickKnobOffset,
+                label: "R",
+                clickHeld: snap.buttons.contains(.rightThumb)
+            )
+        }
 
         // D-Pad
-        drawDPad(in: ctx, geometry: geom, buttons: snap.buttons)
+        if geom.isVisible(TouchControlID.dpad) {
+            drawDPad(in: ctx, geometry: geom, buttons: snap.buttons)
+        }
 
         // ABXY Face Buttons
         for face in geom.faceButtons {
@@ -329,19 +412,21 @@ public final class MultiTouchGamepadCanvasView: UIView {
         }
 
         // Shoulders, Triggers, and Lower-Center Utility Pills
-        drawCapsule(in: ctx, control: geom.leftTrigger, pressed: snap.leftTrigger > 0.5, accent: Self.triggerAccent, scale: geom.scale)
-        drawCapsule(in: ctx, control: geom.leftShoulder, pressed: snap.buttons.contains(.leftShoulder), accent: Self.bumperAccent, scale: geom.scale)
-        drawCapsule(in: ctx, control: geom.rightShoulder, pressed: snap.buttons.contains(.rightShoulder), accent: Self.bumperAccent, scale: geom.scale)
-        drawCapsule(in: ctx, control: geom.rightTrigger, pressed: snap.rightTrigger > 0.5, accent: Self.triggerAccent, scale: geom.scale)
-
-        for util in geom.centerButtons {
+        for capsule in geom.allCapsules {
             let pressed: Bool
-            if case .button(let btn) = util.kind {
+            let accent: UIColor
+            switch capsule.kind {
+            case .leftTrigger:
+                pressed = snap.leftTrigger > 0.5
+                accent = Self.triggerAccent
+            case .rightTrigger:
+                pressed = snap.rightTrigger > 0.5
+                accent = Self.triggerAccent
+            case .button(let btn):
                 pressed = snap.buttons.contains(btn)
-            } else {
-                pressed = false
+                accent = btn == .leftShoulder || btn == .rightShoulder ? Self.bumperAccent : Self.xboxGreen
             }
-            drawCapsule(in: ctx, control: util, pressed: pressed, accent: Self.xboxGreen, scale: geom.scale)
+            drawCapsule(in: ctx, control: capsule, pressed: pressed, accent: accent, scale: geom.scale)
         }
 
         ctx.endTransparencyLayer()

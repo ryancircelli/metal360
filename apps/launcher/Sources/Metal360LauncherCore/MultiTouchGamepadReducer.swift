@@ -139,17 +139,27 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
     public let rightShoulder: TouchCapsuleControl
     public let rightTrigger: TouchCapsuleControl
     public let centerButtons: [TouchCapsuleControl]
+    /// Control labels / `TouchControlID`s that are neither drawn nor hit-tested.
+    public let hiddenControls: Set<String>
 
+    /// Visible triggers, shoulders, and utility pills.
     public var allCapsules: [TouchCapsuleControl] {
-        [leftTrigger, leftShoulder, rightShoulder, rightTrigger] + centerButtons
+        ([leftTrigger, leftShoulder, rightShoulder, rightTrigger] + centerButtons).filter { !hiddenControls.contains($0.label) }
+    }
+
+    public func isVisible(_ id: String) -> Bool {
+        !hiddenControls.contains(id)
     }
 
     public init(
         canvasSize: CGSize,
         safeInsets: TouchEdgeInsets = .zero,
         layout: TouchPadLayout = TouchPadLayout(),
-        deadzone: CGFloat = MultiTouchGamepadGeometry.defaultDeadzone
+        deadzone: CGFloat = MultiTouchGamepadGeometry.defaultDeadzone,
+        hiddenControls: Set<String> = [],
+        placements: [String: TouchControlPlacement] = [:]
     ) {
+        self.hiddenControls = hiddenControls
         let clampedW = max(canvasSize.width, 1)
         let clampedH = max(canvasSize.height, 1)
         self.canvasSize = CGSize(width: clampedW, height: clampedH)
@@ -182,10 +192,12 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
             marginTop: CGFloat,
             marginBottom: CGFloat
         ) -> CGPoint {
+            // Absolute placements (custom layouts/presets) win over the legacy ±0.25 anchor offsets.
             let base = Self.baseAnchor(for: cluster)
             let offset = layout.offset(for: cluster)
-            let rawX = playable.minX + playable.width * CGFloat(base.x + offset.x)
-            let rawY = playable.minY + playable.height * CGFloat(base.y + offset.y)
+            let placement = placements[cluster.rawValue]
+            let rawX = playable.minX + playable.width * CGFloat(placement?.x ?? base.x + offset.x)
+            let rawY = playable.minY + playable.height * CGFloat(placement?.y ?? base.y + offset.y)
             let minX = playable.minX + min(marginX, playable.width * 0.45)
             let maxX = playable.maxX - min(marginX, playable.width * 0.45)
             let minY = playable.minY + min(marginTop, playable.height * 0.45)
@@ -266,7 +278,7 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
                 visualRadius: faceVisualRadius,
                 hitRadius: faceHitRadius
             ),
-        ]
+        ].filter { !hiddenControls.contains($0.label) }
 
         // Wing-mounted top shoulders & triggers. Keep right shoulders clearly below the top-right HUD handle (~44pt).
         let triggerW: CGFloat = 64 * s
@@ -477,6 +489,10 @@ public struct MultiTouchGamepadReducer: Equatable, Sendable {
     public private(set) var rightStickVisualOrigin: CGPoint?
     public private(set) var rightStickKnobOffset: CGVector = .zero
 
+    /// Motion-aim deflection added on top of the touch right stick (see `GyroAimProcessor`).
+    public private(set) var gyroDeltaX: Float = 0
+    public private(set) var gyroDeltaY: Float = 0
+
     private var lastLeftStickTapTime: TimeInterval?
     private var lastRightStickTapTime: TimeInterval?
 
@@ -606,10 +622,24 @@ public struct MultiTouchGamepadReducer: Equatable, Sendable {
         touchEnded(id: id, geometry: geometry)
     }
 
+    /// Sets the gyro right-stick delta; the snapshot adds it to any touch stick input and clamps.
+    @discardableResult
+    public mutating func setGyroDelta(
+        rx: Float,
+        ry: Float,
+        geometry: MultiTouchGamepadGeometry
+    ) -> TouchReducerUpdate {
+        gyroDeltaX = rx.isFinite ? rx : 0
+        gyroDeltaY = ry.isFinite ? ry : 0
+        return recompute(geometry: geometry, forceVisualChanged: false)
+    }
+
     @discardableResult
     public mutating func cancelAll(geometry: MultiTouchGamepadGeometry) -> TouchReducerUpdate {
         let hadTouches = !activeTouches.isEmpty
         activeTouches.removeAll()
+        gyroDeltaX = 0
+        gyroDeltaY = 0
         lastLeftStickTapTime = nil
         lastRightStickTapTime = nil
         return recompute(geometry: geometry, forceVisualChanged: hadTouches)
@@ -649,19 +679,20 @@ public struct MultiTouchGamepadReducer: Equatable, Sendable {
         }
 
         // 3. D-pad capture zone (supports thumb-roll & diagonals).
-        if hypot(point.x - geometry.dpadCenter.x, point.y - geometry.dpadCenter.y) <= geometry.dpadCaptureRadius {
+        if geometry.isVisible(TouchControlID.dpad),
+           hypot(point.x - geometry.dpadCenter.x, point.y - geometry.dpadCenter.y) <= geometry.dpadCaptureRadius {
             return .dpad(current: point)
         }
 
         // 4. Left thumbstick capture zone.
-        if allowLeftStick,
+        if allowLeftStick, geometry.isVisible(TouchControlID.leftStick),
            hypot(point.x - geometry.leftStickCenter.x, point.y - geometry.leftStickCenter.y) <= geometry.stickCaptureRadius {
             let origin = geometry.thumbstickMode == .floating ? point : geometry.leftStickCenter
             return .leftStick(origin: origin, current: point, clickHeld: false)
         }
 
         // 5. Right thumbstick capture zone.
-        if allowRightStick,
+        if allowRightStick, geometry.isVisible(TouchControlID.rightStick),
            hypot(point.x - geometry.rightStickCenter.x, point.y - geometry.rightStickCenter.y) <= geometry.stickCaptureRadius {
             let origin = geometry.thumbstickMode == .floating ? point : geometry.rightStickCenter
             return .rightStick(origin: origin, current: point, clickHeld: false)
@@ -716,6 +747,9 @@ public struct MultiTouchGamepadReducer: Equatable, Sendable {
                 next.rightTrigger = 1.0
             }
         }
+
+        next.rightX = min(max(next.rightX + gyroDeltaX, -1), 1)
+        next.rightY = min(max(next.rightY + gyroDeltaY, -1), 1)
 
         snapshot = next
         leftStickVisualOrigin = nextLeftOrigin
