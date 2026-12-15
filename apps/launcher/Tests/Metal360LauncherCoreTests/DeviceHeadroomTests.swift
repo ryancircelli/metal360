@@ -55,4 +55,51 @@ final class DeviceHeadroomTests: XCTestCase {
         XCTAssertTrue(rows[3].hasPrefix("BBBB0002") && rows[3].contains("1500") && rows[3].hasSuffix(HeadroomVerdict.needsAOT.rawValue))
         XCTAssertNil(HeadroomReport.summaryTable(logTexts: ["nothing"]))
     }
+
+    func testMachSamplingIsSlowAndLogsEverySample() {
+        XCTAssertEqual(DeviceHeadroomMonitor.sampleInterval, 5.0)
+        XCTAssertEqual(DeviceHeadroomMonitor.logEverySamples, 1)
+    }
+
+    func testMonitorSamplesOffTheMainThread() {
+        let sampled = expectation(description: "sample")
+        sampled.assertForOverFulfill = false
+        let onMain = LockedFlag()
+        let monitor = DeviceHeadroomMonitor(titleID: "T", diagnostics: nil, interval: 0.02) { _ in
+            if Thread.isMainThread { onMain.set() }
+            sampled.fulfill()
+        }
+        monitor.start()
+        wait(for: [sampled], timeout: 5)
+        monitor.stop()
+        XCTAssertFalse(onMain.value)
+    }
+
+    func testQuickResumeBackoffDoublesAndResets() {
+        var b = QuickResumeBackoff(baseCooldown: 120)
+        XCTAssertTrue(b.allows(now: 0))
+        b.recordFailure(now: 100)
+        XCTAssertFalse(b.allows(now: 219))
+        XCTAssertTrue(b.allows(now: 220))
+        b.recordFailure(now: 220)
+        XCTAssertFalse(b.allows(now: 459))
+        XCTAssertTrue(b.allows(now: 460))
+        for _ in 0..<10 { b.recordFailure(now: 1000) }
+        XCTAssertFalse(b.allows(now: 1599))
+        XCTAssertTrue(b.allows(now: 1600), "cooldown is capped at 10 minutes")
+        b.recordSuccess()
+        XCTAssertTrue(b.allows(now: 1000))
+    }
+
+    func testQuickResumeCaptureTimeoutLeavesBackgroundBudget() {
+        XCTAssertLessThanOrEqual(IOSGameSessionController.quickResumeCaptureTimeout, 5)
+        XCTAssertGreaterThan(IOSGameSessionController.quickResumeRetryCooldown, 60)
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    func set() { lock.lock(); flag = true; lock.unlock() }
 }

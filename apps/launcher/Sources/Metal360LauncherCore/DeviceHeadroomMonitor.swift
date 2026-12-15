@@ -57,20 +57,31 @@ public struct HeadroomSessionStats: Equatable, Sendable {
     }
 }
 
-/// Samples device headroom once per second while a title runs (Mach + Foundation only, no private APIs).
+/// Samples device headroom every 5 s while a title runs (Mach + Foundation only, no private APIs).
+///
+/// Each sample walks every thread of the process with `task_threads` + `thread_info` (30+ Mach traps), so it runs on a
+/// background-QoS queue at a slow cadence. The 1 Hz FPS pill does not depend on it (see `IOSGameSessionController`).
 public final class DeviceHeadroomMonitor: @unchecked Sendable {
-    public static let sampleInterval: TimeInterval = 1.0
-    public static let logEverySamples = 5
+    public static let sampleInterval: TimeInterval = 5.0
+    /// One `[headroom]` log line per sample, so the diagnostics log keeps its old ~5 s line cadence.
+    public static let logEverySamples = 1
 
     private let titleID: String
     private let diagnostics: DiagnosticLogStore?
     private let onSample: (@Sendable (HeadroomSample) -> Void)?
-    private let queue = DispatchQueue(label: "metal360.headroom", qos: .utility)
+    private let interval: TimeInterval
+    private let queue = DispatchQueue(label: "metal360.headroom", qos: .background)
     private var timer: DispatchSourceTimer?
     private var stats = HeadroomSessionStats()
 
-    public init(titleID: String, diagnostics: DiagnosticLogStore?, onSample: (@Sendable (HeadroomSample) -> Void)? = nil) {
+    public init(
+        titleID: String,
+        diagnostics: DiagnosticLogStore?,
+        interval: TimeInterval = DeviceHeadroomMonitor.sampleInterval,
+        onSample: (@Sendable (HeadroomSample) -> Void)? = nil
+    ) {
         self.titleID = titleID
+        self.interval = max(0.01, interval)
         self.diagnostics = diagnostics
         self.onSample = onSample
     }
@@ -84,7 +95,7 @@ public final class DeviceHeadroomMonitor: @unchecked Sendable {
             guard timer == nil else { return }
             stats = HeadroomSessionStats()
             let t = DispatchSource.makeTimerSource(queue: queue)
-            t.schedule(deadline: .now() + Self.sampleInterval, repeating: Self.sampleInterval, leeway: .milliseconds(100))
+            t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(Int(min(500, interval * 100))))
             t.setEventHandler { [weak self] in self?.tick() }
             timer = t
             t.resume()

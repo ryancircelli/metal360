@@ -500,7 +500,7 @@ public struct GameHostView: View {
 }
 
 /// Top-left HUD pills, split in two rows (see `GameHostView`). Observes only `session.hud`, so shader polls and 1 Hz
-/// headroom ticks redraw this view alone and never re-evaluate `GameHostView` or its touch overlay.
+/// FPS ticks redraw this view alone and never re-evaluate `GameHostView` or its touch overlay.
 private struct GameHUDPills: View {
     enum Row { case status, notices }
 

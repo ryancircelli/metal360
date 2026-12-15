@@ -101,7 +101,7 @@ public final class IOSGameSessionController: ObservableObject {
     /// Watchdog timeout before falling back to `_exit(0)` if a title ignores `rex_ios_request_shutdown()`.
     public nonisolated static let defaultShutdownWatchdogTimeout: TimeInterval = 5.0
 
-    /// Fast-changing HUD values (shader progress polls, 1 Hz headroom). They live in their own object so only the
+    /// Fast-changing HUD values (shader progress polls, 1 Hz FPS). They live in their own object so only the
     /// small HUD view observing it redraws on each tick, not the whole game host and its touch overlay.
     @MainActor
     public final class HUDState: ObservableObject {
@@ -115,9 +115,9 @@ public final class IOSGameSessionController: ObservableObject {
         @Published public fileprivate(set) var shaderWarmingProgress: Double?
         /// Count of shader/pipeline compilation events observed in the active session.
         @Published public fileprivate(set) var compiledShaderEventCount: Int = 0
-        /// Latest universal-VM headroom multiplier (nil until the first 1 s sample); drives the HUD pill.
+        /// Latest universal-VM headroom multiplier (nil until the first 5 s Mach sample).
         @Published public fileprivate(set) var vmHeadroom: Double?
-        /// Latest `rex_runtime_get_fps` reading (nil when the engine does not export it); polled on the same 1 Hz tick.
+        /// Latest `rex_runtime_get_fps` reading (nil when the engine does not export it); polled at 1 Hz by `startFpsPoll`.
         @Published public fileprivate(set) var fpsTelemetry: LiveFpsTelemetry?
         /// Short status line (e.g. "State Saved"); clears itself after 2 seconds.
         @Published public private(set) var toast: String?
@@ -171,9 +171,15 @@ public final class IOSGameSessionController: ObservableObject {
     public var onCleanInAppQuit: (() -> Void)?
     /// Reads the Quick Resume setting at the moment the app backgrounds (the launcher wires it to `LauncherSettings`).
     public var isQuickResumeEnabled: () -> Bool = { true }
-    /// Longest the app keeps itself awake in the background for a Quick Resume capture; iOS allows about 30 s.
-    public nonisolated static let quickResumeCaptureTimeout: TimeInterval = 10
+    /// Longest the engine pause waits for a Quick Resume capture; iOS allows about 30 s of background time in total,
+    /// so a slow capture must not eat all of it. After this the pause is sent and the background task ends.
+    public nonisolated static let quickResumeCaptureTimeout: TimeInterval = 5
+    /// Pause after a failed or timed-out capture before the next automatic (background) capture is tried.
+    public nonisolated static let quickResumeRetryCooldown: TimeInterval = 120
+    var quickResumeBackoff = QuickResumeBackoff(baseCooldown: IOSGameSessionController.quickResumeRetryCooldown)
     private var isQuickResumeCapturing = false
+    /// The current capture already counted as a failure because it outran `quickResumeCaptureTimeout`.
+    private var quickResumeTimedOut = false
     /// The app left the foreground during a Quick Resume capture; the engine pause is sent when it ends or times out.
     private var isPauseAwaitingCapture = false
     private var quickResumeTimeoutTask: Task<Void, Never>?
@@ -196,6 +202,7 @@ public final class IOSGameSessionController: ObservableObject {
     private var isShaderSeedWarming = false
     private var shaderHideTask: Task<Void, Never>?
     private var shaderPollTask: Task<Void, Never>?
+    private var fpsPollTask: Task<Void, Never>?
     private var shutdownWatchdogTask: Task<Void, Never>?
 
     public nonisolated static func defaultTerminateProcess() {
@@ -290,7 +297,13 @@ public final class IOSGameSessionController: ObservableObject {
             diag?.log("quick resume skipped: engine reports save points unavailable", category: "saves")
             return false
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard quickResumeBackoff.allows(now: now) else {
+            diag?.log("quick resume skipped: backing off after an earlier failed capture", category: "saves")
+            return false
+        }
         isQuickResumeCapturing = true
+        quickResumeTimedOut = false
         beginQuickResumeBackgroundTask()
         let store = QuickResumeStore(supportRoot: plan.supportURL.deletingLastPathComponent())
         let bridge = self.bridge
@@ -298,6 +311,7 @@ public final class IOSGameSessionController: ObservableObject {
         let started = ProcessInfo.processInfo.systemUptime
         Thread.detachNewThread { [weak self] in
             let result = store.capture(titleKey: titleKey, gameID: gameID, displayName: name) { bridge.captureSavepoint(to: $0) }
+            let succeeded = (try? result.get()) != nil
             let seconds = String(format: "%.2f", ProcessInfo.processInfo.systemUptime - started)
             switch result {
             case .success: diag?.log("quick resume saved for \(gameID) in \(seconds)s", category: "saves")
@@ -306,6 +320,11 @@ public final class IOSGameSessionController: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.isQuickResumeCapturing = false
+                    if succeeded {
+                        self?.quickResumeBackoff.recordSuccess()
+                    } else if self?.quickResumeTimedOut == false {
+                        self?.quickResumeBackoff.recordFailure(now: ProcessInfo.processInfo.systemUptime)
+                    }
                     self?.pauseAfterCapture()
                     self?.endQuickResumeBackgroundTask()
                 }
@@ -313,9 +332,14 @@ public final class IOSGameSessionController: ObservableObject {
         }
         quickResumeTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.quickResumeCaptureTimeout * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.pauseAfterCapture()
-            self?.endQuickResumeBackgroundTask()
+            guard !Task.isCancelled, let self else { return }
+            if self.isQuickResumeCapturing {
+                self.quickResumeTimedOut = true
+                self.quickResumeBackoff.recordFailure(now: ProcessInfo.processInfo.systemUptime)
+                self.diagnostics?.log("quick resume capture still running after \(Int(Self.quickResumeCaptureTimeout))s; pausing engine anyway", category: "saves")
+            }
+            self.pauseAfterCapture()
+            self.endQuickResumeBackgroundTask()
         }
         return true
     }
@@ -524,6 +548,26 @@ public final class IOSGameSessionController: ObservableObject {
         }
     }
 
+    /// Reads the engine's 32-byte FPS struct once a second on the main actor, entirely independent of the Mach headroom
+    /// sampler. The HUD is only touched when the reading changed, so an idle pill never redraws.
+    private func startFpsPoll() {
+        fpsPollTask?.cancel()
+        fpsPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self, self.isRunning else { break }
+                let fps = self.bridge.liveFpsTelemetry()
+                if fps != self.hud.fpsTelemetry { self.hud.fpsTelemetry = fps }
+            }
+        }
+    }
+
+    private func stopFpsPoll() {
+        fpsPollTask?.cancel()
+        fpsPollTask = nil
+        hud.fpsTelemetry = nil
+    }
+
     private func stopShaderCompileMonitor() {
         shaderHideTask?.cancel()
         shaderHideTask = nil
@@ -710,6 +754,7 @@ public final class IOSGameSessionController: ObservableObject {
         try? FileManager.default.createDirectory(at: plan.savepointsURL, withIntermediateDirectories: true)
 
         titleStarted = true
+        quickResumeBackoff.reset()
         isShuttingDown = false
         cancelShutdownWatchdog()
         compiledShaderEventCount = 0
@@ -737,11 +782,12 @@ public final class IOSGameSessionController: ObservableObject {
         // Capture every rexglue / Metal / SDL3 stdout+stderr line while the title runs.
         diag?.beginOutputCapture()
         startShaderCompileMonitor()
+        startFpsPoll()
         let headroom = DeviceHeadroomMonitor(titleID: gameID, diagnostics: diag) { [weak self] sample in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.vmHeadroom = sample.vmHeadroomMultiplier
-                    self?.hud.fpsTelemetry = bridge.liveFpsTelemetry()
+                    guard let self, self.vmHeadroom != sample.vmHeadroomMultiplier else { return }
+                    self.vmHeadroom = sample.vmHeadroomMultiplier
                 }
             }
         }
@@ -819,7 +865,7 @@ public final class IOSGameSessionController: ObservableObject {
                     self.headroomMonitor?.stop()
                     self.headroomMonitor = nil
                     self.vmHeadroom = nil
-                    self.hud.fpsTelemetry = nil
+                    self.stopFpsPoll()
                     if unlockSession {
                         self.titleStarted = false
                     }
@@ -889,5 +935,32 @@ public final class IOSGameSessionController: ObservableObject {
         argv[arguments.count] = nil
         // argv is intentionally leaked: the runtime may retain pointers into it for its lifetime.
         return entry(Int32(arguments.count), argv)
+    }
+}
+
+/// Spaces out automatic Quick Resume captures after a failure so a title that cannot capture is not retried (and its
+/// engine stalled) on every background. The cooldown doubles per consecutive failure, up to `maxCooldown`.
+struct QuickResumeBackoff: Equatable {
+    var baseCooldown: TimeInterval
+    var maxCooldown: TimeInterval = 600
+    private(set) var consecutiveFailures = 0
+    private var lastFailure: TimeInterval?
+
+    func allows(now: TimeInterval) -> Bool {
+        guard let lastFailure else { return true }
+        let cooldown = min(maxCooldown, baseCooldown * Double(1 << min(consecutiveFailures - 1, 20)))
+        return now - lastFailure >= cooldown
+    }
+
+    mutating func recordFailure(now: TimeInterval) {
+        consecutiveFailures += 1
+        lastFailure = now
+    }
+
+    mutating func recordSuccess() { reset() }
+
+    mutating func reset() {
+        consecutiveFailures = 0
+        lastFailure = nil
     }
 }
