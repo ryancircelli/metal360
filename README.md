@@ -146,7 +146,7 @@ See [docs/M360-FORMAT.md](docs/M360-FORMAT.md) for the full binary specification
 apps/launcher/scripts/build_macos_app.sh ~/Applications/Metal360.app
 ```
 
-This builds the native SwiftUI `Metal360.app` launcher, generates its procedural `AppIcon.icns`, and ad-hoc signs the bundle. It automatically discovers your built `.app` titles, `.m360` archives, and `.rexsp` savepoints.
+This builds the native SwiftUI `Metal360.app` launcher, builds its `AppIcon.icns` from the shared app icon, and ad-hoc signs the bundle. It automatically discovers your built `.app` titles, `.m360` archives, and `.rexsp` savepoints.
 
 ### 4. Build & Install the iOS Launcher IPA (Zero JIT)
 

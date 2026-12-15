@@ -38,3 +38,15 @@ path = "packages/bo2-plain/native/src/zombies_mods.cpp"
 rule = "S008"
 sha256 = "6779210a601b72ca61000406da5da8d37bf6f4d9c3435793e8453b6321fbb286"
 reason = "Refactored handwritten Zombies script-mod hook using core TryReplaceGuestAsset (our own work). Its single original-function reference is required by the v0.11 hook API; no generated instructions or game bytes."
+
+[[allow]]
+path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+rule = "S009"
+sha256 = "23480b00b4f5179cc7dfa40744dfaf70521e18afca5dcb19651327ada596cd7f"
+reason = "Metal360's own app icon, rendered by apps/launcher/scripts/generate_app_icon.py (output is bit-identical); no game art."
+
+[[allow]]
+path = "apps/launcher/scripts/icon-studio.hdr"
+rule = "S007"
+sha256 = "2243ac7b3418e0f4ade3a39ebf29856e6c581134ce8e557d9e6464ff15459513"
+reason = "Poly Haven photo_studio_loft_hall HDR environment map, CC0 1.0; lights the app icon render (see NOTICE)."

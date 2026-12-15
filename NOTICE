@@ -76,3 +76,9 @@ libusb-1.0 (LGPL-2.1-or-later), copied unmodified from the builder's Homebrew as
 dynamic library (Contents/MacOS/libusb-1.0.dylib) so SDL can drive Xbox 360 wireless receivers.
 Source: https://github.com/libusb/libusb. The Vulkan loader and MoltenVK (Apache-2.0) are copied
 the same way when the build has no vulkan/ folder.
+
+== App icon studio lighting (apps/launcher/scripts/icon-studio.hdr) ==
+"Photo Studio Loft Hall" HDR environment map by Poly Haven
+(https://polyhaven.com/a/photo_studio_loft_hall), CC0 1.0 (public domain).
+Used only by scripts/generate_app_icon.py to light the app icon; not shipped
+in any app. Credit given as a courtesy.

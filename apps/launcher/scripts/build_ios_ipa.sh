@@ -9,17 +9,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCHER_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 IOS_DIR="$LAUNCHER_DIR/ios"
 XCODEPROJ="$IOS_DIR/Metal360Launcher.xcodeproj"
-ICON_PATH="$IOS_DIR/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 
 OUT_IPA="${1:-${TMPDIR:-/tmp}/metal360/launcher/Metal360Launcher.ipa}"
 BUILD_ROOT="${METAL360_IOS_BUILD_ROOT:-$LAUNCHER_DIR/.build/ios-ipa}"
 DERIVED_DATA="$BUILD_ROOT/DerivedData"
 STAGE_DIR="$BUILD_ROOT/stage"
-
-if [[ ! -f "$ICON_PATH" ]]; then
-    echo "==> Generating procedural 1024x1024 AppIcon.png..."
-    python3 "$SCRIPT_DIR/generate_app_icon.py" "$ICON_PATH"
-fi
 
 echo "==> Building unsigned Metal360Launcher.app (Release, iphoneos, arm64)..."
 rm -rf "$STAGE_DIR"

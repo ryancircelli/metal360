@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: 0BSD
 # Build and package a self-contained, ad-hoc signed macOS Metal360.app console
-# launcher bundle from the Metal360Launcher Swift package. Zero committed binary
-# assets: AppIcon.icns is generated procedurally from generate_app_icon.py via
-# sips + iconutil.
+# launcher bundle from the Metal360Launcher Swift package. AppIcon.icns is made
+# with sips + iconutil from the same 1024x1024 AppIcon.png the iOS app uses
+# (scripts/generate_app_icon.py regenerates that PNG).
 
 set -euo pipefail
 
@@ -49,14 +49,12 @@ STAGE_APP="$STAGE_DIR/Metal360.app"
 CONTENTS_DIR="$STAGE_APP/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
-ICON_MASTER_PNG="$BUILD_ROOT/AppIcon-1024.png"
+ICON_MASTER_PNG="$LAUNCHER_DIR/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 ICONSET_DIR="$BUILD_ROOT/AppIcon.iconset"
 
-echo "==> Generating procedural AppIcon.icns..."
+echo "==> Building AppIcon.icns..."
 rm -rf "$STAGE_DIR" "$ICONSET_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$ICONSET_DIR" "$(dirname "$OUT_APP")"
-
-run_quiet python3 "$SCRIPT_DIR/generate_app_icon.py" "$ICON_MASTER_PNG"
 
 for spec in \
     "16:icon_16x16.png" \
