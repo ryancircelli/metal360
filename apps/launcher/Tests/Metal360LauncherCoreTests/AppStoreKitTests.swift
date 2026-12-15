@@ -37,8 +37,12 @@ final class AppStoreKitTests: XCTestCase {
         XCTAssertThrowsError(try b.pushArguments())
         b.output = URL(fileURLWithPath: "/o/game.m360")
         XCTAssertEqual(try b.pushArguments(), ["push", "/o/game.m360"])
-        b.host = " 192.168.1.5 "
-        XCTAssertEqual(try b.pushArguments(), ["push", "/o/game.m360", "--host", "192.168.1.5"])
+        b.host = " 192.168.1.5:8765 "
+        XCTAssertEqual(try b.pushArguments(), ["push", "/o/game.m360", "--host", "192.168.1.5:8765"])
+        b.pin = " 4821 "
+        XCTAssertEqual(try b.pushArguments(), ["push", "/o/game.m360", "--host", "192.168.1.5:8765", "--pin", "4821"])
+        b.host = ""
+        XCTAssertEqual(try b.pushArguments(), ["push", "/o/game.m360", "--pin", "4821"])
     }
 
     func testStagingStripsSystemUpdate() throws {
@@ -54,5 +58,15 @@ final class AppStoreKitTests: XCTestCase {
         b.stripSystemUpdate = false
         XCTAssertNil(try b.stageGameDir(in: root))
         XCTAssertEqual(b.stagedEntries(of: ["a", "$SystemUpdate"]), ["a", "$SystemUpdate"])
+    }
+
+    func testAcknowledgementsCoverLGPLComponentsAndAreClean() {
+        let names = OpenSourceNotices.components.map(\.name)
+        XCTAssertEqual(Set(names).count, names.count)
+        for lgpl in ["FFmpeg", "libmspack"] {
+            XCTAssertTrue(OpenSourceNotices.components.contains { $0.name == lgpl && $0.license.hasPrefix("LGPL-2.1") })
+        }
+        XCTAssertTrue(OpenSourceNotices.components.allSatisfy { $0.url.scheme == "https" })
+        XCTAssertEqual(OpenSourceNotices.components.flatMap { AppStoreCompliance.trademarkHits(in: $0.name) }, [])
     }
 }

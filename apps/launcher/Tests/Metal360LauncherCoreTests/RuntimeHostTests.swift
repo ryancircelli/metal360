@@ -162,8 +162,20 @@ private let fakeRunTitle: RexIOSRunTitleFunction = { argc, argv in
 
 nonisolated(unsafe) private var fakeBackgroundedCalls: [Bool] = []
 nonisolated(unsafe) private var fakeBlockedTitleGate = DispatchSemaphore(value: 0)
+/// Capture and pause calls in the order the engine saw them.
+nonisolated(unsafe) private var fakeLifecycleOrder: [String] = []
 private let fakeSetBackgrounded: Metal360RuntimeBridge.IOSSetBackgroundedFunction = { flag in
-    fakeABILock.withLock { fakeBackgroundedCalls.append(flag) }
+    fakeABILock.withLock { fakeBackgroundedCalls.append(flag); fakeLifecycleOrder.append("backgrounded:\(flag)") }
+}
+private let fakeSavepointAvailable: Metal360RuntimeBridge.SavepointIsAvailableFunction = { 1 }
+private let fakeSavepointCapture: Metal360RuntimeBridge.SavepointCaptureFunction = { path, _, _ in
+    // Like the engine: a capture after the pause is refused with -5.
+    let refused = fakeABILock.withLock { () -> Bool in
+        fakeLifecycleOrder.append("capture")
+        return fakeBackgroundedCalls.last == true
+    }
+    guard !refused, let path else { return -5 }
+    return FileManager.default.createFile(atPath: String(cString: path), contents: Data("REXSP".utf8)) ? 0 : -1
 }
 private let fakeRunTitleBlocked: RexIOSRunTitleFunction = { _, _ in
     fakeBlockedTitleGate.wait()
@@ -729,6 +741,51 @@ final class RuntimeHostTests: XCTestCase {
         for _ in 0..<200 where session.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(calls(), [true, false, true, false], "the title never ends while the engine is paused")
         XCTAssertFalse(session.isBackgroundPauseActive)
+    }
+
+    @MainActor
+    func testQuickResumeCaptureRunsBeforeEnginePause() async throws {
+        let layout = try makeLayout()
+        try writeSyntheticM360(
+            to: layout.assetsRootURL.appendingPathComponent("nfsmw.m360"),
+            gameID: "nfsmw",
+            titleID: "454107D9",
+            displayName: "Need for Speed: Most Wanted",
+            entries: [("game", "default.xex", Data("XEX2".utf8))]
+        )
+        let plan = try IOSGameLaunchPlanner(layout: layout).plan(for: try XCTUnwrap(scan(layout).first))
+        let resolver = FakeResolver()
+        resolver.symbols = FakeResolver.touchABI()
+        resolver.symbols[Metal360RuntimeSymbol.iosSetBackgrounded] = unsafeBitCast(fakeSetBackgrounded, to: UnsafeMutableRawPointer.self)
+        resolver.symbols[Metal360RuntimeSymbol.savepointIsAvailable] = unsafeBitCast(fakeSavepointAvailable, to: UnsafeMutableRawPointer.self)
+        resolver.symbols[Metal360RuntimeSymbol.savepointCapture] = unsafeBitCast(fakeSavepointCapture, to: UnsafeMutableRawPointer.self)
+        fakeABILock.withLock { fakeBackgroundedCalls = []; fakeLifecycleOrder = [] }
+        fakeBlockedTitleGate = DispatchSemaphore(value: 0)
+        func order() -> [String] { fakeABILock.withLock { fakeLifecycleOrder } }
+
+        let session = IOSGameSessionController(
+            bridge: Metal360RuntimeBridge(resolver: resolver), loader: BlockedTitleLoader(),
+            diagnostics: nil, startupFailureWindow: 0)
+        try session.start(plan)
+        XCTAssertTrue(session.bridge.isSavepointCaptureAvailable)
+
+        // Quick Resume on: capture first, then pause right after it returns (resign + background is one capture).
+        session.handleLifecycle(.willResignActive)
+        session.handleLifecycle(.didEnterBackground)
+        XCTAssertFalse(session.isBackgroundPauseActive, "the engine keeps running until the capture returns")
+        for _ in 0..<300 where !session.isBackgroundPauseActive { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(order(), ["capture", "backgrounded:true"])
+
+        // Quick Resume off: the pause is immediate and nothing is captured.
+        session.handleLifecycle(.didBecomeActive)
+        session.isQuickResumeEnabled = { false }
+        session.handleLifecycle(.willResignActive)
+        XCTAssertTrue(session.isBackgroundPauseActive)
+        XCTAssertEqual(order(), ["capture", "backgrounded:true", "backgrounded:false", "backgrounded:true"])
+
+        session.handleLifecycle(.didBecomeActive)
+        fakeBlockedTitleGate.signal()
+        for _ in 0..<200 where session.isRunning { try await Task.sleep(nanoseconds: 10_000_000) }
     }
 
     @MainActor

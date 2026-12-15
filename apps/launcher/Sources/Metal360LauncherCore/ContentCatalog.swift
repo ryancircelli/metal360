@@ -36,9 +36,11 @@ public struct ContentCatalog: Equatable, Sendable {
         return ContentCatalog(titles: Dictionary(uniqueKeysWithValues: file.titles.map { ($0.key.uppercased(), $0.value) }))
     }
 
-    /// The catalog shipped inside the module bundle; `nil` if the resource is missing or malformed.
+    /// The catalog shipped inside the module bundle; `nil` if the resource is missing or malformed, and always
+    /// `nil` in the App Store build (which ships without it), so the library starts empty.
     public static let bundled: ContentCatalog? = {
-        guard let url = Bundle.module.url(forResource: "content-catalog", withExtension: "json"),
+        guard AppStoreCompliance.allowsBundledCatalogAndCoverArt,
+              let url = Bundle.module.url(forResource: "content-catalog", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return nil }
         return try? decode(data)
     }()

@@ -21,7 +21,7 @@ public enum TouchLayoutPreset: String, CaseIterable, Identifiable, Codable, Send
 
     public var displayName: String {
         switch self {
-        case .standardXbox: return "Standard Xbox"
+        case .standardXbox: return "Standard"
         case .arcadeOneHanded: return "Arcade / Peggle (1-Handed)"
         case .racing: return "Racing"
         case .minimal: return "Minimal"

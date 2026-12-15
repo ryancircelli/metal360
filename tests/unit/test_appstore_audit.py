@@ -66,6 +66,33 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(r["PrivacyInfo.xcprivacy (IPA)"], audit.FAIL)
         self.assertEqual(r["Entitlements (IPA)"], audit.FAIL)
 
+    def test_unsigned_ipa_skips_entitlements_but_signed_one_needs_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            ipa = Path(d) / "u.ipa"
+            with zipfile.ZipFile(ipa, "w") as z:
+                z.writestr("Payload/A.app/Info.plist", plistlib.dumps(GOOD_INFO))
+            r = {c.name: c.status for c in audit.ipa_checks(ipa)}
+            self.assertEqual(r["Entitlements (IPA)"], audit.SKIP)
+            with zipfile.ZipFile(ipa, "a") as z:
+                z.writestr("Payload/A.app/_CodeSignature/CodeResources", b"x")
+            r = {c.name: c.status for c in audit.ipa_checks(ipa)}
+            self.assertEqual(r["Entitlements (IPA)"], audit.FAIL)
+        self.assertEqual(self.run_ipa(ents={k: False for k in audit.REQUIRED_ENTITLEMENTS})["Entitlements (IPA)"], audit.FAIL)
+
+    def test_shipped_repo_passes_every_check(self):
+        self.assertEqual({c.name: c.status for c in audit.repo_checks(REPO) if c.status != audit.PASS}, {})
+
+    def test_arbitrary_loads_fail_and_local_networking_passes(self):
+        ats = {"NSAllowsArbitraryLoads": True, "NSAllowsLocalNetworking": True}
+        self.assertEqual(self.run_ipa(info={**GOOD_INFO, "NSAppTransportSecurity": ats})["App Transport Security (IPA)"], audit.FAIL)
+        ats = {"NSAllowsLocalNetworking": True}
+        self.assertEqual(self.run_ipa(info={**GOOD_INFO, "NSAppTransportSecurity": ats})["App Transport Security (IPA)"], audit.PASS)
+
+    def test_loose_dylibs_in_frameworks_fail(self):
+        key = "Frameworks are .framework bundles (IPA)"
+        self.assertEqual(self.run_ipa(extra={"Frameworks/librexbase.dylib": b"x"})[key], audit.FAIL)
+        self.assertEqual(self.run_ipa(extra={"Frameworks/rexbase.framework/rexbase": b"x"})[key], audit.PASS)
+
     def test_tracking_true_fails(self):
         self.assertEqual(self.run_ipa(privacy={**GOOD_PRIVACY, "NSPrivacyTracking": True})["PrivacyInfo.xcprivacy (IPA)"], audit.FAIL)
 

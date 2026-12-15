@@ -133,7 +133,9 @@ public final class IOSGameSessionController: ObservableObject {
         }
     }
 
-    @Published public private(set) var state: State = .idle
+    @Published public private(set) var state: State = .idle {
+        didSet { bridge.isTitleRunning = isRunning }
+    }
     @Published public private(set) var activePlan: IOSGameLaunchPlan?
     /// `true` while waiting for `rex_ios_request_shutdown()` to unwind the running title cleanly.
     @Published public private(set) var isShuttingDown: Bool = false
@@ -172,6 +174,8 @@ public final class IOSGameSessionController: ObservableObject {
     /// Longest the app keeps itself awake in the background for a Quick Resume capture; iOS allows about 30 s.
     public nonisolated static let quickResumeCaptureTimeout: TimeInterval = 10
     private var isQuickResumeCapturing = false
+    /// The app left the foreground during a Quick Resume capture; the engine pause is sent when it ends or times out.
+    private var isPauseAwaitingCapture = false
     private var quickResumeTimeoutTask: Task<Void, Never>?
     #if canImport(UIKit) && !os(watchOS)
     private var quickResumeBackgroundTask = UIBackgroundTaskIdentifier.invalid
@@ -243,27 +247,48 @@ public final class IOSGameSessionController: ObservableObject {
 
     /// Pauses the engine's Metal work while a title runs and the app is not active; resumes it when the app is
     /// active again. A no-op on engines without `rex_ios_set_backgrounded`.
+    ///
+    /// Quick Resume is captured first: the engine refuses a capture once it is backgrounded (it must flush the
+    /// open Metal command buffer), so the pause is sent right after the capture returns, or after
+    /// `quickResumeCaptureTimeout` at the latest. With Quick Resume off or unavailable the pause is immediate.
     public func handleLifecycle(_ event: IOSAppLifecycleEvent) {
         switch event {
         case .willResignActive, .didEnterBackground:
-            if event == .didEnterBackground { captureQuickResume() }
-            guard isRunning, !isShuttingDown, !isBackgroundPauseActive, bridge.hasBackgroundedHook else { return }
-            isBackgroundPauseActive = bridge.setBackgrounded(true)
-            if isBackgroundPauseActive { diagnostics?.log("app inactive: engine background pause on", category: "session") }
+            if isPauseAwaitingCapture { return }
+            // A capture still inside its time cap (an earlier one may have hung past it) holds the pause back.
+            if captureQuickResume() || (isQuickResumeCapturing && quickResumeTimeoutTask != nil) {
+                isPauseAwaitingCapture = true
+                return
+            }
+            pauseEngine()
         case .didBecomeActive:
+            isPauseAwaitingCapture = false
             clearBackgroundPause()
         }
     }
 
+    private func pauseEngine() {
+        guard isRunning, !isShuttingDown, !isBackgroundPauseActive, bridge.hasBackgroundedHook else { return }
+        isBackgroundPauseActive = bridge.setBackgrounded(true)
+        if isBackgroundPauseActive { diagnostics?.log("app inactive: engine background pause on", category: "session") }
+    }
+
+    /// Sends the pause that waited for a Quick Resume capture (unless the app came back first).
+    private func pauseAfterCapture() {
+        guard isPauseAwaitingCapture else { return }
+        isPauseAwaitingCapture = false
+        pauseEngine()
+    }
+
     /// Saves the running title to its Quick Resume slot off the main thread, inside a background task that ends on
     /// completion or after `quickResumeCaptureTimeout`, whichever is first, so iOS never kills the app for it.
-    private func captureQuickResume() {
-        guard isQuickResumeEnabled(), isRunning, !isShuttingDown, !isQuickResumeCapturing, let plan = activePlan else { return }
+    /// Returns `true` when a capture started.
+    private func captureQuickResume() -> Bool {
+        guard isQuickResumeEnabled(), isRunning, !isShuttingDown, !isQuickResumeCapturing, let plan = activePlan else { return false }
         let diag = diagnostics
-        // The engine answers 0 on iOS until it supports save points there; then this starts working unchanged.
         guard bridge.isSavepointCaptureAvailable else {
             diag?.log("quick resume skipped: engine reports save points unavailable", category: "saves")
-            return
+            return false
         }
         isQuickResumeCapturing = true
         beginQuickResumeBackgroundTask()
@@ -281,14 +306,18 @@ public final class IOSGameSessionController: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.isQuickResumeCapturing = false
+                    self?.pauseAfterCapture()
                     self?.endQuickResumeBackgroundTask()
                 }
             }
         }
         quickResumeTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.quickResumeCaptureTimeout * 1_000_000_000))
-            if !Task.isCancelled { self?.endQuickResumeBackgroundTask() }
+            guard !Task.isCancelled else { return }
+            self?.pauseAfterCapture()
+            self?.endQuickResumeBackgroundTask()
         }
+        return true
     }
 
     private func beginQuickResumeBackgroundTask() {

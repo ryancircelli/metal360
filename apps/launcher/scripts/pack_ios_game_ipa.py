@@ -35,6 +35,11 @@ Universal mode (--universal-vm) packs the engine only, with no libgame_*.dylib: 
 zero-JIT interpreter (librexppc-vm.dylib) through the launcher's default Auto execution mode. Output defaults to
 Metal360-Universal.ipa.
 
+App Store mode (--universal-vm --app-store) also drops the bundled title catalog (content-catalog.json), refuses
+shader prebuilds, shader seeds, seed saves and bundled data, sets the Metal360AppStore Info.plist key (the app then
+starts with an empty library and never loads a game dylib), and verifies the bundle holds no libgame_*.dylib, .m360,
+SeedSupport/ or cover art. Output defaults to Metal360-AppStore-Universal.ipa.
+
 The null GPU and SDL3 audio backends are left out by default: no engine library links them, and on iOS the engine
 always loads rexgpu-xenos-metal (--gpu.driver=metal) and rexapu-coreaudio (audio "auto" on Apple). Pass
 --keep-fallback-backends to embed them anyway.
@@ -78,6 +83,22 @@ UNIVERSAL_VM_EXPORTS = {
     "librexbase.dylib": ["_rex_ios_set_backgrounded"],
 }
 UNIVERSAL_IPA_NAME = "Metal360-Universal.ipa"
+APP_STORE_IPA_NAME = "Metal360-AppStore-Universal.ipa"
+APP_STORE_INFO_KEY = "Metal360AppStore"
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic")
+CATALOG_RE = re.compile(r"catalog[^/]*\.json$", re.I)
+
+
+def app_store_violations(app: Path) -> list[str]:
+    """Paths inside the .app an App Store build must not ship (empty list = clean)."""
+    bad = []
+    for f in sorted(p for p in app.rglob("*") if p.is_file()):
+        rel = f.relative_to(app).as_posix()
+        if (re.search(r"(^|/)libgame_[^/]*\.dylib$", rel) or rel.endswith(".m360") or CATALOG_RE.search(rel)
+                or rel.split("/", 1)[0] in ("SeedSupport", "GameData", "GameModules", "Data", "ShaderPrebuild", "shader_seed")
+                or (rel.lower().endswith(IMAGE_EXTS) and not f.name.startswith(("AppIcon", "LaunchImage")))):
+            bad.append(rel)
+    return bad
 
 
 class PackError(Exception):
@@ -594,9 +615,14 @@ class Packer:
         embed_m360: Path | None = None,
         universal_vm: bool = False,
         keep_fallback_backends: bool = False,
+        app_store: bool = False,
     ) -> PackResult:
         if not base_ipa.is_file():
             raise PackError(f"--base-ipa not found: {base_ipa}")
+        if app_store and not universal_vm:
+            raise PackError("--app-store needs --universal-vm")
+        if app_store and (shader_specs or shader_seed_dirs or seed_specs or data_specs):
+            raise PackError("--app-store ships the engine only: no shader prebuilds, shader seeds, seed saves or bundled data")
         if universal_vm and (game_modules or standalone):
             raise PackError("--universal-vm packs no game modules and cannot be --standalone")
         if universal_vm and engine_dir is None:
@@ -756,6 +782,14 @@ class Packer:
                                                   encoding="utf-8")
 
             info["Metal360EmbeddedGames"] = ids
+            if app_store:
+                for f in sorted(p for p in app.rglob("*.json") if CATALOG_RE.search(p.name)):
+                    self.log(f"==> App Store: dropping {f.relative_to(app)}")
+                    f.unlink()
+                info[APP_STORE_INFO_KEY] = True
+                bad = app_store_violations(app)
+                if bad:
+                    raise PackError(f"--app-store: the app still holds {len(bad)} disallowed file(s): {', '.join(bad[:5])}")
             if standalone:
                 module = modules[0]
                 name = display_name or module.manifest["displayName"]
@@ -820,6 +854,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          f"(default output {UNIVERSAL_IPA_NAME})")
     ap.add_argument("--keep-fallback-backends", action="store_true",
                     help="also embed " + " and ".join(FALLBACK_BACKENDS) + " (iOS never loads them)")
+    ap.add_argument("--app-store", action="store_true",
+                    help="with --universal-vm: App Store build (no title catalog, no game content, empty library; "
+                         f"default output {APP_STORE_IPA_NAME})")
     ap.add_argument("--output", type=Path, help="output .ipa (default: next to base ipa, suffixed with game ids)")
     return ap.parse_args(argv)
 
@@ -836,7 +873,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.standalone and len(loaded) != 1:
                 raise PackError(f"--standalone needs exactly one --game-module (got {len(loaded)})")
             out_dir = args.base_ipa.parent if args.base_ipa else Path(tempfile.gettempdir()) / "metal360" / "launcher"
-            if args.universal_vm:
+            if args.app_store:
+                default_name = APP_STORE_IPA_NAME
+            elif args.universal_vm:
                 default_name = UNIVERSAL_IPA_NAME
             elif args.standalone:
                 default_name = safe_filename(args.display_name or loaded[0].manifest["displayName"]) + ".ipa"
@@ -859,6 +898,7 @@ def main(argv: list[str] | None = None) -> int:
                 embed_m360=args.embed_m360,
                 universal_vm=args.universal_vm,
                 keep_fallback_backends=args.keep_fallback_backends,
+                app_store=args.app_store,
             )
     except PackError as exc:
         print(f"error: {exc}", file=sys.stderr)

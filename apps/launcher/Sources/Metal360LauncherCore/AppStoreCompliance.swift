@@ -7,12 +7,15 @@ import Foundation
 /// An App Store build ships the engine only: an empty library until the user imports their own `.m360`,
 /// no bundled cover art / seed saves / title catalog, no `dlopen` of game modules (the Zero-JIT VM runs the
 /// imported archive), and shaders compiled on the device from the archive's `meta/shader_seed/` through the public
-/// Metal API. Policy only; the call sites that honour these flags are owned by their own files.
+/// Metal API. `pack_ios_game_ipa.py --app-store` sets the `Metal360AppStore` Info.plist key, so an IPA packed for the
+/// App Store from a regular build gets the same policy.
 public enum AppStoreCompliance {
+    public static let infoPlistKey = "Metal360AppStore"
+
     #if METAL360_APP_STORE
     public static let isAppStoreBuild = true
     #else
-    public static let isAppStoreBuild = false
+    public static let isAppStoreBuild = Bundle.main.object(forInfoDictionaryKey: infoPlistKey) as? Bool == true
     #endif
 
     /// Bundled commercial title catalog and cover art are shown only outside the App Store build.
@@ -25,6 +28,7 @@ public enum AppStoreCompliance {
     public static var allowsExternalShaderPrebuild: Bool { !isAppStoreBuild }
 
     /// Environment the engine must be launched with so these policies reach the C++ side.
+    /// Launches merge it only in the App Store build; other builds keep the engine default.
     public static var engineEnvironment: [String: String] {
         ["REX_CVAR_GPU_METAL_ALLOW_EXTERNAL_PREBUILD": allowsExternalShaderPrebuild ? "true" : "false"]
     }

@@ -949,7 +949,7 @@ public struct NXEConsoleHomeView: View {
                     badge: "CONSOLE HOME",
                     icon: "opticaldisc.fill",
                     title: "Welcome to Metal360",
-                    subtitle: "Import a retail Xbox 360 .m360 archive — routed automatically by Title ID.",
+                    subtitle: "Import your own .m360 archive — routed automatically by Title ID.",
                     actionTitle: "Import Game (.m360)",
                     actionIcon: "opticaldisc.fill",
                     isFront: isFront,
@@ -1019,7 +1019,7 @@ public struct NXEConsoleHomeView: View {
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
 
-                    Text("Auto-matches any installed game by Xbox 360 Title ID — Feather-safe copy or in-place link.")
+                    Text("Auto-matches any installed game by Title ID — Feather-safe copy or in-place link.")
                         .font(.system(size: isCompact ? 11 : 12))
                         .foregroundStyle(Color.white.opacity(0.76))
                         .lineLimit(2)

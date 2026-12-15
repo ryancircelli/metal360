@@ -96,7 +96,7 @@ public struct MultiplayerView: View {
     private var liveCard: some View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Metal360 Live (Xbox Live Matchmaking)", isOn: $client.liveEnabled)
+                Toggle("Metal360 Live (\(AppStoreCompliance.DisplayString.onlineRelay.text) Matchmaking)", isOn: $client.liveEnabled)
                     .foregroundStyle(BladesTheme.textPrimary)
                 TextField("Gamertag (letters and digits, 15 max)", text: $client.gamertag)
                     .textFieldStyle(.roundedBorder)
@@ -104,7 +104,7 @@ public struct MultiplayerView: View {
                 #if os(iOS)
                     .textInputAutocapitalization(.never)
                 #endif
-                Text("Unlocks the Xbox Live menus (Peggle Peg Party/Duel, BO1/BO2 Custom Games & Zombies, Halo 3, Gears, Forza Horizon 1, NFS) using the same Worker URL as the Internet Room.")
+                Text("Unlocks the \(AppStoreCompliance.DisplayString.onlineRelay.text) menus (Peggle Peg Party/Duel, BO1/BO2 Custom Games & Zombies, Halo 3, Gears, Forza Horizon 1, NFS) using the same Worker URL as the Internet Room.")
                     .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
                 if client.liveEnabled && session.liveAPIURL == nil {
                     Text("Enter your Worker URL on the Internet Room tab first.").font(.system(size: 11)).foregroundStyle(.red)

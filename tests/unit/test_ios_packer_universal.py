@@ -98,6 +98,36 @@ class UniversalPackerTests(PackerFixture):
         self.assertFalse(args.keep_fallback_backends)
         self.assertEqual(pack.UNIVERSAL_IPA_NAME, "Metal360-Universal.ipa")
 
+    def base_with(self, *extra: str) -> Path:
+        base = self.make_base_ipa()
+        with zipfile.ZipFile(base, "a") as zf:
+            for rel in extra:
+                zf.writestr(f"Payload/Metal360Launcher.app/{rel}", b"{}")
+        return base
+
+    def test_app_store_drops_catalog_and_marks_info_plist(self):
+        catalog = "Metal360Launcher_Metal360LauncherCore.bundle/content-catalog.json"
+        result = self.packer.pack(base_ipa=self.base_with(catalog), output=self.root / pack.APP_STORE_IPA_NAME,
+                                  engine_dir=self.make_full_engine(), game_modules=[], universal_vm=True, app_store=True)
+        app = self.unzip(result.output)
+        self.assertFalse((app / catalog).exists())
+        self.assertEqual(pack.app_store_violations(app), [])
+        with (app / "Info.plist").open("rb") as fh:
+            self.assertIs(plistlib.load(fh)[pack.APP_STORE_INFO_KEY], True)
+
+    def test_app_store_refuses_content_and_needs_universal(self):
+        eng = self.make_full_engine()
+        base = self.base_with("SeedSupport/415608C3/save", "cover.png", "AppIcon60x60@2x.png")
+        with self.assertRaisesRegex(pack.PackError, "--app-store needs --universal-vm"):
+            self.packer.pack(base_ipa=base, output=self.root / "x.ipa", engine_dir=eng, game_modules=[], app_store=True)
+        with self.assertRaisesRegex(pack.PackError, "engine only"):
+            self.packer.pack(base_ipa=base, output=self.root / "y.ipa", engine_dir=eng, game_modules=[],
+                             universal_vm=True, app_store=True, seed_specs=["415608C3=/s"])
+        with self.assertRaisesRegex(pack.PackError, "2 disallowed file.*SeedSupport/415608C3/save.*cover.png"):
+            self.packer.pack(base_ipa=base, output=self.root / "z.ipa", engine_dir=eng, game_modules=[],
+                             universal_vm=True, app_store=True)
+        self.assertTrue(pack.parse_args(["--universal-vm", "--app-store"]).app_store)
+
 
 if __name__ == "__main__":
     import unittest

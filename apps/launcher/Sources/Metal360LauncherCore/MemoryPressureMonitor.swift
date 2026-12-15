@@ -11,6 +11,9 @@ import UIKit
 public enum MemoryPressureLevel: String, Sendable {
     case warning
     case critical
+
+    /// Level passed to `rex_ios_trim_memory`.
+    public var engineLevel: Int32 { self == .critical ? 2 : 1 }
 }
 
 /// Reacts to iOS memory warnings: logs usage, asks the runtime to trim (when it exports
@@ -18,7 +21,8 @@ public enum MemoryPressureLevel: String, Sendable {
 public final class MemoryPressureMonitor: @unchecked Sendable {
     public static let shared = MemoryPressureMonitor()
 
-    private let trim: @Sendable () -> Void
+    /// Returns the bytes the engine reclaimed, or `nil` when nothing was trimmed (no game running / no hook).
+    private let trim: @Sendable (MemoryPressureLevel) -> Int?
     private let clearCaches: @Sendable () -> Void
     private let sample: @Sendable () -> HeadroomSample?
     private let log: @Sendable (String) -> Void
@@ -32,7 +36,7 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
     private var lastTrim: Date?
 
     public init(
-        trim: @escaping @Sendable () -> Void = MemoryPressureMonitor.resolveRuntimeTrim,
+        trim: @escaping @Sendable (MemoryPressureLevel) -> Int? = { Metal360RuntimeBridge.shared.trimMemory(level: $0.engineLevel) },
         clearCaches: @escaping @Sendable () -> Void = { URLCache.shared.removeAllCachedResponses() },
         sample: @escaping @Sendable () -> HeadroomSample? = { DeviceHeadroomMonitor.sampleNow() },
         log: @escaping @Sendable (String) -> Void = { DiagnosticLogStore.shared?.log($0, category: "memory") },
@@ -53,12 +57,6 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
     public var warningCount: Int { lock.withLock { warnings + criticals } }
     public var criticalCount: Int { lock.withLock { criticals } }
     public var lastTrimTimestamp: Date? { lock.withLock { lastTrim } }
-
-    /// Safe no-op when the runtime does not export `rex_ios_trim_memory`.
-    @Sendable public static func resolveRuntimeTrim() {
-        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "rex_ios_trim_memory") else { return }
-        unsafeBitCast(sym, to: (@convention(c) () -> Void).self)()
-    }
 
     public func start() {
         lock.lock(); defer { lock.unlock() }
@@ -98,7 +96,9 @@ public final class MemoryPressureMonitor: @unchecked Sendable {
         guard !duplicate else { return }
         let s = sample()
         log("[memory] pressure=\(level.rawValue) footprint=\(Int(s?.memoryFootprintMB ?? 0))MB avail=\(Int(s?.availableMemoryMB ?? 0))MB")
-        trim()
+        if let reclaimed = trim(level) {
+            log("[memory] engine trim level=\(level.engineLevel) reclaimed=\(reclaimed) bytes (\(reclaimed / 1_048_576)MB)")
+        }
         clearCaches()
     }
 }

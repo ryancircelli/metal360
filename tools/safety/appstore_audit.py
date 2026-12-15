@@ -6,7 +6,8 @@
 
 Checks the repo (privacy manifest, .m360 document type, entitlements, UI strings) and, when an
 IPA is given, what is inside it (no game modules, archives, seed saves, cover art or title
-catalogs). Exit 0 when every check passes, 1 when any fails."""
+catalogs). An unsigned IPA cannot carry entitlements yet, so that row is SKIP (applied at signing
+from the repo file). Exit 0 when nothing fails, 1 when any check fails."""
 
 from __future__ import annotations
 
@@ -80,6 +81,19 @@ def info_has_m360(info: dict) -> list[str]:
     return bad
 
 
+def check_ats(info: dict, where: str) -> Check:
+    """App Transport Security: no blanket NSAllowsArbitraryLoads (LAN push and diagnostics need only local networking)."""
+    ats = info.get("NSAppTransportSecurity", {})
+    if ats.get("NSAllowsArbitraryLoads") is True:
+        return Check(f"App Transport Security ({where})", FAIL, "NSAllowsArbitraryLoads is true; use NSAllowsLocalNetworking")
+    return Check(f"App Transport Security ({where})", PASS, "local networking only" if ats.get("NSAllowsLocalNetworking") else "default")
+
+
+def loose_frameworks_dylibs(inner: list[str]) -> list[str]:
+    """Mach-O libraries sitting directly in Frameworks/ instead of inside a .framework bundle (ITMS-90171)."""
+    return [n for n in inner if n.startswith("Frameworks/") and n.count("/") == 1 and n.endswith(".dylib")]
+
+
 def privacy_problems(data: bytes) -> list[str]:
     err = lint_plist(data)
     if err:
@@ -109,10 +123,11 @@ def ui_string_hits(root: Path) -> list[str]:
 
 
 def entitlement_keys(blobs: list[bytes]) -> set[str]:
+    """Entitlements set to true across the given plists."""
     keys: set[str] = set()
     for b in blobs:
         try:
-            keys |= set(plistlib.loads(b))
+            keys |= {k for k, v in plistlib.loads(b).items() if v is True}
         except Exception:  # noqa: BLE001 - unreadable entitlements simply contribute nothing
             pass
     return keys
@@ -140,6 +155,7 @@ def repo_checks(root: Path) -> list[Check]:
     info = plistlib.loads((ios / "Info.plist").read_bytes())
     bad = info_has_m360(info)
     out.append(Check(".m360 UTI + document type (repo)", FAIL if bad else PASS, "; ".join(bad) or UTI))
+    out.append(check_ats(info, "repo"))
     ents = [p.read_bytes() for p in ios.rglob("*.entitlements")]
     out.append(check_entitlements(ents, "repo"))
     hits = ui_string_hits(root)
@@ -164,6 +180,11 @@ def ipa_checks(ipa: Path) -> list[Check]:
         info = plistlib.loads(z.read(base + "Info.plist"))
         bad = info_has_m360(info)
         out.append(Check(".m360 UTI + document type (IPA)", FAIL if bad else PASS, "; ".join(bad) or UTI))
+        out.append(check_ats(info, "IPA"))
+        loose = loose_frameworks_dylibs(inner)
+        out.append(Check("Frameworks are .framework bundles (IPA)", FAIL if loose else PASS,
+                         f"{len(loose)} loose .dylib in Frameworks/ (App Store Connect rejects these, ITMS-90171), "
+                         f"e.g. {', '.join(loose[:3])}" if loose else "none loose"))
         mods = [n for n in inner if re.search(r"(^|/)libgame_[^/]*\.dylib$", n) or n.endswith(".m360")
                 or n.startswith("SeedSupport/") or n.startswith("GameData/") or n.startswith("GameModules/")]
         out.append(Check("No game modules / .m360 / SeedSupport (IPA)", FAIL if mods else PASS,
@@ -174,7 +195,10 @@ def ipa_checks(ipa: Path) -> list[Check]:
                          "; ".join(filter(None, [f"cover art: {', '.join(art[:3])}" if art else "",
                                                  f"catalog: {', '.join(cats[:3])}" if cats else ""])) or "none"))
         ents = [z.read(n) for n in names if n.endswith((".xcent", ".entitlements"))]
-        out.append(check_entitlements(ents, "IPA"))
+        if not ents and not any("/_CodeSignature/" in n for n in names):
+            out.append(Check("Entitlements (IPA)", SKIP, "unsigned IPA: applied at signing from Metal360Launcher.entitlements"))
+        else:
+            out.append(check_entitlements(ents, "IPA"))
         shown = " ".join(str(info.get(k, "")) for k in ("CFBundleDisplayName", "CFBundleName", "NSLocalNetworkUsageDescription"))
         hits = trademark_hits(shown)
         out.append(Check("Clean-room Info.plist strings (IPA)", FAIL if hits else PASS, ", ".join(hits) or "none"))
@@ -185,7 +209,10 @@ def render(checks: list[Check]) -> str:
     w = max(len(c.name) for c in checks)
     lines = [f"{c.status:<4}  {c.name:<{w}}  {c.detail}" for c in checks]
     n = sum(c.status == PASS for c in checks)
-    lines.append(f"\nApp Store readiness: {n}/{len(checks)} checks pass -> {'READY' if n == len(checks) else 'NOT READY'}")
+    skipped = sum(c.status == SKIP for c in checks)
+    verdict = "NOT READY" if any(c.status == FAIL for c in checks) else "READY" if not skipped else "READY TO SIGN"
+    tail = f", {skipped} skipped until signing" if skipped else ""
+    lines.append(f"\nApp Store readiness: {n}/{len(checks)} checks pass{tail} -> {verdict}")
     return "\n".join(lines)
 
 

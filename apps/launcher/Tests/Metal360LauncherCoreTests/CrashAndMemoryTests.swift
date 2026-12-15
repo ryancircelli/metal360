@@ -81,7 +81,7 @@ final class CrashAndMemoryTests: XCTestCase {
         let logs = Lines()
         let now = Date(timeIntervalSince1970: 1000)
         let monitor = MemoryPressureMonitor(
-            trim: { trims.bump() }, clearCaches: { clears.bump() },
+            trim: { _ in trims.bump(); return nil }, clearCaches: { clears.bump() },
             sample: { nil }, log: { logs.add($0) }, clock: { now }
         )
         XCTAssertNil(monitor.lastTrimTimestamp)
@@ -92,7 +92,35 @@ final class CrashAndMemoryTests: XCTestCase {
         XCTAssertEqual(monitor.warningCount, 2)
         XCTAssertEqual(monitor.criticalCount, 1)
         XCTAssertEqual(monitor.lastTrimTimestamp, now)
-        XCTAssertEqual(logs.all.first, "[memory] pressure=warning footprint=0MB avail=0MB")
+        XCTAssertEqual(logs.all, ["[memory] pressure=warning footprint=0MB avail=0MB", "[memory] pressure=critical footprint=0MB avail=0MB"])
+    }
+
+    func testPressureForwardsLevelAndLogsReclaimedBytes() {
+        let levels = Lines(), logs = Lines()
+        let monitor = MemoryPressureMonitor(
+            trim: { levels.add("\($0.engineLevel)"); return 3 * 1_048_576 }, clearCaches: {},
+            sample: { nil }, log: { logs.add($0) }, debounce: 0
+        )
+        monitor.handle(.warning)
+        monitor.handle(.critical)
+        XCTAssertEqual(levels.all, ["1", "2"])
+        XCTAssertEqual(logs.all[1], "[memory] engine trim level=1 reclaimed=3145728 bytes (3MB)")
+        XCTAssertEqual(logs.all[3], "[memory] engine trim level=2 reclaimed=3145728 bytes (3MB)")
+    }
+
+    func testBridgeTrimIsOptionalAndOnlyWhileTitleRuns() {
+        let unbound = Metal360RuntimeBridge(resolver: TrimResolver(symbols: [:]))
+        unbound.bindResolvedSymbols()
+        unbound.isTitleRunning = true
+        XCTAssertNil(unbound.trimMemory(level: 2), "engines without the hook are a no-op")
+
+        let ptr = unsafeBitCast(fakeTrimMemory, to: UnsafeMutableRawPointer.self)
+        let bridge = Metal360RuntimeBridge(resolver: TrimResolver(symbols: [Metal360RuntimeSymbol.iosTrimMemory: ptr]))
+        bridge.bindResolvedSymbols()
+        XCTAssertNil(bridge.trimMemory(level: 1), "no trim while no game is running")
+        bridge.isTitleRunning = true
+        XCTAssertEqual(bridge.trimMemory(level: 1), 1000)
+        XCTAssertEqual(bridge.trimMemory(level: 2), 2000)
     }
 
     func testWarningsWithinDebounceCountOnce() {
@@ -100,7 +128,7 @@ final class CrashAndMemoryTests: XCTestCase {
         let clock = Lines()
         clock.add("0")
         let monitor = MemoryPressureMonitor(
-            trim: { trims.bump() }, clearCaches: {}, sample: { nil }, log: { _ in },
+            trim: { _ in trims.bump(); return nil }, clearCaches: {}, sample: { nil }, log: { _ in },
             clock: { Date(timeIntervalSince1970: Double(clock.all.last!)!) }
         )
         monitor.handle(.warning)
@@ -116,12 +144,8 @@ final class CrashAndMemoryTests: XCTestCase {
         XCTAssertEqual(trims.value, 3)
     }
 
-    func testUnboundRuntimeTrimIsNoOp() {
-        MemoryPressureMonitor.resolveRuntimeTrim()
-    }
-
     func testStartStopIsRepeatable() {
-        let monitor = MemoryPressureMonitor(trim: {}, clearCaches: {}, sample: { nil }, log: { _ in })
+        let monitor = MemoryPressureMonitor(trim: { _ in nil }, clearCaches: {}, sample: { nil }, log: { _ in })
         monitor.start(); monitor.start(); monitor.stop(); monitor.stop()
     }
 }
@@ -138,4 +162,12 @@ private final class Lines: @unchecked Sendable {
     private var items: [String] = []
     func add(_ s: String) { lock.withLock { items.append(s) } }
     var all: [String] { lock.withLock { items } }
+}
+
+private let fakeTrimMemory: Metal360RuntimeBridge.IOSTrimMemoryFunction = { level in Int(level) * 1000 }
+
+private struct TrimResolver: RuntimeSymbolResolving, @unchecked Sendable {
+    let symbols: [String: UnsafeMutableRawPointer]
+    func openLibrary(atPath path: String) -> Bool { true }
+    func resolve(_ symbol: String) -> UnsafeMutableRawPointer? { symbols[symbol] }
 }

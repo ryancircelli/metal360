@@ -91,6 +91,9 @@ public struct LaunchSpecBuilder: Sendable {
         env["REX_UI_SHOW_FPS"] = showFPSValue
         env["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"] =
             effectiveVideo.precompileShadersBeforePlay ? "true" : "false"
+        if AppStoreCompliance.isAppStoreBuild {
+            env.merge(AppStoreCompliance.engineEnvironment) { _, new in new }
+        }
 
         switch settings.performanceProfile {
         case .quiet:

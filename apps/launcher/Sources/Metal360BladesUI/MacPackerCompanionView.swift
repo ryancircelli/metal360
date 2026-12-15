@@ -17,7 +17,10 @@ public struct MacPackerCommandBuilder: Equatable, Sendable {
     public var includeShaderSeed = true
     public var shaderSeedDir: URL?
     public var output: URL?
+    /// iPhone address as `ip:port`; empty means Bonjour discovery.
     public var host: String = ""
+    /// PIN shown on the iPhone next to the address. Required: the packer has no terminal to prompt on.
+    public var pin: String = ""
 
     public static let systemUpdateName = "$SystemUpdate"
 
@@ -43,12 +46,14 @@ public struct MacPackerCommandBuilder: Equatable, Sendable {
         return args
     }
 
-    /// Arguments for `metal360 push` (LAN push to the phone).
+    /// Arguments for `metal360 push <archive> [--host ip:port] [--pin PIN]` (LAN push to the phone).
     public func pushArguments() throws -> [String] {
         guard let output else { throw BuildError.noArchive }
         var args = ["push", output.path]
         let h = host.trimmingCharacters(in: .whitespaces)
         if !h.isEmpty { args += ["--host", h] }
+        let p = pin.trimmingCharacters(in: .whitespaces)
+        if !p.isEmpty { args += ["--pin", p] }
         return args
     }
 
@@ -132,16 +137,17 @@ public struct MacPackerCompanionView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Pack .m360").font(.title2.bold())
+            Text("Pack & Send (.m360)").font(.title2.bold())
             dropZone
             Toggle("Strip $SystemUpdate", isOn: $model.builder.stripSystemUpdate)
             Toggle("Include Shader Seed", isOn: $model.builder.includeShaderSeed)
-            TextField("iPhone address (optional)", text: $model.builder.host).textFieldStyle(.roundedBorder)
+            TextField("iPhone address ip:port (optional, found with Bonjour)", text: $model.builder.host).textFieldStyle(.roundedBorder)
+            TextField("PIN shown on the iPhone", text: $model.builder.pin).textFieldStyle(.roundedBorder)
             HStack {
                 Button("Pack .m360") { choosePackOutput() }
                     .disabled(model.builder.source == nil || model.isRunning)
                 Button("Send to iPhone (LAN)") { model.send() }
-                    .disabled(model.builder.output == nil || model.isRunning)
+                    .disabled(model.builder.output == nil || model.builder.pin.trimmingCharacters(in: .whitespaces).isEmpty || model.isRunning)
                 if model.isRunning { ProgressView().controlSize(.small) }
             }
             ScrollView { Text(model.log).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }

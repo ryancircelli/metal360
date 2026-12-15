@@ -24,6 +24,8 @@ public enum Metal360RuntimeSymbol {
     /// Optional `void rex_ios_set_backgrounded(bool)` from `librexbase.dylib`: pauses Metal work while the app is not active.
     public static let iosSetBackgrounded = "rex_ios_set_backgrounded"
     public static let iosTakePendingRelaunch = "rex_ios_take_pending_relaunch"
+    /// Optional `size_t rex_ios_trim_memory(int level)` from `librexbase.dylib` (1 = warning, 2 = critical): bytes reclaimed.
+    public static let iosTrimMemory = "rex_ios_trim_memory"
     public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
     public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
     public static let iosRunTitle = "rex_ios_run_title"
@@ -205,6 +207,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public typealias ShaderProgressGetFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
     public typealias IOSRequestShutdownFunction = @convention(c) () -> Void
     public typealias IOSSetBackgroundedFunction = @convention(c) (Bool) -> Void
+    public typealias IOSTrimMemoryFunction = @convention(c) (Int32) -> Int
     public typealias IOSTakePendingRelaunchFunction = @convention(c) (UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, Int) -> UInt8
     public typealias IOSSetGameRegistrarFunction = @convention(c) (UnsafeMutableRawPointer?) -> Void
     /// `int rex_metal_precompile_m360_shaders(const char* m360_path, const char* fallback_seed_dir, const char* cache_dir, uint32_t title_id)`.
@@ -251,6 +254,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var shaderProgressGetFn: ShaderProgressGetFunction?
     private var requestShutdownFn: IOSRequestShutdownFunction?
     private var setBackgroundedFn: IOSSetBackgroundedFunction?
+    private var trimMemoryFn: IOSTrimMemoryFunction?
+    private var titleRunning = false
     private var takePendingRelaunchFn: IOSTakePendingRelaunchFunction?
     private var setGameRegistrarFn: IOSSetGameRegistrarFunction?
     private var precompileFn: MetalPrecompileM360ShadersFunction?
@@ -314,6 +319,19 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         guard let fn else { return false }
         fn(backgrounded)
         return true
+    }
+
+    /// `true` while a title is running; set by the game session. Memory trims are only forwarded then.
+    public var isTitleRunning: Bool {
+        get { lock.withLock { titleRunning } }
+        set { lock.withLock { titleRunning = newValue } }
+    }
+
+    /// Asks the engine to release caches (`rex_ios_trim_memory`). Returns the bytes it reclaimed, or `nil`
+    /// when no title is running or the engine does not export the hook.
+    public func trimMemory(level: Int32) -> Int? {
+        let fn: IOSTrimMemoryFunction? = lock.withLock { titleRunning ? trimMemoryFn : nil }
+        return fn?(level)
     }
 
     /// Queries optional `rex_ios_shader_compile_active()` (returns `false` when unbound).
@@ -515,6 +533,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         let shaderProgressPtr = resolver.resolve(Metal360RuntimeSymbol.shaderProgressGet)
         let requestShutdownPtr = resolver.resolve(Metal360RuntimeSymbol.iosRequestShutdown)
         let setBackgroundedPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetBackgrounded)
+        let trimMemoryPtr = resolver.resolve(Metal360RuntimeSymbol.iosTrimMemory)
         let relaunchPtr = resolver.resolve(Metal360RuntimeSymbol.iosTakePendingRelaunch)
         let setGameRegistrarPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetGameRegistrar)
         let fpsPtr = resolver.resolve(Metal360RuntimeSymbol.runtimeGetFps)
@@ -551,6 +570,9 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         }
         if let setBackgroundedPtr {
             setBackgroundedFn = unsafeBitCast(setBackgroundedPtr, to: IOSSetBackgroundedFunction.self)
+        }
+        if let trimMemoryPtr {
+            trimMemoryFn = unsafeBitCast(trimMemoryPtr, to: IOSTrimMemoryFunction.self)
         }
         if let relaunchPtr {
             takePendingRelaunchFn = unsafeBitCast(relaunchPtr, to: IOSTakePendingRelaunchFunction.self)

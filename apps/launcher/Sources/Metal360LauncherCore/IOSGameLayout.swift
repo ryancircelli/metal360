@@ -871,7 +871,10 @@ public struct IOSGameLaunchPlanner: Sendable {
         }
         var executionNote: String?
         var requestedMode = settings.override(for: game).executionMode
-        if requestedMode == nil, settings.executionEngine == .forceUniversalVM {
+        if !AppStoreCompliance.allowsExternalGameModules {
+            // App Store build: never dlopen a game dylib; every title runs on the bundled Zero-JIT VM.
+            requestedMode = .universalVM
+        } else if requestedMode == nil, settings.executionEngine == .forceUniversalVM {
             if universalVMAvailable {
                 requestedMode = .universalVM
             } else if !game.isUniversalVMOnly {
@@ -939,6 +942,9 @@ public struct IOSGameLaunchPlanner: Sendable {
             ).environment
         } else {
             env = ["METAL360_NO_DIALOG": "1", "METAL360_IOS_MODULE_DYLIB": dylibURL.path]
+            if AppStoreCompliance.isAppStoreBuild {
+                env.merge(AppStoreCompliance.engineEnvironment) { _, new in new }
+            }
         }
         // Always set so switching games with different overrides updates the engine on every launch.
         env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"

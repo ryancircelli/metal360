@@ -14,6 +14,7 @@ public struct SettingsBladeView: View {
     @State private var storageUsage = GameStorageBreakdown()
     @State private var freeBytes: UInt64?
     @State private var showMultiplayer = false
+    @State private var showAcknowledgements = false
     /// File handed to the share sheet (diagnostics bundle or saves backup).
     @State private var shareURL: URL?
     @State private var showBackupImporter = false
@@ -43,10 +44,12 @@ public struct SettingsBladeView: View {
                 saveBackupCard
                 #endif
                 diagnosticsCard
+                acknowledgementsCard
             }
         }
         .onAppear(perform: refreshStorageOverview)
         .sheet(isPresented: $showMultiplayer) { MultiplayerView() }
+        .sheet(isPresented: $showAcknowledgements) { AcknowledgementsSheetView() }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
             if let shareURL {
@@ -165,6 +168,18 @@ public struct SettingsBladeView: View {
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
+            }
+        }
+    }
+
+    private var acknowledgementsCard: some View {
+        BladeCard(accent: accent) {
+            HStack {
+                Label("Acknowledgements", systemImage: "doc.text")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textPrimary)
+                Spacer()
+                BladeActionButton("Licences", systemImage: "list.bullet", accent: accent) { showAcknowledgements = true }
             }
         }
     }
@@ -445,7 +460,7 @@ public struct SettingsBladeView: View {
                 Label("iOS Retail Archive Import (.m360)", systemImage: "opticaldisc.fill")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(BladesTheme.textPrimary)
-                Text("Import .m360 archives (auto-routed by Xbox 360 Title ID) or place .m360 files in Metal360/Assets/ via the iOS Files app.")
+                Text("Import .m360 archives (auto-routed by Title ID) or place .m360 files in Metal360/Assets/ via the iOS Files app.")
                     .font(.system(size: 12))
                     .foregroundStyle(BladesTheme.textSecondary)
                 BladeActionButton("Refresh Library", systemImage: "arrow.clockwise", accent: accent) {
