@@ -197,6 +197,7 @@ public struct DiagnosticsSheet: View {
                 DiagnosticTailView(lines: snapshot.tailLines, maxHeight: 320)
             }
             DiagnosticExportControls(viewModel: viewModel)
+            DiagnosticsServerSection(diagnostics: viewModel.diagnostics)
             Spacer(minLength: 0)
         }
         .padding(18)
