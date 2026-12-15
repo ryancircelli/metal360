@@ -64,6 +64,37 @@ final class MultiplayerTests: XCTestCase {
         XCTAssertEqual(env["REX_SYSTEM_LINK_ROOM"], "ABCD-2345")
     }
 
+    func testBrokerURLDerivation() {
+        XCTAssertEqual(MultiplayerRoomClient.brokerURL(from: "wss://relay.example.com/room/x"), "https://relay.example.com")
+        XCTAssertEqual(MultiplayerRoomClient.brokerURL(from: "relay.example.com"), "https://relay.example.com")
+        XCTAssertEqual(MultiplayerRoomClient.brokerURL(from: "https://relay.example.com:8443/"), "https://relay.example.com:8443")
+        XCTAssertEqual(MultiplayerRoomClient.brokerURL(from: "ws://127.0.0.1:8787"), "http://127.0.0.1:8787")
+        XCTAssertNil(MultiplayerRoomClient.brokerURL(from: "ws://relay.example.com"))
+        XCTAssertNil(MultiplayerRoomClient.brokerURL(from: " "))
+    }
+
+    func testGamertagSanitizing() {
+        XCTAssertEqual(MultiplayerRoomClient.sanitizeGamertag("  Ryan_C!é 99  "), "RyanC 99")
+        XCTAssertEqual(MultiplayerRoomClient.sanitizeGamertag("ABCDEFGHIJKLMNOPQRST"), "ABCDEFGHIJKLMNO")
+        XCTAssertEqual(MultiplayerRoomClient.sanitizeGamertag("🎮"), "")
+    }
+
+    func testLiveEnvironment() {
+        let defaults = UserDefaults(suiteName: "l79-\(UUID().uuidString)")!
+        let state = MultiplayerSessionState()
+        let client = MultiplayerRoomClient(defaults: defaults, session: state)
+        client.relayURL = "wss://relay.example.com"
+        client.gamertag = "Player One!"
+        XCTAssertTrue(state.launchEnvironmentOverrides().isEmpty)
+        client.liveEnabled = true
+        XCTAssertEqual(state.launchEnvironmentOverrides(), ["REX_LIVE_API_URL": "https://relay.example.com", "REX_GAMERTAG": "Player One"])
+        state.roomCode = "ABCD-2345"
+        XCTAssertEqual(state.launchEnvironmentOverrides()["REX_LIVE_ROOM"], "ABCD-2345")
+        let reloaded = MultiplayerRoomClient(defaults: defaults, session: MultiplayerSessionState())
+        XCTAssertTrue(reloaded.liveEnabled)
+        XCTAssertEqual(reloaded.gamertag, "Player One!")
+    }
+
     func testBonjourIPv4Parsing() {
         XCTAssertEqual(BonjourPeerDiscovery.ipv4(from: "192.168.1.5%en0"), "192.168.1.5")
         XCTAssertNil(BonjourPeerDiscovery.ipv4(from: "fe80::1%en0"))

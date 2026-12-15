@@ -42,6 +42,7 @@ public struct MultiplayerView: View {
                 case .nearby: nearbyCard
                 case .direct: directCard
                 }
+                liveCard
                 envCard
             }
             .padding(16)
@@ -88,6 +89,26 @@ public struct MultiplayerView: View {
                 }
                 Text("Share the code; friends enter it on their device. Works over cellular and behind CGNAT.")
                     .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+            }
+        }
+    }
+
+    private var liveCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Metal360 Live (Xbox Live Matchmaking)", isOn: $client.liveEnabled)
+                    .foregroundStyle(BladesTheme.textPrimary)
+                TextField("Gamertag (letters and digits, 15 max)", text: $client.gamertag)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                #endif
+                Text("Unlocks the Xbox Live menus (Peggle Peg Party/Duel, BO1/BO2 Custom Games & Zombies, Halo 3, Gears, Forza Horizon 1, NFS) using the same Worker URL as the Internet Room.")
+                    .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+                if client.liveEnabled && session.liveAPIURL == nil {
+                    Text("Enter your Worker URL on the Internet Room tab first.").font(.system(size: 11)).foregroundStyle(.red)
+                }
             }
         }
     }

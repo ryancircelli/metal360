@@ -114,6 +114,9 @@ public final class MultiplayerSessionState: ObservableObject {
     /// `127.0.0.1:<port>` of the local bridge while an internet room is connected.
     @Published public var relayEndpoint: String?
     @Published public var roomCode: String?
+    /// Broker `https://host` while Metal360 Live is enabled; set by `MultiplayerRoomClient`.
+    @Published public var liveAPIURL: String?
+    @Published public var gamertag: String = ""
 
     public init() {}
 
@@ -141,7 +144,13 @@ public final class MultiplayerSessionState: ObservableObject {
     }
 
     public func launchEnvironmentOverrides() -> [String: String] {
-        Self.environment(peers: allPeers, relay: relayEndpoint, room: roomCode)
+        var env = Self.environment(peers: allPeers, relay: relayEndpoint, room: roomCode)
+        if let liveAPIURL {
+            env["REX_LIVE_API_URL"] = liveAPIURL
+            if let roomCode { env["REX_LIVE_ROOM"] = roomCode }
+            if !gamertag.isEmpty { env["REX_GAMERTAG"] = gamertag }
+        }
+        return env
     }
 }
 
@@ -156,13 +165,21 @@ public enum RoomConnectionState: Equatable {
 public final class MultiplayerRoomClient: ObservableObject {
     public static let shared = MultiplayerRoomClient()
     public static let relayDefaultsKey = "metal360.multiplayer.relayURL"
+    public static let liveEnabledDefaultsKey = "metal360.multiplayer.liveEnabled"
+    public static let gamertagDefaultsKey = "metal360.multiplayer.gamertag"
 
     @Published public private(set) var state: RoomConnectionState = .idle
     @Published public private(set) var peerCount = 0
     @Published public private(set) var pingMs: Int?
     @Published public private(set) var roomCode: String?
     @Published public var relayURL: String {
-        didSet { defaults.set(relayURL, forKey: Self.relayDefaultsKey) }
+        didSet { defaults.set(relayURL, forKey: Self.relayDefaultsKey); syncLive() }
+    }
+    @Published public var liveEnabled: Bool {
+        didSet { defaults.set(liveEnabled, forKey: Self.liveEnabledDefaultsKey); syncLive() }
+    }
+    @Published public var gamertag: String {
+        didSet { defaults.set(gamertag, forKey: Self.gamertagDefaultsKey); syncLive() }
     }
 
     private let defaults: UserDefaults
@@ -178,6 +195,38 @@ public final class MultiplayerRoomClient: ObservableObject {
         self.defaults = defaults
         self.session = session
         self.relayURL = defaults.string(forKey: Self.relayDefaultsKey) ?? ""
+        self.liveEnabled = defaults.bool(forKey: Self.liveEnabledDefaultsKey)
+        self.gamertag = defaults.string(forKey: Self.gamertagDefaultsKey) ?? ""
+        syncLive()
+    }
+
+    private func syncLive() {
+        session.liveAPIURL = liveEnabled ? Self.brokerURL(from: relayURL) : nil
+        session.gamertag = Self.sanitizeGamertag(gamertag)
+    }
+
+    /// `wss://host/...` -> `https://host`; bare host -> `https://host`; `ws://`/`http://` only for loopback dev.
+    public static func brokerURL(from text: String) -> String? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        if !t.contains("://") { t = "wss://" + t }
+        guard let c = URLComponents(string: t), let host = c.host, !host.isEmpty else { return nil }
+        let loopback = host == "localhost" || host == "127.0.0.1"
+        let scheme: String
+        switch c.scheme {
+        case "wss", "https": scheme = "https"
+        case "ws" where loopback, "http" where loopback: scheme = "http"
+        default: return nil
+        }
+        var out = URLComponents()
+        out.scheme = scheme; out.host = host; out.port = c.port
+        return out.string
+    }
+
+    /// ASCII letters, digits and spaces, trimmed, at most 15 characters.
+    public static func sanitizeGamertag(_ text: String) -> String {
+        let kept = text.unicodeScalars.filter { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == " ") }
+        return String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces).prefix(15).trimmingCharacters(in: .whitespaces)
     }
 
     /// Accepts `host`, `wss://host[/]`, or `ws://` only for loopback dev. Returns nil if unusable.
