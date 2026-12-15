@@ -56,7 +56,7 @@ class ExportOptionsTests(unittest.TestCase):
         for cmd in (signed, unsigned):
             self.assertIn("archive", cmd)
             self.assertIn("generic/platform=iOS", cmd)
-            self.assertIn("CODE_SIGN_ENTITLEMENTS=Metal360Launcher.entitlements", cmd)
+            self.assertNotIn("CODE_SIGN_ENTITLEMENTS=Metal360Launcher.entitlements", cmd)
             self.assertIn("PRODUCT_BUNDLE_IDENTIFIER=io.example.app", cmd)
             self.assertIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) METAL360_APP_STORE", cmd)
         self.assertIn("DEVELOPMENT_TEAM=TEAM123456", signed)

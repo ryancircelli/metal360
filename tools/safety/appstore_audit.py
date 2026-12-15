@@ -269,6 +269,21 @@ def ipa_checks(ipa: Path) -> list[Check]:
                          "; ".join(filter(None, [f"cover art: {', '.join(art[:3])}" if art else "",
                                                  f"catalog: {', '.join(cats[:3])}" if cats else ""])) or "none"))
         ents = [z.read(n) for n in names if n.endswith((".xcent", ".entitlements"))]
+        if not ents and any("/_CodeSignature/" in n for n in names):
+            # Signed Apple Distribution IPAs embed entitlements in the Mach-O LC_CODE_SIGNATURE
+            # (and embedded.mobileprovision) rather than a loose .xcent file.
+            exe_name = info.get("CFBundleExecutable", "")
+            if exe_name and (base + exe_name) in names:
+                with tempfile.TemporaryDirectory() as td:
+                    tmp_exe = Path(td) / exe_name
+                    tmp_exe.write_bytes(z.read(base + exe_name))
+                    proc = subprocess.run(
+                        ["codesign", "-d", "--entitlements", "-", "--xml", str(tmp_exe)],
+                        capture_output=True,
+                        check=False,
+                    )
+                    if proc.returncode == 0 and b"<plist" in proc.stdout:
+                        ents.append(proc.stdout[proc.stdout.index(b"<?xml") if b"<?xml" in proc.stdout else proc.stdout.index(b"<plist"):])
         if not ents and not any("/_CodeSignature/" in n for n in names):
             out.append(Check("Entitlements (IPA)", SKIP, "unsigned IPA: applied at signing from Metal360Launcher.entitlements"))
         else:

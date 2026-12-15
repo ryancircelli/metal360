@@ -149,11 +149,31 @@ public final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelegat
             }
         }
 
+        // Guard against re-presenting a view controller that already started presenting
+        // asynchronously between retries (UIKit throws NSInvalidArgumentException if we
+        // present a controller that is already presented or present it on itself).
+        if viewController.presentingViewController != nil
+            || viewController.isBeingPresented
+            || viewController.parent != nil
+            || viewController.viewIfLoaded?.window != nil
+        {
+            diagnostics?.log("present already active \(label) (attempt=\(attempt))", category: "picker")
+            return
+        }
+
         guard let top = topmostViewController() else {
             retry("no key window")
             return
         }
+        if top === viewController {
+            diagnostics?.log("present skipped \(label): target is already topmost", category: "picker")
+            return
+        }
         let topName = shortTypeName(top)
+        if top.viewIfLoaded?.window == nil {
+            retry("\(topName) not in window hierarchy")
+            return
+        }
         if top.isBeingPresented || top.isBeingDismissed || top.transitionCoordinator != nil {
             retry("\(topName) is mid-transition")
             return
@@ -161,6 +181,19 @@ public final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelegat
         if let busy = top.presentedViewController {
             retry("\(topName) still presenting \(shortTypeName(busy))")
             return
+        }
+        // On iPad, modal popovers (such as UIActivityViewController or popover-style sheets)
+        // throw NSInvalidArgumentException unless sourceView/sourceRect is configured.
+        if let popover = viewController.popoverPresentationController,
+           popover.sourceView == nil && popover.barButtonItem == nil {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(
+                x: top.view.bounds.midX,
+                y: top.view.bounds.midY,
+                width: 1,
+                height: 1
+            )
+            popover.permittedArrowDirections = []
         }
         let presentingName = top.presentingViewController.map(shortTypeName) ?? "nil"
         diagnostics?.log(

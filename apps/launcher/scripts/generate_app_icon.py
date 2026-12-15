@@ -445,8 +445,8 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
         uy = (y - 48.0) * c_inv
         for x in range(96):
             ux = (x - 48.0) * c_inv
-            _, vr_, _, _ = eval_pixel(ux, uy, 0.03)
-            if vr_ > 0.5:
+            vx_, vr_, _, _ = eval_pixel(ux, uy, 0.03)
+            if vx_ > 0.5 or vr_ > 0.5:
                 if ux < bxmin:
                     bxmin = ux
                 if ux > bxmax:
@@ -457,8 +457,10 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
                     bymax = uy
 
     pan_x = 0.5 * (bxmin + bxmax)
-    pan_y = 0.5 * (bymin + bymax) + 0.02
-    zoom = 0.992
+    pan_y = 0.5 * (bymin + bymax)
+    half_x = 0.5 * (bxmax - bxmin)
+    half_y = 0.5 * (bymax - bymin)
+    zoom = min(0.992, 0.78 / max(0.01, max(half_x, half_y)))
 
     inv = 1.0 / (size / 2.0)
     aa_px = 1.6 * inv / zoom

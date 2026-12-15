@@ -131,7 +131,7 @@ def archive_command(*, archive: Path, derived: Path, bundle_id: str, team_id: st
             "-destination", "generic/platform=iOS", "-archivePath", str(archive), "-derivedDataPath", str(derived),
             *(["-allowProvisioningUpdates"] if team_id else []), "archive",
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) METAL360_APP_STORE",
-            f"CODE_SIGN_ENTITLEMENTS={ENTITLEMENTS}", f"PRODUCT_BUNDLE_IDENTIFIER={bundle_id}", "ARCHS=arm64", *signing]
+            f"PRODUCT_BUNDLE_IDENTIFIER={bundle_id}", "ARCHS=arm64", *signing]
 
 
 def export_options(method: str, team_id: str) -> bytes:
