@@ -431,6 +431,11 @@ def codec_available(codec: str) -> bool:
     return codec == "lz4" and (_libcompression is not None or _lz4_block is not None)
 
 
+def _keep_plain(mount: str, path: str) -> bool:
+    """meta entries and .xex/.xexp stay uncompressed (title-update patches hash the stored XEX bytes); matches Swift."""
+    return mount.lower() == "meta" or path.lower().endswith((".xex", ".xexp"))
+
+
 def _require_codec(codec: str) -> None:
     if codec not in CODECS:
         raise M360Error(f"Unknown compression '{codec}' (expected one of {', '.join(CODECS)}).", Exit.USAGE)
@@ -790,7 +795,7 @@ def pack_m360(
             return M360Entry(mount=mount, path=rel, offset=0, size=0, disc=disc)
         _pad_to(out, _align_up(out.tell(), align))
         offset = out.tell()
-        if compress != "none" and mount != "meta" and size >= MIN_COMPRESS_SIZE:
+        if compress != "none" and not _keep_plain(mount, rel) and size >= MIN_COMPRESS_SIZE:
             stored = _write_compressed(out, chunks, size, compress, block_size, pool)
             return M360Entry(mount=mount, path=rel, offset=offset, size=size, disc=disc,
                              compression=compress, stored_size=stored, block_size=block_size)
@@ -1325,7 +1330,7 @@ def compress_m360(
                     continue
                 _pad_to(out, _align_up(out.tell(), align))
                 offset = out.tell()
-                if compress != "none" and e.mount != "meta" and e.size >= MIN_COMPRESS_SIZE:
+                if compress != "none" and not _keep_plain(e.mount, e.path) and e.size >= MIN_COMPRESS_SIZE:
                     if e.compression == compress and e.block_size == block_size:
                         f.seek(e.offset)  # same codec and block size: copy stored bytes verbatim
                         remaining = e.stored

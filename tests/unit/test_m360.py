@@ -645,6 +645,27 @@ class M360CompressionTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("Saved:", buf.getvalue())
 
+    def test_xex_and_xexp_stay_uncompressed(self) -> None:
+        if not m360.codec_available("lz4"):
+            self.skipTest("lz4 unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            (game / "default.xex").write_bytes(_make_minimal_xex2(0x415608C3) + b"\0" * 8192)
+            (game / "DEFAULT.XEXP").write_bytes(b"p" * 8192)
+            v1 = root / "v1.m360"
+            m360.pack_m360(v1, game_dir=game)
+            for out, info in (
+                (root / "packed.m360", lambda o: m360.pack_m360(o, game_dir=game, compress="lz4")),
+                (root / "lz4.m360", lambda o: m360.compress_m360(v1, o, compress="lz4")[1]),
+            ):
+                with self.subTest(out=out.name):
+                    ents = {e.path: e for e in info(out).toc.entries}
+                    self.assertEqual(ents["default.xex"].compression, "none")
+                    self.assertEqual(ents["DEFAULT.XEXP"].compression, "none")
+                    self.assertEqual(ents["big.ff"].compression, "lz4")
+                    m360.verify_m360(out)
+
     def test_invalid_args(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
