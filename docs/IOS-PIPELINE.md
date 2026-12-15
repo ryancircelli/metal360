@@ -184,6 +184,25 @@ straight into the game. Without one (a thin `.ipa`, roughly 40 to 60 MB) it open
 gameplay lands on that Home screen and does not relaunch the game. An `.m360` imported into Documents takes priority
 over the embedded one.
 
+### 6.4 Per-Game Dylib Binary Slimming
+
+`cmake/CMakeLists.ios.txt.in` compiles each embedded `libgame_<id>.dylib` for minimal `.ipa` footprint and fast
+`dlopen` without degrading hot-loop execution speed:
+
+- **Hidden visibility (`-fvisibility=hidden -fvisibility-inlines-hidden`):** Internalizes every recompiled guest
+  function (`sub_8xxxxxxx`), thunk, and table so only the required host entrypoints (`rex_ios_run_title` via
+  `REX_DETAIL_EXPORT` and `rex::RegisterGame` via `__attribute__((visibility("default")))`, plus host-allocator
+  `operator new`/`delete` forwarders) remain in the Mach-O export trie.
+- **Section GC & local symbol stripping (`-ffunction-sections -fdata-sections`, `-Wl,-dead_strip`, `-Wl,-x`):**
+  Eliminates unreachable code and data (such as unreferenced function-registration tables) and strips local symbols at
+  link time, making a separate `strip -x` pass unnecessary.
+- **`-O2` + derived `-flto=thin` (instead of `-Oz`):** Release builds compile recompiled guest code at `-O2` (with
+  derived ThinLTO propagated to both compile and link options) unless overridden via `REXGLUE_RECOMP_OPTIMIZATION`.
+  `-Oz` shrinks binaries slightly further (~3.5 MiB raw on *Need for Speed: Most Wanted*), but enables machine outlining
+  and disables NEON vectorization/inlining in tight guest loops; `-O2` + visibility/dead-stripping/local-strip delivers
+  a ~27% raw `.dylib` reduction (~19% `.ipa` ZIP reduction) and drops exported symbols from >100k to 22 with zero
+  hot-loop penalty.
+
 ---
 
 ## 7. LGPL-2.1 Compliance on iOS (`FFmpeg` & `libmspack`)

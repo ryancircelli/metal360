@@ -6,14 +6,20 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   safety-and-python:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.11", "3.13"]
     steps:
@@ -31,6 +37,49 @@ jobs:
       - name: Scan pull request history
         if: github.event_name == 'pull_request'
         run: python3 tools/safety/scan.py --history "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: Public hygiene gate
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          # Patterns are split across adjacent literals so this workflow never matches itself.
+          personal_path = re.compile(
+              r"/Us" r"ers/(?!(?:x|someone|runner|user|you|alice|bob|<[a-z_-]+>)(?:/|$|\b))[A-Za-z0-9._-]+"
+              r"|(?<![\w.])/(?:private/)?tm" r"p/bo" r"2(?=[/-])"
+          )
+          gmail_addr = re.compile(r"[A-Za-z0-9._%+-]+@gm" r"ail\.com\b", re.I)
+          ticket_id = re.compile(r"\b(?:PAS|BAU|ENG|DEV|M360)-\d+\b")
+          fixture_exempt = re.compile(r"(^|/)(?:tests?/|test_[^/]*$|tools/safety/)")
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1]
+          findings: list[str] = []
+          for rel in files:
+              if rel.startswith("tools/safety/") or rel == ".github/workflows/ci.yml":
+                  continue
+              p = Path(rel)
+              if not p.is_file() or p.is_symlink():
+                  continue
+              raw = p.read_bytes()
+              if b"\0" in raw[:8192]:
+                  continue
+              text = raw.decode("utf-8", "replace")
+              is_fixture = bool(fixture_exempt.search(rel))
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if not is_fixture and personal_path.search(line):
+                      findings.append(f"{rel}:{lineno}: personal path")
+                  if gmail_addr.search(line):
+                      findings.append(f"{rel}:{lineno}: personal email address")
+                  if ticket_id.search(line):
+                      findings.append(f"{rel}:{lineno}: internal ticket ID")
+
+          if findings:
+              print("\n".join(findings), file=sys.stderr)
+              sys.exit(1)
+          print(f"Public hygiene gate passed ({len(files)} tracked files checked).")
+          PY
       - name: Unit tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
       - name: Compat table is current

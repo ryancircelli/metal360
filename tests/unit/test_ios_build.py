@@ -132,7 +132,35 @@ class IOSProjectTests(unittest.TestCase):
                              .replace("@executable_path", ""))
             main = (project / "src" / "main.cpp").read_text()
             self.assertIn("REX_TITLE_DYLIB(ReXGameApp)", main)
+            self.assertIn('__attribute__((visibility("default"))) void rex::RegisterGame(rex::GameApi& api)', main)
             self.assertNotIn("REX_GAME_APP(", main)
+
+    def test_ios_project_applies_dylib_slimming_flags_and_o2_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            compile_stage.write_project(project, "nfsmw", "default.xex", project / "out" / "default", Path("/sdk"),
+                                        None, True, None, ios=True)
+            cmake = (project / "CMakeLists.txt").read_text()
+            for flag in ("-fvisibility=hidden", "-fvisibility-inlines-hidden",
+                         "-ffunction-sections", "-fdata-sections",
+                         "-Wl,-dead_strip", "-Wl,-x", "$<$<CONFIG:Release>:-O2>"):
+                self.assertIn(flag, cmake)
+            self.assertIn("target_compile_options(nfsmw_recompiled PRIVATE ${M360_RECOMP_OPTIONS} ${M360_IOS_SLIM_COMPILE_FLAGS})", cmake)
+            self.assertIn("target_compile_options(game_nfsmw PRIVATE ${M360_IOS_SLIM_COMPILE_FLAGS})", cmake)
+            self.assertIn("target_link_options(game_nfsmw PRIVATE ${M360_IOS_SLIM_LINK_FLAGS})", cmake)
+
+    def test_ios_project_propagates_thinlto_to_compile_and_link_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            analysis = root / "analysis"
+            analysis.mkdir()
+            (analysis / "lto.json").write_text(json.dumps({"status": "derived"}), encoding="utf-8")
+            project = root / "project"
+            compile_stage.write_project(project, "nfsmw", "default.xex", project / "out" / "default", Path("/sdk"),
+                                        analysis, False, None, ios=True)
+            cmake = (project / "CMakeLists.txt").read_text()
+            self.assertIn("target_compile_options(nfsmw_recompiled PRIVATE ${M360_RECOMP_OPTIONS} ${M360_IOS_SLIM_COMPILE_FLAGS};-flto=thin)", cmake)
+            self.assertIn("target_link_options(game_nfsmw PRIVATE ${M360_IOS_SLIM_LINK_FLAGS};-flto=thin)", cmake)
 
     def test_ios_configure_args_target_iphoneos_arm64(self):
         args = compile_stage.ios_configure_args(Path("p"), Path("b"), "/sdk/iPhoneOS.sdk")
