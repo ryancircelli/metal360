@@ -28,14 +28,19 @@ class Analysis(unittest.TestCase):
         self.assertEqual(funcs[0].loops[0]["calls"], 0)
 
     def test_physalias_detects_compare_against_e0000000(self):
-        def body(imm):
+        # rexglue emits `.Compare<u32>(..., xer)`; older codegen emitted `.compare<uint32_t>(..., ctx.xer)`
+        compares = ("\tctx.cr6.Compare<u32>(ctx.r11.u32, ctx.r25.u32, xer);\n",
+                    "\tctx.cr6.compare<uint32_t>(ctx.r11.u32, ctx.r25.u32, ctx.xer);\n")
+
+        def body(imm, cmp):
             return (f"\t// lis r25,{imm}\n\tctx.r25.s64 = {imm * 65536};\n"
-                    "\t// cmplw cr6,r11,r25\n\tctx.cr6.compare<uint32_t>(ctx.r11.u32, ctx.r25.u32, ctx.xer);\n"
+                    f"\t// cmplw cr6,r11,r25\n{cmp}"
                     "\t// blr\n\treturn;\n")
-        for imm, needed in ((-8192, True), (-32768, False)):
-            funcs = model.scan_text(synth.fn(0x82000100, body(imm)))
-            r = derive.derive_physalias(funcs, None)
-            self.assertEqual(r.data["needed"], needed, imm)
+        for cmp in compares:
+            for imm, needed in ((-8192, True), (-32768, False)):
+                funcs = model.scan_text(synth.fn(0x82000100, body(imm, cmp)))
+                r = derive.derive_physalias(funcs, None)
+                self.assertEqual(r.data["needed"], needed, (imm, cmp))
         # a bare lis of 0xE0000000 with no compare does not count
         funcs = model.scan_text(synth.fn(0x82000100, "\t// lis r25,-8192\n\tctx.r25.s64 = -536870912;\n\t// blr\n\treturn;\n"))
         self.assertFalse(derive.derive_physalias(funcs, None).data["needed"])

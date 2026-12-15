@@ -39,6 +39,9 @@ All notable changes to **Metal360** are documented in this file.
 - **Opt-In Wi-Fi Diagnostics Dashboard:** Local network web dashboard for viewing live device headroom, FPS, and session diagnostics from another device on your LAN.
 - **Public CI Hardening:** Expanded content-safety and public hygiene checks across CI workflows.
 
+### Fixes
+- **Physical-alias derivation:** The analysis now recognises the engine's current `Compare<u32>` code shape, so games that compare pointers against the 64 KB-page physical range get `phys_alias` enabled automatically again.
+
 ---
 
 ## v0.3.0 (2026-12-14)

@@ -21,7 +21,7 @@ CALL_RE = re.compile(r"^\t(?:REX_MUSTTAIL return )?(__imp__)?([A-Za-z_][A-Za-z_0
 LR_RE = re.compile(r"^\tctx\.lr = (0x[0-9A-Fa-f]+);")
 LOAD_RE = re.compile(r"REX_LOAD_(U8|U16|U32|U64|MM_U32)\((ctx\.r(\d+)\.u32 \+ (-?\d+)|ea)\)")
 STORE_RE = re.compile(r"REX_STORE_(U8|U16|U32|U64|MM_U32)\((ctx\.r(\d+)\.u32 \+ (-?\d+)|ea),\s*(?:ctx\.)?r(\d+)\.")  # value: ctx.rN or a local rN
-CMPLW_RE = re.compile(r"\.compare<uint32_t>\((?:ctx\.)?r(\d+)\.u32, (?:ctx\.)?r(\d+)\.u32")
+CMPLW_RE = re.compile(r"\.[Cc]ompare<(?:uint32_t|u32)>\((?:ctx\.)?r(\d+)\.u32, (?:ctx\.)?r(\d+)\.u32")  # rexglue emits cr6.Compare<u32>(...)
 PHYS_BASE = 0xE0000000   # guest base of the 64 KB-page physical range
 ASSIGN_RE = re.compile(r"^\tctx\.r(\d+)\.(?:s64|u64|s32|u32) = (.*);$")
 LOADDEST_RE = re.compile(r"^\t(?:ctx\.)?([rf])(\d+)\.[a-z0-9]+ = REX_LOAD_")
