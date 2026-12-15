@@ -148,6 +148,22 @@ class Pipeline(unittest.TestCase):
         m_default = compile_stage.game_manifest("halo3", "default.xex", None, None)
         self.assertIn('"gpu.driver" = "metal"', m_default)
 
+    def test_game_manifest_gives_every_game_the_general_defaults_and_guide_page(self):
+        import tomllib
+        m = tomllib.loads(compile_stage.game_manifest("halo3", "default.xex", None, None))
+        self.assertEqual((m["defaults"]["fullscreen"], m["defaults"]["input_remember_slots"]), (False, True))
+        page, = m["guide"]["pages"]
+        self.assertEqual([r["cvar"] for r in page["settings"]],
+                         ["ui.show_fps", "gpu.frame_limit", "gpu.metal.resolve_read_watch", "hid.remember_slots"])
+
+    def test_game_manifest_general_page_skips_rows_a_package_already_shows(self):
+        import tomllib
+        g = {"pages": [{"title": "T", "settings": [{"label": "AE", "cvar": "gpu.metal.resolve_read_watch", "type": "toggle"}]}]}
+        m = tomllib.loads(compile_stage.game_manifest("nfsmw", "default.xex", None, {"cvars": {"fullscreen": True}}, None, g))
+        self.assertEqual([p["title"] for p in m["guide"]["pages"]], ["T", "General"])
+        self.assertNotIn("gpu.metal.resolve_read_watch", [r["cvar"] for r in m["guide"]["pages"][1]["settings"]])
+        self.assertTrue(m["defaults"]["fullscreen"])
+
     def test_game_manifest_lists_launch_modules(self):
         t = compile_stage.game_manifest("bo1", "default.xex", ["41560855"], None, [("default_mp.xex", "bo1_mp")])
         self.assertIn('[[launch_modules]]\nfile = "default_mp.xex"\nbinary = "bo1_mp"', t)

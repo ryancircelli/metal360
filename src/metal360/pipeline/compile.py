@@ -39,6 +39,33 @@ def _toml_value(v) -> str:
     return json.dumps(str(v))
 
 
+# Every game starts windowed and keeps a pad's player slot when it reconnects; a package's [runtime.cvars] and the
+# player's own settings win over these.
+DEFAULT_CVARS = {"fullscreen": False, "input_remember_slots": True}
+
+# Guide rows every game gets (the engine's own Display page already has Full Screen and Vertical Sync). A package
+# row on the same cvar replaces the row here.
+GENERIC_GUIDE_ROWS = [
+    {"label": "FPS Counter", "cvar": "ui.show_fps", "type": "toggle", "description": "Frame rate in the top-left corner."},
+    {"label": "FPS Cap", "cvar": "gpu.frame_limit", "type": "choice", "choices": ["0", "30", "60"],
+     "labels": ["None", "30 FPS", "60 FPS"], "description": "Most frames per second the game presents."},
+    {"label": "Auto Exposure", "cvar": "gpu.metal.resolve_read_watch", "type": "toggle",
+     "description": "Reads GPU resolve data when the game asks for it, keeping exposure and thumbnails current."},
+    {"label": "Remember Controllers", "cvar": "hid.remember_slots", "type": "toggle",
+     "description": "A controller that drops out gets its player back when it comes back on."},
+]
+
+
+def with_generic_guide(guide: dict | None) -> dict:
+    """The package's Guide pages, then a General page with the rows above that the package does not already show."""
+    pages = list((guide or {}).get("pages", []))
+    used = {row.get("cvar") for page in pages for row in page.get("settings", [])}
+    rows = [r for r in GENERIC_GUIDE_ROWS if r["cvar"] not in used]
+    if rows:
+        pages.append({"title": "General", "description": "Frame rate, exposure and controller options.", "settings": rows})
+    return {**(guide or {}), "pages": pages}
+
+
 def game_manifest(game_id: str, executable: str, title_ids, runtime: dict | None,
                   launch_modules: list[tuple[str, str]] | None = None,
                   guide: dict | None = None, guest: dict | None = None) -> str:
@@ -52,14 +79,14 @@ def game_manifest(game_id: str, executable: str, title_ids, runtime: dict | None
     lines.append(f"executable = {executable_path}")
     for file, binary in launch_modules or []:
         lines += ["", "[[launch_modules]]", f"file = {json.dumps(file)}", f"binary = {json.dumps(binary)}"]
-    defaults = {"gpu.driver": runtime.get("gpu_plugin") or "metal"}  # v0.11 cvar name
+    defaults = {"gpu.driver": runtime.get("gpu_plugin") or "metal", **DEFAULT_CVARS}  # v0.11 cvar name
     defaults.update(runtime.get("cvars", {}))
     if defaults:
         lines += ["", "[defaults]"] + [f"{json.dumps(k) if '.' in k else k} = {_toml_value(v)}" for k, v in sorted(defaults.items())]
     renderer = runtime.get("renderer", {})
     if renderer:
         lines += ["", "[renderer.settings]"] + [f"{k} = {_toml_value(v)}" for k, v in sorted(renderer.items())]
-    for page in (guide or {}).get("pages", []):
+    for page in with_generic_guide(guide)["pages"]:
         lines += ["", "[[guide.pages]]", f"title = {json.dumps(page['title'])}"]
         if page.get("description"):
             lines.append(f"description = {json.dumps(page['description'])}")

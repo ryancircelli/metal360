@@ -10,17 +10,17 @@ schema = 1
 [[title]]
 title_id = "555307D4"
 name = "Assassin's Creed"
-package = "ac1"
+slug = "ac1"
 level = "untested"
-notes = "Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "41560855"
 name = "Call of Duty: Black Ops"
-package = "bo1"
+slug = "bo1"
 level = "untested"
 has_dlc = true
-notes = "Pure TOML (zero C++). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "415608C3"
@@ -33,10 +33,10 @@ notes = "Pure TOML (zero C++); Xenia-format Zombies cheats patch pack. Unified S
 [[title]]
 title_id = "425307D5"
 name = "Fallout 3"
-package = "fallout3"
+slug = "fallout3"
 level = "untested"
 has_dlc = true
-notes = "Pure TOML (zero C++). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "4D5309C9"
@@ -50,30 +50,30 @@ issues = ["120 Hz refresh default (core debt: guest vblank clock)", "invalid fet
 [[title]]
 title_id = "4D5307D5"
 name = "Gears of War"
-package = "gears"
+slug = "gears"
 level = "untested"
-notes = "Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "4D5307E6"
 name = "Halo 3"
-package = "halo3"
+slug = "halo3"
 level = "untested"
-notes = "Pure TOML (zero C++). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "454108CE"
 name = "Mass Effect 2"
-package = "me2"
+slug = "me2"
 level = "untested"
-notes = "Pure TOML (zero C++). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "45410903"
 name = "Need for Speed: Hot Pursuit"
-package = "nfshp"
+slug = "nfshp"
 level = "untested"
-notes = "Pure TOML (zero C++). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "454107D9"
@@ -86,13 +86,14 @@ issues = ["auto-exposure resolve readback is a package setting (core debt: rende
 [[title]]
 title_id = "45410961"
 name = "Need for Speed: Most Wanted (2012)"
-package = "nfsmw2012"
+slug = "nfsmw2012"
 level = "untested"
-notes = "Pure TOML (zero C++). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360)."
+notes = "Zero C++, zero TOML (generic auto-discovery). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360)."
 
 [[title]]
 title_id = "58410889"
 name = "Peggle"
+slug = "peggle"
 level = "untested"
 has_dlc = true
 notes = "Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa)."
@@ -100,5 +101,6 @@ notes = "Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC.
 [[title]]
 title_id = "584111F7"
 name = "Minecraft: Xbox 360 Edition"
+slug = "minecraft"
 level = "untested"
 notes = "Zero C++, zero TOML (generic auto-discovery). Title Update 1 (default.xexp). Supported on macOS and iOS (.m360)."

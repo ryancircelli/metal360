@@ -2,6 +2,8 @@
 # Game package registry. In-repo packages use `path`; external packages are
 # fetched by exact commit (`repo` + `commit` + `subdir`), like deps/pins.toml.
 # status "planned" = listed so the title id is reserved, not yet buildable.
+# A title with no entry here builds generically: modules, launch executables and names come from its own files
+# (src/metal360/discover.py) and compat/compat.toml. An entry is debt: a fix the core has not absorbed yet.
 schema = 1
 
 [[package]]
@@ -23,60 +25,4 @@ id = "fh1"
 title_ids = ["4D5309C9"]
 status = "planned"
 path = "packages/4D5309C9"
-licence = "0BSD"
-
-[[package]]
-id = "bo1"
-title_ids = ["41560855"]
-status = "planned"
-path = "packages/41560855"
-licence = "0BSD"
-
-[[package]]
-id = "nfshp"
-title_ids = ["45410903"]
-status = "planned"
-path = "packages/45410903"
-licence = "0BSD"
-
-[[package]]
-id = "nfsmw2012"
-title_ids = ["45410961"]
-status = "planned"
-path = "packages/45410961"
-licence = "0BSD"
-
-[[package]]
-id = "gears"
-title_ids = ["4D5307D5"]
-status = "available"
-path = "packages/4D5307D5"
-licence = "0BSD"
-
-[[package]]
-id = "ac1"
-title_ids = ["555307D4"]
-status = "planned"
-path = "packages/555307D4"
-licence = "0BSD"
-
-[[package]]
-id = "halo3"
-title_ids = ["4D5307E6"]
-status = "planned"
-path = "packages/4D5307E6"
-licence = "0BSD"
-
-[[package]]
-id = "fallout3"
-title_ids = ["425307D5"]
-status = "available"
-path = "packages/425307D5"
-licence = "0BSD"
-
-[[package]]
-id = "me2"
-title_ids = ["454108CE"]
-status = "available"
-path = "packages/454108CE"
 licence = "0BSD"

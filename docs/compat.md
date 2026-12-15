@@ -6,18 +6,18 @@ Levels, best first: Playable, Gameplay with issues, Menu, Boots, Untested. What 
 
 | Title | Title ID | Level | Package | Tested | Notes |
 |---|---|---|---|---|---|
-| Assassin's Creed | 555307D4 | Untested | ac1 | — | Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360). |
-| Call of Duty: Black Ops | 41560855 | Untested | bo1 | — | Pure TOML (zero C++). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
+| Assassin's Creed | 555307D4 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
+| Call of Duty: Black Ops | 41560855 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Unified SP + MP/Zombies (XamLoaderLaunchTitle companion default_mp.xex), DLC. Supported on macOS and iOS (.m360). |
 | Call of Duty: Black Ops II | 415608C3 | Untested | bo2 | — | Pure TOML (zero C++); Xenia-format Zombies cheats patch pack. Unified SP + MP/Zombies (XamLoaderLaunchTitle), 4-player split screen, Guide cheats/mods, DLC. Supported on macOS and iOS (.m360). |
-| Fallout 3 | 425307D5 | Untested | fallout3 | — | Pure TOML (zero C++). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360). |
+| Fallout 3 | 425307D5 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Supports multi-disc GOTY add-on installer disc (--disc) and DLC. Supported on macOS and iOS (.m360). |
 | Forza Horizon | 4D5309C9 | Untested | fh1 | — | Pure TOML (zero C++). 2 companion facade XEX modules (SpeechFacade, XMediaFacade), Guide settings, DLC. Supported on macOS and iOS (.m360). Issues: 120 Hz refresh default (core debt: guest vblank clock); invalid fetch constants drawn anyway is a package setting (core debt: renderer default). |
-| Gears of War | 4D5307D5 | Untested | gears | — | Pure TOML (zero C++, zero overrides). Single disc. Supported on macOS and iOS (.m360). |
-| Halo 3 | 4D5307E6 | Untested | halo3 | — | Pure TOML (zero C++). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360). |
-| Mass Effect 2 | 454108CE | Untested | me2 | — | Pure TOML (zero C++). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360). |
+| Gears of War | 4D5307D5 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Single disc. Supported on macOS and iOS (.m360). |
+| Halo 3 | 4D5307E6 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). 4 companion audio DLL modules (WaveShell-Xbox.dll, WavesLibDLL.dll, waves/L360.dll, waves/Q10.dll). Supported on macOS and iOS (.m360). |
+| Mass Effect 2 | 454108CE | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Multi-disc (2 discs sharing one recompiled code image). Supported on macOS and iOS (.m360). |
 | Minecraft: Xbox 360 Edition | 584111F7 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Title Update 1 (default.xexp). Supported on macOS and iOS (.m360). |
-| Need for Speed: Hot Pursuit | 45410903 | Untested | nfshp | — | Pure TOML (zero C++). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360). |
+| Need for Speed: Hot Pursuit | 45410903 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (Alaska.xex.DLL). Supported on macOS and iOS (.m360). |
 | Need for Speed: Most Wanted | 454107D9 | Untested | nfsmw | — | Pure TOML (zero C++). Guide auto-exposure toggle. Supported on macOS and iOS (.m360). Issues: auto-exposure resolve readback is a package setting (core debt: renderer default). |
-| Need for Speed: Most Wanted (2012) | 45410961 | Untested | nfsmw2012 | — | Pure TOML (zero C++). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360). |
+| Need for Speed: Most Wanted (2012) | 45410961 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). Companion DLL module (HAWAII.XEX.DLL). Supported on macOS and iOS (.m360). |
 | Peggle | 58410889 | Untested | generic | — | Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa). |
 
 Totals: Playable 0, Gameplay with issues 0, Menu 0, Boots 0, Untested 13.

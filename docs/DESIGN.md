@@ -25,7 +25,7 @@ Design principles and rulings:
 
 ### Clean-room provenance summary
 
-- All original code in `metal360` (CLI, `formats/`, stage 6b `analysis/`, `harness/`, `apps/launcher/`, and all 11 in-repo packages including `packages/415608C3`) is clean-room `0BSD` with zero GPL-3.0 dependency.
+- All original code in `metal360` (CLI, `formats/`, stage 6b `analysis/`, `harness/`, `apps/launcher/`, and the in-repo packages `packages/415608C3`, `454107D9`, `4D5309C9`) is clean-room `0BSD` with zero GPL-3.0 dependency.
 - The Mac app builder (`pack_app.py`, `launcher.c`) is adapted from `seedds/nxnative` via `azmasm/switch2mac` (`MIT`), keeping its original copyright and `NOTICE` entry.
 - `harness/boot_gate.py` and `harness/frames.py` are clean-room `0BSD` implementations written from behaviour specifications (`harness/spec/boot-gate.md`, `harness/spec/frames.md`).
 - `NOTICE` records attribution for every pinned external dependency and adapted permissive file.
@@ -89,7 +89,7 @@ Nothing under `src/`, `include/`, `tools/`, `harness/`, `apps/`, or `packages/` 
 | Dependency | Source | Upstream | Licence | Used for |
 |---|---|---|---|---|
 | rexglue-sdk | pinned in `deps/pins.toml` | `rexglue/rexglue-sdk` | BSD-3-Clause | recompiler, runtime, kernel, VFS, Metal backend |
-| In-repo game packages (all 11, including BO2) | `packages/*` | — | 0BSD | optional per-game manifests and overrides, no per-game C++ |
+| In-repo game packages (BO2, NFSMW, FH1; the other games need none) | `packages/*` | — | 0BSD | optional per-game manifests and overrides, no per-game C++ |
 
 The SDK's own third-party tree (FFmpeg, libmspack, MoltenVK, SDL3, …) comes with the SDK checkout and is never vendored again in metal360.
 
@@ -222,9 +222,9 @@ The native contract is `include/metal360/package_api.h`: a package defines exact
 
 ### No package: the generic attempt
 
-If no package matches, `build` stops with "No package for title <TID> (<name from XEX>). Run again with --generic to attempt it with default settings." With `--generic`:
+If no package matches (or `--generic` is given), `build` goes ahead without one:
 
-- a manifest is synthesized in the work dir: title id, `default.xex`, Metal, no overrides, no native component;
+- a manifest is synthesized in the work dir: title id, `default.xex`, Metal, the shared default settings and General Guide page, the companion modules and launch executables found in the game's files (`src/metal360/discover.py`), no native component; overrides only when `overrides/<title id>*.toml` exists;
 - the same pipeline runs as for a packaged game, including the derived-analysis stage and its optimisations;
 - codegen runs with automatic gap detection (today's `codegen_gaps.py` behaviour as a core codegen feature, regenerated on every build and never committed);
 - the app is built and stamped "generic, untested";
@@ -539,7 +539,7 @@ Results are written to `harness/results/<date>/<title>/` outside the repo (owner
 4. **Game-derived data in packages.** `overrides.toml` holds function addresses and sizes only, with zero disassembly or game symbols.
 5. **XEX decryption key in the SDK.** `rexglue-sdk` contains the retail XEX AES key upstream; `metal360` never contains any key material (enforced by scanner rule `S006`).
 6. **Prebuilt binaries.** Shipping source-only CLI releases (Python) keeps the tool free of LGPL runtime distribution obligations. Prebuilt iOS `.ipa` distributions follow the dynamic-framework LGPL-2.1 procedure in [IOS-PIPELINE.md](IOS-PIPELINE.md). Retail game data is never distributed.
-7. **In-repo `0BSD` packages.** All 11 supported game packages — including Call of Duty: Black Ops II (`packages/415608C3`) — live in-repo under `0BSD` with zero GPL-3.0 dependency.
+7. **In-repo `0BSD` packages.** The 3 remaining game packages — including Call of Duty: Black Ops II (`packages/415608C3`) — live in-repo under `0BSD` with zero GPL-3.0 dependency.
 8. **Retiring per-game debt.** Each `native/` hook or cvar workaround is tracked as debt in its manifest so fixes migrate into the shared core over time.
 9. **Name and trademarks.** Xbox and Xbox 360 are trademarks of Microsoft; Metal360 is an independent project not affiliated with or endorsed by Microsoft.
 10. **Developer escape (`--unoptimised`).** A uniform `--unoptimised` flag disables derived optimizations identically across all games for debugging and is stamped in the build record (refused by release gates).
