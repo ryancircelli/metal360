@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import random
 import struct
 import tempfile
 import unittest
@@ -492,6 +493,118 @@ class M360Tests(unittest.TestCase):
             (empty / "x.mtlp-json").write_bytes(b"x")
             with self.assertRaises(m360.M360Error):
                 m360.merge_m360(base, shader_prebuild_dirs=[empty])
+
+
+def _mixed_payload() -> bytes:
+    """~300 KiB: compressible text, then incompressible random, then a short compressible tail."""
+    rng = random.Random(7)
+    return b"metal360 block compression " * 6000 + rng.randbytes(200_000) + b"zeros" * 3000
+
+
+class M360CompressionTests(unittest.TestCase):
+    def _game(self, root: Path) -> tuple[Path, bytes]:
+        game = root / "game"
+        game.mkdir()
+        payload = _mixed_payload()
+        (game / "big.ff").write_bytes(payload)
+        (game / "tiny.txt").write_bytes(b"x" * 100)
+        return game, payload
+
+    def test_default_is_v1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            info = m360.pack_m360(root / "a.m360", game_dir=game)
+            self.assertEqual(info.header.version, 1)
+            self.assertNotIn(b'"compression"', (root / "a.m360").read_bytes()[info.header.toc_offset :])
+
+    def test_codecs_roundtrip_with_raw_fallback(self) -> None:
+        for codec in ("zlib", "lz4"):
+            if not m360.codec_available(codec):
+                continue
+            with self.subTest(codec=codec), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                game, payload = self._game(root)
+                out = root / "a.m360"
+                info = m360.pack_m360(out, game_dir=game, compress=codec, block_size=65536, jobs=3)
+                self.assertEqual(info.header.version, 2)
+                e = {x.path: x for x in info.toc.entries}
+                self.assertEqual(e["tiny.txt"].compression, "none")
+                big = e["big.ff"]
+                self.assertEqual((big.compression, big.size, big.block_size), (codec, len(payload), 65536))
+                self.assertLess(big.stored, big.size)
+                raw = out.read_bytes()[big.offset : big.offset + big.stored]
+                n = struct.unpack_from("<I", raw)[0]
+                words = struct.unpack_from(f"<{n}I", raw, 4)
+                self.assertEqual(n, -(-len(payload) // 65536))
+                self.assertTrue(any(w & m360.RAW_BLOCK_FLAG for w in words))  # random block stored raw
+                self.assertTrue(any(not w & m360.RAW_BLOCK_FLAG for w in words))
+                # decode every block and compare to the source
+                pos, got = 4 + 4 * n, b""
+                for i, w in enumerate(words):
+                    ln, logical = w & 0x7FFFFFFF, min(65536, len(payload) - i * 65536)
+                    blk = raw[pos : pos + ln]
+                    pos += ln
+                    got += blk if w & m360.RAW_BLOCK_FLAG else m360._decompress_block(codec, blk, logical)
+                self.assertEqual(got, payload)
+                self.assertEqual(pos, big.stored)
+                m360.verify_m360(out)
+
+    def test_inspect_reports_v2_and_verify_catches_corruption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            out = root / "a.m360"
+            m360.pack_m360(out, game_dir=game, compress="zlib")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(cli.main(["inspect-m360", str(out)]), 0)
+            self.assertIn("M360 v2", buf.getvalue())
+            self.assertIn("zlib", buf.getvalue())
+            self.assertRegex(buf.getvalue(), r"Stored: .*% of .*saved")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                cli.main(["inspect-m360", "--json", str(out)])
+            js = json.loads(buf.getvalue())
+            self.assertLess(js["stored_bytes"], js["logical_bytes"])
+            self.assertEqual(js["codecs"]["zlib"]["files"], 1)
+
+            info = m360.inspect_m360(out)
+            big = next(e for e in info.toc.entries if e.path == "big.ff")
+            blob = bytearray(out.read_bytes())
+            blob[big.offset + 4 + 4 * 5 + 16] ^= 0xFF  # inside the first compressed block
+            out.write_bytes(blob)
+            with self.assertRaises(m360.M360Error):
+                m360.verify_m360(out)
+
+    def test_merge_preserves_v2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            base = root / "base.m360"
+            m360.pack_m360(base, game_dir=game, compress="zlib")
+            seeds = root / "seeds"
+            seeds.mkdir()
+            (seeds / "a.xsh").write_bytes(b"seed")
+            info = m360.merge_m360(base, shader_seed_dirs=[seeds])
+            self.assertEqual(info.header.version, 2)
+            self.assertEqual(m360.verify_m360(base).header.version, 2)
+            self.assertEqual({e.compression for e in info.toc.entries}, {"none", "zlib"})
+            # v1 add-on into v2 base, and v2 add-on into v1 base
+            v2 = root / "v2.m360"
+            m360.pack_m360(v2, game_dir=game, compress="zlib")
+            v1 = root / "v1.m360"
+            m360.pack_m360(v1, game_dir=game)
+            self.assertEqual(m360.merge_m360(v1, v2).header.version, 2)
+            m360.verify_m360(v1)
+
+    def test_invalid_args(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            with self.assertRaises(m360.M360Error):
+                m360.pack_m360(root / "a.m360", game_dir=game, compress="zlib", block_size=1000)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,11 +6,16 @@ Format specification: docs/M360-FORMAT.md.
 
 from __future__ import annotations
 
+import ctypes
+import dataclasses
+import ctypes.util
 import json
 import os
 import struct
+import sys
 import zlib
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
@@ -34,7 +39,15 @@ from metal360.formats.xdvdfs import Xdvdfs
 from metal360.formats.xex import HEADER_READ, parse_xex_header
 
 MAGIC = b"M360"
-VERSION = 1
+VERSION = 1  # version written when no entry is compressed
+VERSION_COMPRESSED = 2
+SUPPORTED_VERSIONS = (VERSION, VERSION_COMPRESSED)
+CODECS = ("none", "lz4", "zlib")
+DEFAULT_BLOCK_SIZE = 64 << 10
+MIN_BLOCK_SIZE = 4 << 10
+MAX_BLOCK_SIZE = 16 << 20
+MIN_COMPRESS_SIZE = 4096  # smaller files stay directly readable
+RAW_BLOCK_FLAG = 0x80000000
 FLAGS = 0
 HEADER_SIZE = 64
 DEFAULT_ALIGN = 4096
@@ -61,6 +74,13 @@ class M360Entry:
     offset: int
     size: int
     disc: int | None = None
+    compression: str = "none"
+    stored_size: int | None = None  # on-disk bytes; None means size
+    block_size: int | None = None
+
+    @property
+    def stored(self) -> int:
+        return self.size if self.stored_size is None else self.stored_size
 
     def to_dict(self) -> dict[str, object]:
         d: dict[str, object] = {
@@ -69,6 +89,10 @@ class M360Entry:
             "offset": self.offset,
             "size": self.size,
         }
+        if self.compression != "none":
+            d["compression"] = self.compression
+            d["stored_size"] = self.stored
+            d["block_size"] = self.block_size or DEFAULT_BLOCK_SIZE
         if self.disc is not None:
             d["disc"] = self.disc
         return d
@@ -107,6 +131,24 @@ class M360Info:
     header: M360Header
     toc: M360Toc
     file_size: int
+
+    @property
+    def stored_total(self) -> int:
+        return sum(e.stored for e in self.toc.entries)
+
+    @property
+    def logical_total(self) -> int:
+        return sum(e.size for e in self.toc.entries)
+
+    def codec_stats(self) -> dict[str, dict[str, int]]:
+        """Returns {codec: {files, size, stored}}."""
+        out: dict[str, dict[str, int]] = {}
+        for e in self.toc.entries:
+            c = out.setdefault(e.compression, {"files": 0, "size": 0, "stored": 0})
+            c["files"] += 1
+            c["size"] += e.size
+            c["stored"] += e.stored
+        return out
 
     def mount_stats(self) -> dict[str, tuple[int, int]]:
         """Returns {mount: (file_count, total_payload_bytes)}."""
@@ -362,6 +404,162 @@ def _stream_chunks(chunks: Iterator[bytes], out: BinaryIO) -> int:
     return written
 
 
+# --- block compression (M360 v2) -------------------------------------------------
+
+_COMPRESSION_ZLIB = 0x205
+_COMPRESSION_LZ4_RAW = 0x101
+_libcompression: ctypes.CDLL | None = None
+if sys.platform == "darwin":
+    try:
+        _libcompression = ctypes.CDLL("/usr/lib/libcompression.dylib")
+        for _fn in (_libcompression.compression_encode_buffer, _libcompression.compression_decode_buffer):
+            _fn.restype = ctypes.c_size_t
+            _fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t,
+                            ctypes.c_void_p, ctypes.c_int]
+    except (OSError, AttributeError):
+        _libcompression = None
+
+try:  # optional pip fallback for lz4 off macOS
+    import lz4.block as _lz4_block
+except ImportError:
+    _lz4_block = None
+
+
+def codec_available(codec: str) -> bool:
+    if codec in ("none", "zlib"):
+        return True
+    return codec == "lz4" and (_libcompression is not None or _lz4_block is not None)
+
+
+def _require_codec(codec: str) -> None:
+    if codec not in CODECS:
+        raise M360Error(f"Unknown compression '{codec}' (expected one of {', '.join(CODECS)}).", Exit.USAGE)
+    if not codec_available(codec):
+        raise M360Error("lz4 needs macOS libcompression or the 'lz4' Python package (pip install lz4).")
+
+
+def _compress_block(codec: str, raw: bytes) -> bytes:
+    """Returns the block's stored form: compressed bytes if strictly smaller, otherwise raw."""
+    if codec == "zlib":
+        c = zlib.compressobj(9, zlib.DEFLATED, -15)  # stdlib level 9 beats libcompression's fixed level
+        z = c.compress(raw) + c.flush()
+    elif _libcompression is not None:
+        buf = ctypes.create_string_buffer(len(raw))
+        n = _libcompression.compression_encode_buffer(buf, len(raw), raw, len(raw), None, _COMPRESSION_LZ4_RAW)
+        z = buf.raw[:n] if n else raw  # 0 = did not fit in len(raw) bytes -> incompressible
+    else:
+        z = _lz4_block.compress(raw, store_size=False)
+    return z if len(z) < len(raw) else raw
+
+
+def _decompress_block(codec: str, data: bytes, raw_len: int) -> bytes:
+    if codec == "zlib":
+        d = zlib.decompressobj(-15)
+        out = d.decompress(data)
+        if not d.eof or d.unused_data:
+            raise ValueError("deflate stream does not end at block boundary")
+    elif _libcompression is not None:
+        buf = ctypes.create_string_buffer(raw_len)
+        n = _libcompression.compression_decode_buffer(buf, raw_len, data, len(data), None, _COMPRESSION_LZ4_RAW)
+        out = buf.raw[:n]
+    else:
+        out = _lz4_block.decompress(data, uncompressed_size=raw_len)
+    if len(out) != raw_len:
+        raise ValueError(f"decoded {len(out)} bytes, expected {raw_len}")
+    return out
+
+
+def _file_chunks(src: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[bytes]:
+    with open(src, "rb") as f:
+        while buf := f.read(chunk_size):
+            yield buf
+
+
+def _write_compressed(
+    out: BinaryIO,
+    chunks: Iterator[bytes],
+    size: int,
+    codec: str,
+    block_size: int,
+    pool: ThreadPoolExecutor | None,
+) -> int:
+    """Streams `chunks` into `out` as a v2 block table plus blocks. Returns stored_size."""
+    n_blocks = -(-size // block_size)
+    start = out.tell()
+    out.write(b"\x00" * (4 + 4 * n_blocks))  # table is patched in once block sizes are known
+    words: list[int] = []
+    batch_blocks = 64 if pool else 1
+    buf = bytearray()
+    total = 0
+
+    def flush(blocks: list[bytes]) -> None:
+        results = pool.map(lambda b: _compress_block(codec, b), blocks) if pool else map(
+            lambda b: _compress_block(codec, b), blocks)
+        for raw, z in zip(blocks, results):
+            words.append((RAW_BLOCK_FLAG | len(raw)) if z is raw or len(z) == len(raw) else len(z))
+            out.write(z)
+
+    for chunk in chunks:
+        total += len(chunk)
+        buf += chunk
+        if len(buf) >= block_size * batch_blocks:
+            cut = len(buf) // block_size * block_size
+            flush([bytes(buf[i:i + block_size]) for i in range(0, cut, block_size)])
+            del buf[:cut]
+    if buf:
+        flush([bytes(buf[i:i + block_size]) for i in range(0, len(buf), block_size)])
+    if total != size or len(words) != n_blocks:
+        raise M360Error(f"Short read while packing compressed entry: expected {size}, got {total}.")
+    end = out.tell()
+    out.seek(start)
+    out.write(struct.pack(f"<I{n_blocks}I", n_blocks, *words))
+    out.seek(end)
+    return end - start
+
+
+def _check_compressed_entry(f: BinaryIO, e: M360Entry, decode: bool) -> None:
+    """Validates a compressed entry's block table (and decodes every block when `decode`)."""
+    where = f"'{e.mount}:{e.path}'"
+    bs = e.block_size or DEFAULT_BLOCK_SIZE
+    n_blocks = -(-e.size // bs)
+    f.seek(e.offset)
+    head = f.read(4)
+    if len(head) != 4 or struct.unpack("<I", head)[0] != n_blocks:
+        raise M360Error(f"Entry {where}: block_count does not match size/block_size ({n_blocks} expected).")
+    table = f.read(4 * n_blocks)
+    if len(table) != 4 * n_blocks:
+        raise M360Error(f"Entry {where}: truncated block table.")
+    words = struct.unpack(f"<{n_blocks}I", table)
+    total = 4 + 4 * n_blocks
+    for i, w in enumerate(words):
+        raw_len = min(bs, e.size - i * bs)
+        if w & RAW_BLOCK_FLAG:
+            if (w & 0x7FFFFFFF) != raw_len:
+                raise M360Error(f"Entry {where}: raw block {i} length {w & 0x7FFFFFFF} != {raw_len}.")
+            total += raw_len
+        else:
+            if not 0 < w < raw_len:
+                raise M360Error(f"Entry {where}: compressed block {i} length {w} invalid (logical {raw_len}).")
+            total += w
+    if total != e.stored:
+        raise M360Error(f"Entry {where}: block table sums to {total} bytes but stored_size is {e.stored}.")
+    if not decode:
+        return
+    for i, w in enumerate(words):
+        if w & RAW_BLOCK_FLAG:
+            f.seek(w & 0x7FFFFFFF, os.SEEK_CUR)
+            continue
+        data = f.read(w)
+        try:
+            _decompress_block(e.compression, data, min(bs, e.size - i * bs))
+        except Exception as exc:
+            raise M360Error(f"Entry {where}: block {i} failed to decode ({exc}).") from exc
+
+
+def _archive_version(entries: list[M360Entry]) -> int:
+    return VERSION_COMPRESSED if any(e.compression != "none" for e in entries) else VERSION
+
+
 def _cover_entry_name(cover_path: Path) -> str:
     """Returns canonical meta mount cover filename (`cover.png` or `cover.jpg`)."""
     ext = cover_path.suffix.lower()
@@ -447,9 +645,19 @@ def pack_m360(
     display_name: str = "",
     update_label: str = "",
     align: int = DEFAULT_ALIGN,
+    compress: str = "none",
+    block_size: int = DEFAULT_BLOCK_SIZE,
+    jobs: int = 1,
     progress: Callable[[str], None] | None = None,
 ) -> M360Info:
-    """Packs game/update/content/disc/meta assets into a single uncompressed aligned .m360 file."""
+    """Packs game/update/content/disc/meta assets into a single aligned .m360 file.
+
+    `compress` ("none", "lz4", "zlib") block-compresses game/update/content/disc payloads (v2);
+    `meta/*` and files under 4096 bytes always stay uncompressed.
+    """
+    _require_codec(compress)
+    if not _is_power_of_two(block_size) or not MIN_BLOCK_SIZE <= block_size <= MAX_BLOCK_SIZE:
+        raise M360Error(f"Invalid block size {block_size}: must be a power of two in [4096, 16777216].", Exit.USAGE)
     if not _is_power_of_two(align) or align < HEADER_SIZE:
         raise M360Error(f"Invalid payload alignment {align}: must be a power of two >= {HEADER_SIZE}.")
 
@@ -574,6 +782,23 @@ def pack_m360(
         if m not in mounts_order:
             mounts_order.append(m)
 
+    pool = ThreadPoolExecutor(max_workers=jobs) if compress != "none" and jobs > 1 else None
+
+    def put(out: BinaryIO, chunks: Iterator[bytes], size: int, mount: str, rel: str, disc: int | None) -> M360Entry:
+        """Writes one entry's payload (aligned) and returns its TOC entry."""
+        if size == 0:
+            return M360Entry(mount=mount, path=rel, offset=0, size=0, disc=disc)
+        _pad_to(out, _align_up(out.tell(), align))
+        offset = out.tell()
+        if compress != "none" and mount != "meta" and size >= MIN_COMPRESS_SIZE:
+            stored = _write_compressed(out, chunks, size, compress, block_size, pool)
+            return M360Entry(mount=mount, path=rel, offset=offset, size=size, disc=disc,
+                             compression=compress, stored_size=stored, block_size=block_size)
+        written = _stream_chunks(chunks, out)
+        if written != size:
+            raise M360Error(f"Short read while packing {mount}:{rel}: expected {size}, got {written}.")
+        return M360Entry(mount=mount, path=rel, offset=offset, size=size, disc=disc)
+
     def add_host_mount(mount_name: str, src_dir: Path, disc_num: int | None, out: BinaryIO) -> None:
         files = _walk_host_dir(src_dir)
         if not files:
@@ -589,16 +814,7 @@ def pack_m360(
                 raise M360Error(f"Case-insensitive path collision in mount '{mount_name}': {rel}")
             seen.add(lower)
             fsize = full_path.stat().st_size
-            if fsize > 0:
-                aligned = _align_up(out.tell(), align)
-                _pad_to(out, aligned)
-                offset = out.tell()
-                written = _stream_file(full_path, out)
-                if written != fsize:
-                    raise M360Error(f"Short read while packing {full_path}: expected {fsize}, got {written}.")
-            else:
-                offset = 0
-            entries.append(M360Entry(mount=mount_name, path=rel, offset=offset, size=fsize, disc=disc_num))
+            entries.append(put(out, _file_chunks(full_path), fsize, mount_name, rel, disc_num))
             if progress and (idx % 200 == 0 or idx == total_files):
                 progress(f"  [{mount_name}] {idx}/{total_files} files ({out.tell() / (1 << 30):.2f} GiB written)")
 
@@ -624,20 +840,7 @@ def pack_m360(
             if lower in seen:
                 raise M360Error(f"Case-insensitive path collision in mount '{mount_name}': {rel}")
             seen.add(lower)
-            if entry.size > 0:
-                aligned = _align_up(out.tell(), align)
-                _pad_to(out, aligned)
-                offset = out.tell()
-                written = _stream_chunks(disc.iter_file(entry, chunk=CHUNK_SIZE), out)
-                if written != entry.size:
-                    raise M360Error(
-                        f"Short read from disc entry {rel}: expected {entry.size}, got {written}."
-                    )
-            else:
-                offset = 0
-            entries.append(
-                M360Entry(mount=mount_name, path=rel, offset=offset, size=entry.size, disc=disc_num)
-            )
+            entries.append(put(out, disc.iter_file(entry, chunk=CHUNK_SIZE), entry.size, mount_name, rel, disc_num))
             if progress and (idx % 200 == 0 or idx == total_files):
                 progress(
                     f"  [{mount_name}] {idx}/{total_files} files ({out.tell() / (1 << 30):.2f} GiB written)"
@@ -694,18 +897,7 @@ def pack_m360(
                     if lower in seen:
                         raise M360Error(f"Case-insensitive path collision in mount '{mount_name}': {rel}")
                     seen.add(lower)
-                    if sf.size > 0:
-                        aligned = _align_up(out.tell(), align)
-                        _pad_to(out, aligned)
-                        offset = out.tell()
-                        written = _stream_chunks(pkg.read_file(sf), out)
-                        if written != sf.size:
-                            raise M360Error(
-                                f"Short read from STFS entry {rel}: expected {sf.size}, got {written}."
-                            )
-                    else:
-                        offset = 0
-                    entries.append(M360Entry(mount=mount_name, path=rel, offset=offset, size=sf.size))
+                    entries.append(put(out, pkg.read_file(sf), sf.size, mount_name, rel, None))
                     if progress and (idx % 200 == 0 or idx == total_files):
                         progress(
                             f"  [{mount_name}] {idx}/{total_files} files ({out.tell() / (1 << 30):.2f} GiB written)"
@@ -794,8 +986,9 @@ def pack_m360(
             shader_prebuild_files = _extract_meta_dir_files(entries, "shader_prebuild")
             has_shader_prebuild = bool(shader_prebuild_files)
 
+            version = _archive_version(entries)
             toc_obj: dict[str, object] = {
-                "version": VERSION,
+                "version": version,
                 "game_id": resolved_game_id,
                 "title_id": resolved_title_id,
                 "display_name": resolved_display_name,
@@ -822,7 +1015,7 @@ def pack_m360(
 
             header_bytes = HEADER_STRUCT.pack(
                 MAGIC,
-                VERSION,
+                version,
                 FLAGS,
                 toc_offset,
                 toc_size,
@@ -844,9 +1037,12 @@ def pack_m360(
             except OSError:
                 pass
         raise
+    finally:
+        if pool:
+            pool.shutdown()
 
     header = M360Header(
-        version=VERSION,
+        version=version,
         flags=FLAGS,
         toc_offset=toc_offset,
         toc_size=toc_size,
@@ -855,7 +1051,7 @@ def pack_m360(
         total_size=total_size,
     )
     toc = M360Toc(
-        version=VERSION,
+        version=version,
         game_id=resolved_game_id,
         title_id=resolved_title_id,
         display_name=resolved_display_name,
@@ -889,8 +1085,8 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         )
         if magic != MAGIC:
             raise M360Error(f"{path.name}: invalid magic {magic!r} (expected {MAGIC!r}).")
-        if version != VERSION:
-            raise M360Error(f"{path.name}: unsupported version {version} (expected {VERSION}).")
+        if version not in SUPPORTED_VERSIONS:
+            raise M360Error(f"{path.name}: unsupported version {version} (expected 1 or 2).")
         if flags != 0:
             raise M360Error(f"{path.name}: unsupported header flags {flags:#x}.")
         if not _is_power_of_two(payload_align):
@@ -923,7 +1119,7 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         raise M360Error(f"{path.name}: invalid TOC JSON: {e}") from e
 
-    if not isinstance(raw_toc, dict) or raw_toc.get("version") != VERSION:
+    if not isinstance(raw_toc, dict) or raw_toc.get("version") != version:
         raise M360Error(f"{path.name}: TOC missing or unsupported version.")
 
     raw_entries = raw_toc.get("entries")
@@ -942,6 +1138,25 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         offset = item.get("offset")
         size = item.get("size")
         disc = item.get("disc")
+        codec = item.get("compression", "none")
+        stored_size = item.get("stored_size")
+        blk = item.get("block_size")
+        if codec not in CODECS:
+            raise M360Error(f"{path.name}: TOC entry {idx} has unknown compression {codec!r}.")
+        if codec != "none":
+            if version < VERSION_COMPRESSED:
+                raise M360Error(f"{path.name}: TOC entry {idx} is compressed but archive is version {version}.")
+            if blk is None:
+                blk = DEFAULT_BLOCK_SIZE
+            if (not isinstance(blk, int) or isinstance(blk, bool) or not _is_power_of_two(blk)
+                    or not MIN_BLOCK_SIZE <= blk <= MAX_BLOCK_SIZE):
+                raise M360Error(f"{path.name}: TOC entry {idx} has invalid block_size {blk!r}.")
+            if not isinstance(stored_size, int) or isinstance(stored_size, bool) or stored_size < 0:
+                raise M360Error(f"{path.name}: TOC entry {idx} compressed entry needs integer stored_size.")
+        elif stored_size is not None and stored_size != size:
+            raise M360Error(f"{path.name}: TOC entry {idx} stored_size != size for uncompressed entry.")
+        else:
+            stored_size = blk = None
         if (
             not isinstance(mount, str)
             or not mount
@@ -955,9 +1170,10 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         norm = normalize_entry_path(rel_path)
         if norm != rel_path:
             raise M360Error(f"{path.name}: TOC entry {idx} path is not normalized: {rel_path!r}.")
-        if offset < 0 or size < 0 or offset > toc_offset or size > toc_offset - offset:
+        stored = size if stored_size is None else stored_size
+        if offset < 0 or size < 0 or offset > toc_offset or stored > toc_offset - offset:
             raise M360Error(
-                f"{path.name}: TOC entry {idx} ('{mount}:{rel_path}') slice [{offset}, +{size}) exceeds toc_offset {toc_offset}."
+                f"{path.name}: TOC entry {idx} ('{mount}:{rel_path}') slice [{offset}, +{stored}) exceeds toc_offset {toc_offset}."
             )
         if size > 0 and offset < HEADER_SIZE:
             raise M360Error(f"{path.name}: TOC entry {idx} ('{mount}:{rel_path}') overlaps header.")
@@ -965,8 +1181,8 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         if rel_path.lower() in m_seen:
             raise M360Error(f"{path.name}: duplicate case-insensitive entry '{mount}:{rel_path}'.")
         m_seen.add(rel_path.lower())
-        if check_overlaps and size > 0:
-            ranges.append((offset, offset + size, f"{mount}:{rel_path}"))
+        if check_overlaps and stored > 0:
+            ranges.append((offset, offset + stored, f"{mount}:{rel_path}"))
         entries.append(
             M360Entry(
                 mount=mount,
@@ -974,6 +1190,9 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
                 offset=offset,
                 size=size,
                 disc=disc if isinstance(disc, int) and not isinstance(disc, bool) else None,
+                compression=codec,
+                stored_size=stored_size if codec != "none" else None,
+                block_size=blk if codec != "none" else None,
             )
         )
 
@@ -1008,7 +1227,7 @@ def _read_and_validate(path: Path, *, check_overlaps: bool) -> M360Info:
         total_size=total_size,
     )
     toc = M360Toc(
-        version=VERSION,
+        version=version,
         game_id=str(raw_toc.get("game_id", "")),
         title_id=str(raw_toc.get("title_id", "")),
         display_name=str(raw_toc.get("display_name", "")),
@@ -1031,8 +1250,16 @@ def inspect_m360(path: Path) -> M360Info:
 
 
 def verify_m360(path: Path) -> M360Info:
-    """Thoroughly verifies an .m360 archive: header, total_size, CRC32, bounds, uniqueness, and non-overlap."""
-    return _read_and_validate(path, check_overlaps=True)
+    """Thoroughly verifies an .m360 archive: header, total_size, CRC32, bounds, uniqueness, non-overlap,
+    and (v2) block tables plus a full decode of every compressed block."""
+    info = _read_and_validate(path, check_overlaps=True)
+    compressed = [e for e in info.toc.entries if e.compression != "none"]
+    if compressed:
+        with open(path, "rb") as f:
+            for e in compressed:
+                _require_codec(e.compression)
+                _check_compressed_entry(f, e, decode=True)
+    return info
 
 
 def merge_m360(
@@ -1129,7 +1356,7 @@ def merge_m360(
                         _pad_to(out, aligned)
                         new_offset = out.tell()
                         src.seek(entry.offset)
-                        remaining = entry.size
+                        remaining = entry.stored
                         while remaining > 0:
                             chunk = src.read(min(CHUNK_SIZE, remaining))
                             if not chunk:
@@ -1141,15 +1368,7 @@ def merge_m360(
                     else:
                         new_offset = 0
 
-                    upsert_entry(
-                        M360Entry(
-                            mount=entry.mount,
-                            path=entry.path,
-                            offset=new_offset,
-                            size=entry.size,
-                            disc=entry.disc,
-                        )
-                    )
+                    upsert_entry(dataclasses.replace(entry, offset=new_offset))
                     if progress and (idx % 200 == 0 or idx == total_addon):
                         progress(f"  [merge] {idx}/{total_addon} add-on files appended")
 
@@ -1214,8 +1433,9 @@ def merge_m360(
         shader_prebuild_files = _extract_meta_dir_files(merged_entries, "shader_prebuild")
         has_shader_prebuild = bool(shader_prebuild_files)
 
+        version = _archive_version(merged_entries)
         toc_obj: dict[str, object] = {
-            "version": VERSION,
+            "version": version,
             "game_id": merged_game_id,
             "title_id": merged_title_id,
             "display_name": merged_display_name,
@@ -1245,7 +1465,7 @@ def merge_m360(
         # Atomic commit point: swap the 64-byte header at offset 0.
         header_bytes = HEADER_STRUCT.pack(
             MAGIC,
-            VERSION,
+            version,
             FLAGS,
             new_toc_offset,
             new_toc_size,
@@ -1261,7 +1481,7 @@ def merge_m360(
 
     return M360Info(
         header=M360Header(
-            version=VERSION,
+            version=version,
             flags=FLAGS,
             toc_offset=new_toc_offset,
             toc_size=new_toc_size,
@@ -1270,7 +1490,7 @@ def merge_m360(
             total_size=new_total_size,
         ),
         toc=M360Toc(
-            version=VERSION,
+            version=version,
             game_id=merged_game_id,
             title_id=merged_title_id,
             display_name=merged_display_name,
@@ -1312,6 +1532,18 @@ def format_info(info: M360Info, path: Path) -> str:
     ]
     if info.toc.update_label:
         lines.append(f"Update:       {info.toc.update_label}")
+    if info.header.version >= VERSION_COMPRESSED:
+        logical, stored = info.logical_total, info.stored_total
+        pct = 100.0 * stored / logical if logical else 100.0
+        lines.append(
+            f"Stored:       {format_size(stored)} ({pct:.1f}% of {format_size(logical)} - "
+            f"saved {format_size(logical - stored)})"
+        )
+        parts = [
+            f"{c} {v['files']:,} file(s) {format_size(v['stored'])}/{format_size(v['size'])}"
+            for c, v in sorted(info.codec_stats().items())
+        ]
+        lines.append(f"Codecs:       {'; '.join(parts)}")
     stats = info.mount_stats()
     lines.append("Mounts:")
     for mount in info.toc.mounts:

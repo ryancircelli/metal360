@@ -144,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     count.add_argument("--copies", type=int, help="fixed number of copies (2..8)")
     count.add_argument("--ask", action="store_true", help="ask for the number of copies when launched")
 
-    pm = sub.add_parser("pack-m360", help="pack game/update/content assets into an uncompressed seekable .m360 container")
+    pm = sub.add_parser("pack-m360", help="pack game/update/content assets into an seekable .m360 container (optionally block-compressed)")
     pm.add_argument("--data-dir", type=Path, help="data directory containing game/, optional update/, content/, disc2/, disc3/")
     pm.add_argument("--game-dir", type=Path, help="extracted game directory (mount 'game')")
     pm.add_argument("--iso", type=Path, help="GDFX/XISO disc image (streamed into mount 'game')")
@@ -178,6 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--title-id", default="", help="8-hex-digit Xbox 360 Title ID (auto-detected from XEX if omitted)")
     pm.add_argument("--display-name", default="", help="human-readable title name")
     pm.add_argument("--update-label", default="", help="optional title update label (e.g. TU2)")
+    pm.add_argument("--compress", choices=m360.CODECS, default="none",
+                    help="block-compress payloads (writes M360 v2; meta/* and tiny files stay raw); default none")
+    pm.add_argument("--block-size", type=int, default=m360.DEFAULT_BLOCK_SIZE,
+                    help="logical bytes per compressed block, power of two 4 KiB..16 MiB (default 65536)")
+    pm.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="threads for block compression")
     pm.add_argument("-o", "--out", required=True, type=Path, help="output .m360 file path")
 
     ios_build.add_pack_ipa_parser(sub, _Parser)
@@ -193,7 +198,7 @@ def build_parser() -> argparse.ArgumentParser:
     cc.add_argument("--online", action="store_true", help="also query XboxUnity update metadata (no downloads)")
     cc.add_argument("--json", action="store_true")
 
-    vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, and entry bounds of an .m360 archive")
+    vm = sub.add_parser("verify-m360", help="verify header, size, CRC32, entry bounds, and compressed blocks of an .m360 archive")
     vm.add_argument("archive", type=Path)
     vm.add_argument("--json", action="store_true")
 
@@ -375,6 +380,9 @@ def cmd_pack_m360(args: argparse.Namespace) -> int:
         title_id=titleid.parse(args.title_id) or args.title_id,
         display_name=args.display_name,
         update_label=args.update_label,
+        compress=args.compress,
+        block_size=args.block_size,
+        jobs=args.jobs,
         progress=lambda msg: print(msg, flush=True),
     )
     print(m360.format_info(info, args.out))
@@ -401,6 +409,9 @@ def _print_m360_info(info: m360.M360Info, path: Path, as_json: bool, verified: b
             "shader_prebuild_files": info.toc.shader_prebuild_files,
             "meta": info.meta_summary(),
             "mount_stats": {k: {"files": v[0], "bytes": v[1]} for k, v in info.mount_stats().items()},
+            "logical_bytes": info.logical_total,
+            "stored_bytes": info.stored_total,
+            "codecs": info.codec_stats(),
         }
         if check is not None:
             payload["catalog_check"] = check
