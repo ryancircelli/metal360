@@ -3,9 +3,9 @@
 
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Metal360-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/ryancircelli)
 
-**Metal360** is a clean-room (`0BSD`) static-recompilation Xbox 360 packager, `.m360` single-file container toolkit, and native console launcher for **macOS (Apple Silicon)** and **iOS (zero-JIT native Metal)**.
+**Metal360** is a clean-room (`0BSD`) hybrid static-recompilation & zero-JIT PPC VM Xbox 360 packager, `.m360` single-file container toolkit, and native console launcher for **macOS (Apple Silicon)** and **iOS (zero-JIT native Metal)**.
 
-You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, or extracted game folder — plus any Title Updates and DLC you own. Metal360 recompiles the PowerPC executable ahead of time to native arm64 C++ via the pinned `rexglue-sdk` engine, derives all safety and optimization analyses automatically, and produces either a standalone macOS `.app` bundle or a zero-JIT signed iOS game module playable inside the native **Metal360** console launcher.
+You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, or extracted game folder — plus any Title Updates and DLC you own. Metal360 recompiles PowerPC executables ahead of time to native arm64 C++ via the pinned `rexglue-sdk` engine for full-speed AOT gameplay, and automatically falls back to a clean-room Zero-JIT PowerPC VM (`[[clang::musttail]]`) so any `.m360` archive can launch directly on stock macOS or iOS without per-game recompiled code.
 
 > **Legal & Clean-Room Notice:** Bring your own legally dumped retail game discs. Metal360 contains **zero** retail game files, assets, encryption keys, firmware, or Microsoft XDK code. Recompiler output is generated locally on your machine and is never committed to this repository. Xbox and Xbox 360 are trademarks of Microsoft; this project is not affiliated with or endorsed by Microsoft.
 
@@ -36,14 +36,14 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 
 ---
 
-## Highlights
+## Highlights (`v0.4.0`)
 
-- **Ahead-of-Time Static Recompilation (Zero JIT):** Compiles Xbox 360 PowerPC binaries to native arm64 machine code with native **Metal** rendering — compatible with macOS Apple Silicon and standard iOS code signing without JIT workarounds.
-- **Single-File `.m360` Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with millisecond crash-safe tail-append merges (`merge-m360`).
-- **Native 2008 NXE-Inspired Console Launcher (`apps/launcher/`):** Multiplatform SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** with controller, keyboard/mouse, and touch navigation, cover art cards, unified multi-XEX cards, per-game settings, savepoint browsing, macOS split-screen (2–4 copies), and an iOS wing-mounted multi-touch gamepad.
-- **Zero per-game C++ (12/12):** none of the 12 supported games carries per-game C++ code. Fixes live in the shared core engine and pipeline, and cheats are standard Xenia-format `.patch.toml` files. Zero `[functions]` overrides and zero `[shim]` overrides remain (12/12): function bounds and fiber shims are discovered by the core. The only overrides left are optional `midasm_hook` performance hints (NFSMW 2005, BO2 MP).
-- **One identifier, the title id:** a game is its 8-hex title id (`415608C3`) everywhere: package folders, `Support/<title_id>/` saves and caches, `Assets/<title_id>.m360`, per-game settings and save exports. A readable suffix is ignored, so `415608C3 [Call of Duty Black Ops II]` works wherever `415608C3` does.
-- **No manifest needed:** point `metal360` at a game folder or disc image and it reads the title id from `default.xex`, finds companion executables and DLL modules by their XEX2 header, and picks up optional overrides from `overrides/<title_id>*.toml` or `packages/<title_id>*/overrides.toml`. A package manifest is only for extras such as Guide pages and runtime settings.
+- **Hybrid Native AOT + Universal Zero-JIT PPC VM (`[[clang::musttail]]`):** Full-speed ahead-of-time static recompilation to native arm64 machine code for bundled titles, paired with an automatic Zero-JIT threaded PowerPC VM fallback that launches **any `.m360`** on stock iOS & macOS without JIT entitlements (proven **60 FPS** on retail *Peggle Nights* with zero recompiled code).
+- **Performance & Graphics:** 2× GPU Frame Generation (optical-flow compute / MetalFX), MetalFX Spatial Upscaling + Render Scale, Metal Wave 6 redundant-state elimination, ARM64 hardware FMA/NEON (`6.37×` VMX128 skinning), Kernel/XMA Wave 2 (`-13.9%` BO2 CPU frame time), native CoreAudio `AudioUnit`/`AURemoteIO`, and the Warming Shaders `.ns1` binary-archive fix.
+- **Multiplayer ("Play With Friends" & Metal360 Live):** System Link over Bonjour Wi-Fi, Tailscale/Direct IP, or zero-port-forwarding Room Codes — plus clean-room `XSession*` matchmaking via a self-hostable Cloudflare Worker (`tools/relay/`).
+- **Storage & Single-File `.m360` v2 Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with optional **M360 v2** seekable LZ4/zlib block compression (`pack-m360 --compress` & `compress-m360`), millisecond crash-safe tail-append merges (`merge-m360`), and iOS dylib slimming (`-27%` size, `-98%` `__LINKEDIT`).
+- **Daily-Driver Console Launcher (`apps/launcher/`):** Native 2008 NXE-inspired SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** featuring 120 Hz GPU-layer touch controls + layout editor + CoreMotion gyro aiming, Xbox 360 Achievements persistence & live HUD toast, iCloud Drive / folder save sync, Save States (Quick Save / Load), offline TU/DLC missing-content catalog, Live FPS + Device Headroom HUD, opt-in Wi-Fi diagnostics dashboard, and macOS split-screen (2–4 copies).
+- **Zero per-game C++ (12/12) & Universal Title ID:** None of the 12 supported games carries per-game C++ code, `[functions]` overrides, or `[shim]` overrides. A game is its 8-hex title id (`415608C3`) everywhere, and any Xbox 360 title can be built or launched with no manifest at all.
 - **Clean-Room `0BSD`:** All original Metal360 code and in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
 
 ---
@@ -103,16 +103,17 @@ The first build fetches the pinned `rexglue-sdk` commit from [deps/pins.toml](de
 
 ### 2. Pack & Maintain a Single-File `.m360` Container
 
-`.m360` archives bundle base game data, multi-disc slices, Title Updates, DLC, cover art, and Metal shader seeds in a single uncompressed, 4096-byte-aligned file readable directly via `pread()` on macOS and iOS:
+`.m360` archives bundle base game data, multi-disc slices, Title Updates, DLC, cover art, and Metal shader seeds in a single 4096-byte-aligned file readable directly via `pread()` on macOS and iOS, with optional **M360 v2** seekable LZ4/zlib block compression:
 
 ```sh
-# Pack from ISO + STFS Title Update + STFS DLC + cover art + shader seeds
+# Pack from ISO + STFS Title Update + STFS DLC + cover art + shader seeds (optional --compress lz4|zlib)
 PYTHONPATH=src python3 -m metal360 pack-m360 \
   --iso /path/to/game.iso \
   --stfs /path/to/tu00000001_00000000 \
   --stfs /path/to/dlc_package \
   --cover /path/to/cover.png \
   --shader-seed-dir /path/to/shader_seed \
+  --compress lz4 \
   -o game.m360
 
 # Or pack directly from an Xbox 360 Content/<TitleID> tree (auto-picks GOD, highest TU, and DLCs)
@@ -121,12 +122,15 @@ PYTHONPATH=src python3 -m metal360 pack-m360 \
   --cover /path/to/cover.png \
   -o bo2.m360
 
+# Re-pack an existing .m360 with seekable LZ4/zlib compression (atomic, verified before replacing)
+PYTHONPATH=src python3 -m metal360 compress-m360 bo2.m360 --in-place --compress lz4
+
 # Tail-append shader seeds, cover art, or an add-on .m360 in milliseconds (zero base recopy)
 PYTHONPATH=src python3 -m metal360 merge-m360 bo2.m360 \
   --shader-seed-dir /path/to/shader_seed \
   --cover /path/to/cover.png
 
-# Inspect and verify archive integrity (header, bounds, CRC32)
+# Inspect and verify archive integrity (header, bounds, CRC32, and v2 compressed blocks)
 PYTHONPATH=src python3 -m metal360 inspect-m360 bo2.m360
 PYTHONPATH=src python3 -m metal360 verify-m360 bo2.m360
 ```
@@ -176,7 +180,7 @@ All documentation lives under [docs/](docs/README.md):
 - **Core Architecture & Design:** [docs/architecture.md](docs/architecture.md) · [docs/DESIGN.md](docs/DESIGN.md) · [docs/codegen-contract.md](docs/codegen-contract.md)
 - **Container & Launchers:** [docs/M360-FORMAT.md](docs/M360-FORMAT.md) · [docs/BLADES-LAUNCHER-DESIGN.md](docs/BLADES-LAUNCHER-DESIGN.md) · [docs/IOS-PIPELINE.md](docs/IOS-PIPELINE.md)
 - **Games & Packages:** [docs/compat.md](docs/compat.md) · [docs/adding-a-game.md](docs/adding-a-game.md) · [docs/package-interface.md](docs/package-interface.md) · [docs/package-manifest.md](docs/package-manifest.md) · [docs/multi-disc.md](docs/multi-disc.md) · [docs/patches.md](docs/patches.md)
-- **Testing & Releases:** [docs/testing.md](docs/testing.md) · [docs/perf-log-format.md](docs/perf-log-format.md) · [docs/release.md](docs/release.md) · [docs/troubleshooting.md](docs/troubleshooting.md) · [harness/gates/README.md](harness/gates/README.md)
+- **Testing & Releases:** [docs/CHANGELOG.md](docs/CHANGELOG.md) · [docs/testing.md](docs/testing.md) · [docs/perf-log-format.md](docs/perf-log-format.md) · [docs/release.md](docs/release.md) · [docs/troubleshooting.md](docs/troubleshooting.md) · [harness/gates/README.md](harness/gates/README.md)
 - **Licensing & Safety:** [docs/licensing-and-provenance.md](docs/licensing-and-provenance.md) · [docs/content-safety.md](docs/content-safety.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---

@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: 0BSD -->
+# Changelog
+
+All notable changes to **Metal360** are documented in this file.
+
+---
+
+## v0.4.0 (2026-12-14)
+
+### Hybrid Native AOT + Universal Zero-JIT PowerPC VM
+- **Universal Zero-JIT PPC VM (`[[clang::musttail]]`):** Launch **any** `.m360` archive on stock iOS and macOS with zero recompiled game code and zero JIT entitlements. Bundled titles automatically run at full ahead-of-time (AOT) native speed; unbundled `.m360` archives automatically fall back to the clean-room threaded PowerPC VM (proven **60 FPS** on retail *Peggle Nights* with zero recompiled code).
+- **Live FPS + Device Headroom HUD:** Real-time frame rate, frame time, thermal state, and memory headroom overlay available across both AOT and Zero-JIT VM sessions.
+
+### Performance & Graphics
+- **2× GPU Frame Generation:** Global and per-game toggle for 2× GPU Frame Generation using optical-flow compute / MetalFX interpolation (`REX_METAL_FRAME_GEN`).
+- **MetalFX Spatial Upscaling & Render Scale:** Per-game and global MetalFX spatial upscaling and adjustable internal render scale controls in the launcher.
+- **Metal Wave 6 Redundant-State Elimination:** Eliminates redundant Metal render-encoder state binds and descriptor churn across draw calls.
+- **ARM64 Hardware FMA & NEON VMX128 Acceleration:** Hardware-accelerated ARM64 FMA/NEON vector math delivering up to **6.37×** faster VMX128 vertex skinning.
+- **Kernel & XMA Wave 2 Optimizations:** Reduces *Call of Duty: Black Ops II* CPU frame time by **13.9%** via tighter kernel synchronization and XMA audio decode batching.
+- **Native CoreAudio Backend:** Direct CoreAudio `AudioUnit` / `AURemoteIO` audio output on macOS and iOS for lower latency and glitch-free playback.
+- **Warming Shaders `.ns1` Binary-Archive Fix:** Fixes binary-archive path resolution so prebuilt iOS shader archives load cleanly during shader warming.
+
+### Multiplayer ("Play With Friends" & Metal360 Live)
+- **Play With Friends:** Local and remote System Link multiplayer over Bonjour Wi-Fi auto-discovery, Tailscale / Direct IP, or zero-port-forwarding Room Codes.
+- **Metal360 Live Matchmaking:** Clean-room `XSession*` session brokering, Live toggle, and custom gamertag support backed by a self-hostable Cloudflare Worker relay (`tools/relay/`).
+
+### Storage, Containers & Binary Footprint
+- **M360 v2 Seekable Block Compression:** Optional per-entry seekable LZ4 and zlib block compression in `pack-m360 --compress lz4|zlib`, with full support in `inspect-m360`, `verify-m360`, and `merge-m360`.
+- **Archive Re-Packer (`compress-m360`):** Stream existing `.m360` archives to LZ4, zlib, or uncompressed v1 in place or to a new file with full post-write verification before atomic replacement.
+- **iOS Dylib Slimming:** Hidden visibility, dead-code stripping, local symbol stripping, and `-O2` + ThinLTO shrink embedded iOS game dylibs by **~27%** and cut `__LINKEDIT` by **~98%** with zero hot-loop penalty.
+- **Build Storage Auto-Clean & `metal360 clean`:** Automatic cleanup of intermediate build artifacts, lower free-disk floor, and `metal360 clean --dry-run` for reclaiming cache space.
+
+### Daily-Driver Launcher UX
+- **120 Hz GPU-Layer Touch Controls & CoreMotion Gyro Aiming:** GPU-composited 120 Hz touch thumbsticks with smoothed response curves, visual drag-to-reposition layout editor, automatic controller hide when a physical gamepad connects, and CoreMotion gyroscope aiming on iOS.
+- **Xbox 360 Achievements:** Persistent achievement tracking, live unlock HUD toast notifications, and a Gamerscore summary sheet in the launcher.
+- **iCloud Drive & Folder Save Sync:** Opt-in, conflict-safe two-way save synchronization across Apple devices via iCloud Drive or a chosen folder.
+- **Save States:** Quick Save and Quick Load directly from the launcher and in-game overlay.
+- **Offline TU & DLC Missing-Content Catalog:** Identifies known Title Updates and DLC packages for your library and surfaces missing content in the CLI and launcher.
+- **Opt-In Wi-Fi Diagnostics Dashboard:** Local network web dashboard for viewing live device headroom, FPS, and session diagnostics from another device on your LAN.
+- **Public CI Hardening:** Expanded content-safety and public hygiene checks across CI workflows.
+
+---
+
+## v0.3.0 (2026-12-14)
+
+- **Universal Title ID Naming:** Standardizes every package folder, support directory (`Support/<title_id>/`), asset file (`Assets/<title_id>.m360`), and save export on the 8-character hex Xbox 360 Title ID, with automatic migration of legacy support folders.
+- **Zero-Manifest & Zero-C++ Catalog (12/12):** Point `metal360` at any disc image or game folder with no manifest required; removed all remaining per-game C++ code and obsolete `[functions]` / `[shim]` recompiler overrides across the 12-game catalog.
+- **Standalone Per-Game iOS `.ipa` Builds:** Added `metal360 build --target ios` and `metal360 pack-ipa --standalone` to package individual titles with their own Home Screen icon, display name, and bundle identifier (`io.metal360.game.<title_id>`).
+- **Peggle Generic Support:** Added *Peggle* (`58410889`, including *Peggle Nights* DLC) running completely generically with zero TOML and zero C++.
+- **Public Engine Pin:** Pinned `deps/pins.toml` to the public `rexglue-sdk-ai` repository.
+
+---
+
+## v0.2.1 (2026-12-14)
+
+- **Async XMA Audio Decode:** Updated the pinned `rexglue-sdk` engine with asynchronous XMA audio decoding to reduce audio thread stalls.
+- **iPhone Controller Rumble Haptics:** Wired engine rumble events to native iPhone CoreHaptics feedback during gameplay.
+
+---
+
+## v0.2.0 (2026-12-14)
+
+- **iOS Offline Shader Prebuilds:** Added `.m360` packing and millisecond tail-append merging for offline-compiled iOS `.metallib` and GPU `.binarchive` shader caches (`meta/shader_prebuild/`).
+- **No-Boot Shader Precompile Sheet:** Precompile shaders directly from the iOS launcher before launching a title.
+- **Storage Manager & Save Export/Import:** Built-in launcher storage management and portable save archive export/import.
+- **Documentation & Showcase:** Added macOS, iPhone, and 2008 NXE-inspired launcher screenshots and sponsorship links.

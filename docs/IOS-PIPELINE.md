@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: 0BSD -->
 # Metal360 iOS Pipeline (Zero-JIT Native Metal)
 
-Metal360 brings ahead-of-time statically recompiled Xbox 360 titles to **iOS 17+ (`arm64-iphoneos`)** using native **Metal** rendering, **zero JIT**, and a **`.m360`-only** single-file asset workflow.
+Metal360 brings Xbox 360 titles to **iOS 17+ (`arm64-iphoneos`)** using native **Metal** rendering, **zero JIT**, and a **`.m360`-only** single-file asset workflow — combining **ahead-of-time (AOT) static recompilation** for bundled titles with a **Universal Zero-JIT PowerPC VM (`[[clang::musttail]]`)** fallback so any `.m360` archive can launch on stock iOS.
 
-Because Xbox 360 PowerPC binaries are recompiled ahead of time to native arm64 C++ and linked into signed `.dylib` modules inside the `.ipa`, Metal360 requires no `MAP_JIT`, no `pthread_jit_write_protect_np`, and no runtime code generation — making it fully compatible with standard iOS W^X code signing (Xcode, TestFlight, AltStore, Feather).
+Bundled titles are recompiled ahead of time to native arm64 C++ and linked into signed `.dylib` modules inside the `.ipa`, while unbundled `.m360` archives automatically execute through the engine's Zero-JIT threaded PowerPC VM (proven **60 FPS** on retail *Peggle Nights* with zero recompiled code). Neither path requires `MAP_JIT`, `pthread_jit_write_protect_np`, or runtime code generation — making Metal360 fully compatible with standard iOS W^X code signing (Xcode, TestFlight, AltStore, Feather).
 
 ---
 
@@ -43,20 +43,25 @@ Metal360Launcher.app (iOS, arm64)
 
 On iOS, games are supplied exclusively as **single-file `.m360` archives** (see [M360-FORMAT.md](M360-FORMAT.md)):
 
-1. **Pack on macOS:** Pack your retail ISO, GOD (SVOD) dump, or extracted game folder — together with STFS Title Updates, DLC, box art (`--cover`), and Metal shader seeds (`--shader-seed-dir`) — into one `.m360` file:
+1. **Pack on macOS:** Pack your retail ISO, GOD (SVOD) dump, or extracted game folder — together with STFS Title Updates, DLC, box art (`--cover`), and Metal shader seeds (`--shader-seed-dir`) — into one `.m360` file (optionally with **M360 v2** seekable LZ4 block compression to save device storage):
    ```sh
    metal360 pack-m360 \
      --content-tree /path/to/Content/0000000000000000/415608C3 \
      --cover /path/to/cover.png \
      --shader-seed-dir /path/to/shader_seed \
+     --compress lz4 \
      -o bo2.m360
+   ```
+   To shrink an existing uncompressed `.m360` archive in place (verified before atomic replacement, preserving `meta/*` entries verbatim):
+   ```sh
+   metal360 compress-m360 bo2.m360 --in-place --compress lz4
    ```
    To add or update cover art or shader seeds later without rewriting multi-gigabyte game data, use millisecond tail-append merge:
    ```sh
    metal360 merge-m360 bo2.m360 --shader-seed-dir /path/to/shader_seed --cover /path/to/cover.png
    ```
 2. **Import on iOS:** Transfer the `.m360` file via AirDrop, iCloud Drive, USB Files, or the in-app **Import `.m360`** picker (`UIDocumentPickerViewController`).
-3. **Automatic `title_id` routing:** The launcher validates the 64-byte `.m360` header and JSON TOC in under 2 ms, reads `title_id` (e.g. `415608C3`), matches it against the embedded `GameModule.json` catalog, extracts `meta/cover.png` (or `cover.jpg`) directly for the library card, and mounts the archive via stateless `pread()` with zero extraction and zero `mmap` virtual-address pressure.
+3. **Automatic `title_id` routing & Hybrid AOT / Universal Zero-JIT VM launch:** The launcher validates the 64-byte `.m360` header and JSON TOC in under 2 ms, reads `title_id` (e.g. `415608C3`), extracts `meta/cover.png` (or `cover.jpg`) directly for the library card, and mounts the archive via stateless `pread()` with zero extraction and zero `mmap` virtual-address pressure. If a matching AOT `GameModule.json` + `libgame_<id>.dylib` is bundled in the `.ipa`, the game launches at full native AOT speed; otherwise, the launcher automatically runs the archive's `default.xex` on the **Universal Zero-JIT PPC VM (`[[clang::musttail]]`)** with no per-game dylib required.
 
 ---
 
@@ -82,10 +87,10 @@ On iOS, games are supplied exclusively as **single-file `.m360` archives** (see 
 ## 4. Presentation, Input & Shader Precompilation
 
 - **Portrait Launcher + Forced-Landscape Gameplay:** The 2008 NXE-inspired SwiftUI launcher runs naturally in **portrait** for one-handed browsing and importing; launching any game automatically transitions the UIKit `CAMetalLayer` host view controller to **forced landscape** (`UIInterfaceOrientationMaskLandscape`).
-- **Wing-Mounted UIKit Multi-Touch Gamepad:** Native UIKit multi-touch overlay mounted on the left and right wings of the landscape viewport (floating or fixed dual thumbsticks, D-Pad, `A`/`B`/`X`/`Y` diamond, analog `LT`/`RT` and `LB`/`RB` shoulders, `Back`/`Guide`/`Start` pills, haptic feedback, and drag-to-reposition layout persistence). Automatically hides when a physical Bluetooth/MFi controller (`GCController`) is connected, merging touch and hardware input through `rex::hid::TouchInputBridge`.
-- **Show FPS HUD:** Per-game and global toggle for a lightweight on-screen frame-rate counter.
+- **120 Hz GPU-Layer Wing Touch Gamepad & CoreMotion Gyro Aiming:** Native UIKit/CALayer multi-touch overlay mounted on the left and right wings of the landscape viewport (GPU-composited 120 Hz thumbsticks with smoothed response curves, floating or fixed dual sticks, D-Pad, `A`/`B`/`X`/`Y` diamond, analog `LT`/`RT` and `LB`/`RB` shoulders, `Back`/`Guide`/`Start` pills, haptic rumble feedback, visual drag-to-reposition layout editor with per-game persistence, and optional CoreMotion gyroscope aiming). Automatically hides when a physical Bluetooth/MFi controller (`GCController`) is connected, merging touch and hardware input through `rex::hid::TouchInputBridge`.
+- **Live FPS, Device Headroom HUD & Wi-Fi Diagnostics:** Per-game and global toggle for a lightweight on-screen frame-rate & device headroom overlay (FPS, frame time, thermal state, memory footprint), plus an opt-in local Wi-Fi diagnostics dashboard for live telemetry inspection.
 - **Shader Precompilation (`Warming Shaders` + Precompile Before Play):**
-  - `.m360` archives containing `meta/shader_seed/<TITLE_ID>.{xsh,metal.xpso}` automatically feed `MetalPipelineCache` at startup.
+  - `.m360` archives containing `meta/shader_seed/<TITLE_ID>.{xsh,metal.xpso}` or `meta/shader_prebuild/` automatically feed `MetalPipelineCache` at startup (with the `.ns1` binary-archive path fix ensuring prebuilt pipelines load cleanly).
   - When **Precompile Before Play** is enabled, the iOS host displays a live **`Warming Shaders`** progress overlay backed by the engine's C-ABI shader-precompile progress callback before presenting gameplay, eliminating mid-game shader compilation stutters.
 
 ---
@@ -236,10 +241,10 @@ You can host your own private AltStore or Feather app source on any HTTPS server
       "tintColor": "#107C10",
       "versions": [
         {
-          "version": "0.1.0",
+          "version": "0.4.0",
           "buildVersion": "1",
           "date": "2026-12-14",
-          "localizedDescription": "Unified .m360 launcher with in-app multi-game switching and shader precompilation.",
+          "localizedDescription": "Hybrid AOT + Universal Zero-JIT PPC VM, M360 v2 compression, 2x Frame Gen, Play With Friends, 120 Hz touch/gyro, Achievements, iCloud Save Sync, and Save States.",
           "downloadURL": "https://<your-host>/Metal360-iOS.ipa",
           "size": 0
         }
