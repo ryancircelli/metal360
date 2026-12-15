@@ -71,7 +71,7 @@ Any Xbox 360 title can be attempted with no package at all: modules and optional
 
 ## Requirements
 
-- **macOS host:** Apple Silicon Mac, macOS 15+, full Xcode with the Metal toolchain, CMake 3.25+, Ninja, Git, Python 3.11+, and ~30 GB free disk space.
+- **macOS host:** Apple Silicon Mac, macOS 15+, full Xcode with the Metal toolchain, CMake 3.25+, Ninja, Git, Python 3.11+, and ~20 GB free disk space.
 - **iOS target (optional):** iOS 17+ arm64 device (iPhone / iPad) with Xcode iOS SDK for building the unsigned `.ipa` (signed on-device via AltStore / Feather / Xcode).
 
 Verify your environment with:

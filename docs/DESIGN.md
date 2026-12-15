@@ -354,7 +354,7 @@ Rules:
 | Ninja | any | "Ninja is required: brew install ninja" |
 | git | any | "git is required: xcode-select --install" |
 | Python | ≥ 3.11 (the CLI itself) | enforced by the package metadata |
-| Disk | ≥ 30 GB free on the work-dir volume | "The work dir needs about 30 GB free; <n> GB is free on <volume>." |
+| Disk | ≥ 20 GB free on the work-dir volume | "The work dir needs about 20 GB free; <n> GB is free on <volume>." |
 | Package extras | e.g. DXC from the LunarG Vulkan SDK if a package declares it | "This package needs dxc. Install the Vulkan SDK from https://vulkan.lunarg.com/sdk/home#mac" |
 
 ### DLC and title updates
