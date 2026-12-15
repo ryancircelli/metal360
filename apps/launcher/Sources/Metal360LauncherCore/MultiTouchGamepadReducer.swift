@@ -426,6 +426,38 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
         return buttons
     }
 
+    public static func isPressed(_ kind: TouchCapsuleControl.Kind, in snap: VirtualGamepadSnapshot) -> Bool {
+        switch kind {
+        case .leftTrigger: return snap.leftTrigger > 0.5
+        case .rightTrigger: return snap.rightTrigger > 0.5
+        case .button(let btn): return snap.buttons.contains(btn)
+        }
+    }
+
+    /// Bounding rects (padded 6 pt) of face buttons, capsules and the D-pad whose pressed state differs.
+    /// Stick moves never change these, so they need no CoreGraphics redraw.
+    public func changedStaticControlRects(
+        from old: VirtualGamepadSnapshot,
+        to new: VirtualGamepadSnapshot
+    ) -> [CGRect] {
+        let pad = 6 * scale
+        var rects: [CGRect] = []
+        for face in faceButtons where old.buttons.contains(face.button) != new.buttons.contains(face.button) {
+            let r = face.visualRadius
+            rects.append(CGRect(x: face.center.x - r, y: face.center.y - r, width: r * 2, height: r * 2).insetBy(dx: -pad, dy: -pad))
+        }
+        for capsule in allCapsules
+        where Self.isPressed(capsule.kind, in: old) != Self.isPressed(capsule.kind, in: new) {
+            rects.append(capsule.visualRect.insetBy(dx: -pad, dy: -pad))
+        }
+        let dpad: VirtualGamepadSnapshot.Buttons = [.dpadUp, .dpadDown, .dpadLeft, .dpadRight]
+        if isVisible(TouchControlID.dpad), old.buttons.intersection(dpad) != new.buttons.intersection(dpad) {
+            let wellR = dpadArmOffset + dpadArmSize * 0.62 + pad
+            rects.append(CGRect(x: dpadCenter.x - wellR, y: dpadCenter.y - wellR, width: wellR * 2, height: wellR * 2))
+        }
+        return rects
+    }
+
     /// Computes normalized stick output (+X right, +Y up) and clamped visual knob offset.
     public func evaluateStick(
         origin: CGPoint,
@@ -450,9 +482,11 @@ public struct MultiTouchGamepadGeometry: Equatable, Sendable {
             return (0, 0, knobOffset)
         }
         let rescaled = (normMag - deadzone) / max(1.0 - deadzone, 0.0001)
-        let axisX = Float(min(max(ux * rescaled, -1.0), 1.0))
+        // Quadratic blend: ~35% finer aim near center; 0 -> 0, 1 -> 1, monotonic.
+        let curved = 0.65 * rescaled + 0.35 * rescaled * rescaled
+        let axisX = Float(min(max(ux * curved, -1.0), 1.0))
         // UIKit +Y is downward; Xbox 360 / rex_touch_input_set expects +Y upward.
-        let axisY = Float(min(max(-uy * rescaled, -1.0), 1.0))
+        let axisY = Float(min(max(-uy * curved, -1.0), 1.0))
         return (axisX, axisY, knobOffset)
     }
 }

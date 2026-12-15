@@ -236,4 +236,60 @@ final class TouchAndGyroTests: XCTestCase {
         XCTAssertEqual(reducer.snapshot, VirtualGamepadSnapshot())
         XCTAssertEqual(reducer.gyroDeltaX, 0)
     }
+
+    // MARK: - Smooth stick curve
+
+    private func stickGeometry() -> MultiTouchGamepadGeometry {
+        MultiTouchGamepadGeometry(
+            canvasSize: CGSize(width: 874, height: 402),
+            safeInsets: TouchEdgeInsets(top: 0, left: 59, bottom: 21, right: 59),
+            layout: TouchPadLayout(thumbstickMode: .fixed)
+        )
+    }
+
+    func testStickCurveEndpointsMonotonicAndFinerNearCenter() {
+        let g = stickGeometry()
+        let origin = g.leftStickCenter
+        func mag(_ frac: CGFloat) -> Float {
+            g.evaluateStick(origin: origin, current: CGPoint(x: origin.x + g.stickThrowRadius * frac, y: origin.y)).x
+        }
+        XCTAssertEqual(mag(g.deadzone * 0.5), 0)
+        XCTAssertEqual(mag(1), 1, accuracy: 0.0001)
+        XCTAssertEqual(mag(3), 1, accuracy: 0.0001)
+        var prev: Float = 0
+        for i in 1...100 {
+            let v = mag(CGFloat(i) / 100)
+            XCTAssertGreaterThanOrEqual(v, prev)
+            prev = v
+        }
+        let r = (0.5 - g.deadzone) / (1 - g.deadzone)
+        XCTAssertEqual(CGFloat(mag(0.5)), 0.65 * r + 0.35 * r * r, accuracy: 0.0001)
+        XCTAssertLessThan(mag(0.5), Float(r))
+    }
+
+    func testStickDirectionStaysRadial() {
+        let g = stickGeometry()
+        let o = g.leftStickCenter
+        let e = g.evaluateStick(origin: o, current: CGPoint(x: o.x + 20, y: o.y - 20))
+        XCTAssertEqual(e.x, e.y, accuracy: 0.0001)
+        XCTAssertGreaterThan(e.x, 0)
+    }
+
+    func testStickDragNeedsNoStaticControlRedrawAndHapticsOnlyOnPress() {
+        let g = stickGeometry()
+        var reducer = MultiTouchGamepadReducer()
+        let id = TouchID(1)
+        _ = reducer.touchBegan(id: id, at: g.leftStickCenter, timestamp: 1, geometry: g)
+        var prev = reducer.snapshot
+        for i in 1...20 {
+            let u = reducer.touchMoved(
+                id: id, to: CGPoint(x: g.leftStickCenter.x + CGFloat(i), y: g.leftStickCenter.y), geometry: g)
+            XCTAssertFalse(u.shouldTriggerHaptic)
+            XCTAssertTrue(g.changedStaticControlRects(from: prev, to: u.snapshot).isEmpty)
+            prev = u.snapshot
+        }
+        var pressed = prev
+        pressed.buttons.insert(.a)
+        XCTAssertEqual(g.changedStaticControlRects(from: prev, to: pressed).count, 1)
+    }
 }

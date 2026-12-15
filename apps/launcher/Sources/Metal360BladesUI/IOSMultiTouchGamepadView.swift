@@ -63,6 +63,7 @@ public final class MultiTouchGamepadCanvasView: UIView {
     public var layout: TouchPadLayout = TouchPadLayout() {
         didSet {
             if layout != oldValue {
+                alpha = CGFloat(layout.opacity)
                 invalidateGeometry()
                 setNeedsDisplay()
             }
@@ -99,6 +100,10 @@ public final class MultiTouchGamepadCanvasView: UIView {
     private var cachedGeometry: MultiTouchGamepadGeometry?
     private let impactGenerator = UIImpactFeedbackGenerator(style: .light)
     private var resignActiveObserver: NSObjectProtocol?
+    private var lastForwarded: VirtualGamepadSnapshot?
+    private var drawnSnapshot = VirtualGamepadSnapshot()
+    private let leftStick = StickLayers()
+    private let rightStick = StickLayers()
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -122,6 +127,9 @@ public final class MultiTouchGamepadCanvasView: UIView {
         backgroundColor = .clear
         isOpaque = false
         contentMode = .redraw
+        alpha = CGFloat(layout.opacity)
+        layer.addSublayer(leftStick.ring)
+        layer.addSublayer(rightStick.ring)
         impactGenerator.prepare()
 
         resignActiveObserver = NotificationCenter.default.addObserver(
@@ -198,7 +206,8 @@ public final class MultiTouchGamepadCanvasView: UIView {
 
         for touch in touches {
             let id = Self.touchID(for: touch)
-            let pt = touch.location(in: self)
+            let latest = event?.coalescedTouches(for: touch)?.last ?? touch
+            let pt = latest.location(in: self)
             let update = reducer.touchMoved(id: id, to: pt, geometry: geometry)
             snapshotChanged = snapshotChanged || update.snapshotChanged
             visualChanged = visualChanged || update.visualChanged
@@ -254,11 +263,17 @@ public final class MultiTouchGamepadCanvasView: UIView {
         let geometry = currentGeometry()
         let update = reducer.cancelAll(geometry: geometry)
         if update.snapshotChanged {
-            onSnapshotChange?(update.snapshot)
+            forward(update.snapshot)
         }
         if update.visualChanged {
-            setNeedsDisplay()
+            refreshVisuals()
         }
+    }
+
+    private func forward(_ snapshot: VirtualGamepadSnapshot) {
+        guard snapshot != lastForwarded else { return }
+        lastForwarded = snapshot
+        onSnapshotChange?(snapshot)
     }
 
     private func finishTouchBatch(
@@ -267,14 +282,14 @@ public final class MultiTouchGamepadCanvasView: UIView {
         triggerHaptic: Bool
     ) {
         if snapshotChanged {
-            onSnapshotChange?(reducer.snapshot)
+            forward(reducer.snapshot)
         }
         if triggerHaptic && layout.hapticFeedbackEnabled {
             impactGenerator.impactOccurred()
             impactGenerator.prepare()
         }
         if visualChanged {
-            setNeedsDisplay()
+            refreshVisuals()
         }
     }
 
@@ -288,7 +303,7 @@ public final class MultiTouchGamepadCanvasView: UIView {
             gyroDriver.stop()
             let update = reducer.setGyroDelta(rx: 0, ry: 0, geometry: currentGeometry())
             if update.snapshotChanged {
-                onSnapshotChange?(update.snapshot)
+                forward(update.snapshot)
             }
         }
     }
@@ -303,7 +318,7 @@ public final class MultiTouchGamepadCanvasView: UIView {
         let update = reducer.setGyroDelta(rx: delta.rx, ry: delta.ry, geometry: currentGeometry())
         // Gyro never changes what is drawn, so skip the redraw and only forward input.
         if update.snapshotChanged {
-            onSnapshotChange?(update.snapshot)
+            forward(update.snapshot)
         }
     }
 
@@ -315,6 +330,7 @@ public final class MultiTouchGamepadCanvasView: UIView {
 
     private func invalidateGeometry() {
         cachedGeometry = nil
+        updateStickLayers()
     }
 
     private func currentGeometry() -> MultiTouchGamepadGeometry {
@@ -368,34 +384,6 @@ public final class MultiTouchGamepadCanvasView: UIView {
         let geom = currentGeometry()
         let snap = reducer.snapshot
 
-        ctx.saveGState()
-        ctx.setAlpha(CGFloat(layout.opacity))
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-
-        // Thumbsticks
-        if geom.isVisible(TouchControlID.leftStick) {
-            drawThumbstick(
-                in: ctx,
-                geometry: geom,
-                restCenter: geom.leftStickCenter,
-                activeOrigin: reducer.leftStickVisualOrigin,
-                knobOffset: reducer.leftStickKnobOffset,
-                label: "L",
-                clickHeld: snap.buttons.contains(.leftThumb)
-            )
-        }
-        if geom.isVisible(TouchControlID.rightStick) {
-            drawThumbstick(
-                in: ctx,
-                geometry: geom,
-                restCenter: geom.rightStickCenter,
-                activeOrigin: reducer.rightStickVisualOrigin,
-                knobOffset: reducer.rightStickKnobOffset,
-                label: "R",
-                clickHeld: snap.buttons.contains(.rightThumb)
-            )
-        }
-
         // D-Pad
         if geom.isVisible(TouchControlID.dpad) {
             drawDPad(in: ctx, geometry: geom, buttons: snap.buttons)
@@ -413,92 +401,122 @@ public final class MultiTouchGamepadCanvasView: UIView {
 
         // Shoulders, Triggers, and Lower-Center Utility Pills
         for capsule in geom.allCapsules {
-            let pressed: Bool
+            let pressed = MultiTouchGamepadGeometry.isPressed(capsule.kind, in: snap)
             let accent: UIColor
             switch capsule.kind {
-            case .leftTrigger:
-                pressed = snap.leftTrigger > 0.5
-                accent = Self.triggerAccent
-            case .rightTrigger:
-                pressed = snap.rightTrigger > 0.5
+            case .leftTrigger, .rightTrigger:
                 accent = Self.triggerAccent
             case .button(let btn):
-                pressed = snap.buttons.contains(btn)
                 accent = btn == .leftShoulder || btn == .rightShoulder ? Self.bumperAccent : Self.xboxGreen
             }
             drawCapsule(in: ctx, control: capsule, pressed: pressed, accent: accent, scale: geom.scale)
         }
 
-        ctx.endTransparencyLayer()
-        ctx.restoreGState()
     }
 
-    private func drawThumbstick(
-        in ctx: CGContext,
-        geometry: MultiTouchGamepadGeometry,
-        restCenter: CGPoint,
-        activeOrigin: CGPoint?,
-        knobOffset: CGVector,
-        label: String,
-        clickHeld: Bool
-    ) {
-        let isActive = activeOrigin != nil
-        let ringCenter = activeOrigin ?? restCenter
-        let outerR = geometry.stickOuterRadius
-        let knobR = geometry.stickKnobRadius
-        let knobCenter = CGPoint(x: ringCenter.x + knobOffset.dx, y: ringCenter.y + knobOffset.dy)
+    // MARK: - GPU stick layers
 
-        let outerRect = CGRect(x: ringCenter.x - outerR, y: ringCenter.y - outerR, width: outerR * 2, height: outerR * 2)
-
-        // Outer translucent well
-        ctx.saveGState()
-        ctx.setFillColor(UIColor(white: 0.05, alpha: isActive ? 0.34 : 0.24).cgColor)
-        ctx.fillEllipse(in: outerRect)
-
-        // Outer ring stroke (dashed in floating mode when idle, solid when active or fixed)
-        let ringColor: UIColor = clickHeld
-            ? Self.xboxGreen
-            : (isActive ? UIColor(white: 1.0, alpha: 0.72) : UIColor(white: 1.0, alpha: 0.36))
-        ctx.setStrokeColor(ringColor.cgColor)
-        ctx.setLineWidth(isActive ? 2.2 : 1.6)
-        if geometry.thumbstickMode == .floating && !isActive {
-            ctx.setLineDash(phase: 0, lengths: [6 * geometry.scale, 5 * geometry.scale])
+    /// Redraws only the controls whose pressed state changed; sticks move on GPU layers.
+    private func refreshVisuals() {
+        updateStickLayers()
+        let snap = reducer.snapshot
+        for rect in currentGeometry().changedStaticControlRects(from: drawnSnapshot, to: snap) {
+            setNeedsDisplay(rect)
         }
-        ctx.strokeEllipse(in: outerRect.insetBy(dx: 1, dy: 1))
-        ctx.setLineDash(phase: 0, lengths: [])
+        drawnSnapshot = snap
+    }
 
-        // Subtle cardinal ticks inside ring
-        ctx.setStrokeColor(UIColor(white: 1.0, alpha: 0.20).cgColor)
-        ctx.setLineWidth(1.2)
-        let tickInner = outerR - 8 * geometry.scale
-        let tickOuter = outerR - 2.5 * geometry.scale
-        for angle in [0.0, .pi * 0.5, .pi, .pi * 1.5] {
-            let ca = CGFloat(cos(angle))
-            let sa = CGFloat(sin(angle))
-            ctx.move(to: CGPoint(x: ringCenter.x + ca * tickInner, y: ringCenter.y + sa * tickInner))
-            ctx.addLine(to: CGPoint(x: ringCenter.x + ca * tickOuter, y: ringCenter.y + sa * tickOuter))
-        }
-        ctx.strokePath()
-
-        // Moving thumb nub
-        let knobRect = CGRect(x: knobCenter.x - knobR, y: knobCenter.y - knobR, width: knobR * 2, height: knobR * 2)
-        let knobFill: UIColor = clickHeld
-            ? Self.xboxGreen.withAlphaComponent(0.85)
-            : (isActive ? UIColor(white: 1.0, alpha: 0.44) : UIColor(white: 1.0, alpha: 0.24))
-        ctx.setFillColor(knobFill.cgColor)
-        ctx.fillEllipse(in: knobRect)
-        ctx.setStrokeColor(UIColor(white: 1.0, alpha: isActive ? 0.90 : 0.52).cgColor)
-        ctx.setLineWidth(1.6)
-        ctx.strokeEllipse(in: knobRect.insetBy(dx: 0.8, dy: 0.8))
-
-        drawCenteredText(
-            clickHeld ? "\(label)3" : label,
-            in: knobRect,
-            fontSize: 13 * geometry.scale,
-            weight: .bold,
-            color: .white
+    private func updateStickLayers() {
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        let geom = currentGeometry()
+        let snap = reducer.snapshot
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        leftStick.update(
+            geometry: geom, visible: geom.isVisible(TouchControlID.leftStick),
+            restCenter: geom.leftStickCenter, origin: reducer.leftStickVisualOrigin,
+            knobOffset: reducer.leftStickKnobOffset, label: "L", clickHeld: snap.buttons.contains(.leftThumb)
         )
-        ctx.restoreGState()
+        rightStick.update(
+            geometry: geom, visible: geom.isVisible(TouchControlID.rightStick),
+            restCenter: geom.rightStickCenter, origin: reducer.rightStickVisualOrigin,
+            knobOffset: reducer.rightStickKnobOffset, label: "R", clickHeld: snap.buttons.contains(.rightThumb)
+        )
+        CATransaction.commit()
+    }
+
+    /// Ring + ticks + knob + label for one thumbstick as compositor-animated layers.
+    private final class StickLayers {
+        let ring = CAShapeLayer()
+        private let ticks = CAShapeLayer()
+        private let knob = CAShapeLayer()
+        private let text = CATextLayer()
+        private var cachedRadii: (CGFloat, CGFloat)?
+
+        init() {
+            ring.addSublayer(ticks)
+            ring.addSublayer(knob)
+            knob.addSublayer(text)
+            ticks.fillColor = nil
+            ticks.strokeColor = UIColor(white: 1, alpha: 0.20).cgColor
+            ticks.lineWidth = 1.2
+            text.alignmentMode = .center
+            text.foregroundColor = UIColor.white.cgColor
+            text.contentsScale = UIScreen.main.scale
+            for l in [ring, ticks, knob, text] { l.contentsScale = UIScreen.main.scale }
+        }
+
+        func update(
+            geometry g: MultiTouchGamepadGeometry,
+            visible: Bool,
+            restCenter: CGPoint,
+            origin: CGPoint?,
+            knobOffset: CGVector,
+            label: String,
+            clickHeld: Bool
+        ) {
+            ring.isHidden = !visible
+            guard visible else { return }
+            let outerR = g.stickOuterRadius
+            let knobR = g.stickKnobRadius
+            let isActive = origin != nil
+            let c = origin ?? restCenter
+
+            if cachedRadii?.0 != outerR || cachedRadii?.1 != knobR {
+                cachedRadii = (outerR, knobR)
+                ring.bounds = CGRect(x: 0, y: 0, width: outerR * 2, height: outerR * 2)
+                ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: 1, dy: 1), transform: nil)
+                ticks.frame = ring.bounds
+                let mid = CGPoint(x: outerR, y: outerR)
+                let tp = CGMutablePath()
+                for angle in [0.0, .pi * 0.5, .pi, .pi * 1.5] {
+                    let ca = CGFloat(cos(angle)), sa = CGFloat(sin(angle))
+                    tp.move(to: CGPoint(x: mid.x + ca * (outerR - 8 * g.scale), y: mid.y + sa * (outerR - 8 * g.scale)))
+                    tp.addLine(to: CGPoint(x: mid.x + ca * (outerR - 2.5 * g.scale), y: mid.y + sa * (outerR - 2.5 * g.scale)))
+                }
+                ticks.path = tp
+                knob.bounds = CGRect(x: 0, y: 0, width: knobR * 2, height: knobR * 2)
+                knob.path = CGPath(ellipseIn: knob.bounds.insetBy(dx: 0.8, dy: 0.8), transform: nil)
+                knob.lineWidth = 1.6
+                let fs = max(8, 13 * g.scale)
+                text.fontSize = fs
+                text.font = UIFont.systemFont(ofSize: fs, weight: .bold)
+                text.frame = CGRect(x: 0, y: (knobR * 2 - fs * 1.25) / 2, width: knobR * 2, height: fs * 1.25)
+            }
+
+            ring.position = c
+            knob.position = CGPoint(x: outerR + knobOffset.dx, y: outerR + knobOffset.dy)
+            ring.fillColor = UIColor(white: 0.05, alpha: isActive ? 0.34 : 0.24).cgColor
+            ring.strokeColor = (clickHeld ? UIColor(red: 0.22, green: 0.80, blue: 0.36, alpha: 1)
+                : UIColor(white: 1, alpha: isActive ? 0.72 : 0.36)).cgColor
+            ring.lineWidth = isActive ? 2.2 : 1.6
+            ring.lineDashPattern = g.thumbstickMode == .floating && !isActive
+                ? [NSNumber(value: Double(6 * g.scale)), NSNumber(value: Double(5 * g.scale))] : nil
+            knob.fillColor = (clickHeld ? UIColor(red: 0.22, green: 0.80, blue: 0.36, alpha: 0.85)
+                : UIColor(white: 1, alpha: isActive ? 0.44 : 0.24)).cgColor
+            knob.strokeColor = UIColor(white: 1, alpha: isActive ? 0.90 : 0.52).cgColor
+            text.string = clickHeld ? "\(label)3" : label
+        }
     }
 
     private func drawDPad(
