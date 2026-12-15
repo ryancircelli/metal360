@@ -23,6 +23,8 @@ public struct TouchGamepadOverlayView: View {
     public let onDismiss: (() -> Void)?
     /// Title for per-game layout overrides; `nil` edits the global layout.
     public let titleKey: String?
+    public let gameDisplayName: String?
+    public let store: TouchLayoutStore
 
     @State private var isEditMode: Bool = false
     @State private var previewEvenWhenHidden: Bool = true
@@ -50,14 +52,24 @@ public struct TouchGamepadOverlayView: View {
         presentation: Presentation = .editor,
         onSnapshotChange: ((VirtualGamepadSnapshot) -> Void)? = nil,
         onDismiss: (() -> Void)? = nil,
-        titleKey: String? = nil
+        titleKey: String? = nil,
+        gameDisplayName: String? = nil,
+        store: TouchLayoutStore = TouchLayoutStore()
     ) {
         self.titleKey = titleKey
+        self.gameDisplayName = gameDisplayName
+        self.store = store
         self._layout = layout
         self.hardwareControllerConnected = hardwareControllerConnected
         self.presentation = presentation
         self.onSnapshotChange = onSnapshotChange
         self.onDismiss = onDismiss
+        self._profile = State(
+            initialValue: store.load(
+                titleKey: titleKey,
+                fallback: TouchLayoutProfile(legacy: layout.wrappedValue)
+            )
+        )
     }
 
     private var shouldRenderOverlay: Bool {
@@ -108,8 +120,16 @@ public struct TouchGamepadOverlayView: View {
                 #endif
 
                 if isLayoutEditorPresented {
-                    TouchLayoutEditorView(profile: profileBinding, titleKey: titleKey) {
+                    TouchLayoutEditorView(
+                        profile: profileBinding,
+                        titleKey: titleKey,
+                        gameDisplayName: gameDisplayName,
+                        fallback: TouchLayoutProfile(legacy: layout),
+                        store: store
+                    ) {
                         isLayoutEditorPresented = false
+                        loadProfile(for: titleKey)
+                        refreshControllers()
                     }
                 } else {
                     editLayoutButton
@@ -118,7 +138,12 @@ public struct TouchGamepadOverlayView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: autoHide.isHidden)
         .onAppear {
-            profile = TouchLayoutStore().load(titleKey: titleKey, fallback: TouchLayoutProfile(legacy: layout))
+            loadProfile(for: titleKey)
+            refreshControllers()
+        }
+        .onChange(of: titleKey) { _, newTitleKey in
+            isLayoutEditorPresented = false
+            loadProfile(for: newTitleKey)
             refreshControllers()
         }
         .onChange(of: current.autoHideWhenControllerConnected) { _, enabled in
@@ -157,6 +182,10 @@ public struct TouchGamepadOverlayView: View {
         .buttonStyle(.plain)
         .padding(.top, 8)
         .accessibilityLabel("Edit touch layout")
+    }
+
+    private func loadProfile(for key: String?) {
+        profile = store.load(titleKey: key, fallback: TouchLayoutProfile(legacy: layout))
     }
 
     /// Same filter as the launcher: anything exposing a gamepad profile counts as physical.

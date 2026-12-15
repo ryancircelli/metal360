@@ -8,22 +8,69 @@ import SwiftUI
 public struct TouchLayoutEditorView: View {
     @Binding public var profile: TouchLayoutProfile
     public let titleKey: String?
+    public let gameDisplayName: String?
+    public let fallback: TouchLayoutProfile
     public let store: TouchLayoutStore
     public let onDone: () -> Void
 
-    @State private var perTitle: Bool
+    @State private var editorState: TouchLayoutEditorState
 
     public init(
         profile: Binding<TouchLayoutProfile>,
         titleKey: String?,
+        gameDisplayName: String? = nil,
+        fallback: TouchLayoutProfile = TouchLayoutProfile(),
         store: TouchLayoutStore = TouchLayoutStore(),
         onDone: @escaping () -> Void
     ) {
         self._profile = profile
         self.titleKey = titleKey
+        self.gameDisplayName = gameDisplayName
+        self.fallback = fallback
         self.store = store
         self.onDone = onDone
-        self._perTitle = State(initialValue: titleKey.map { store.hasOverride(titleKey: $0) } ?? false)
+        self._editorState = State(
+            initialValue: TouchLayoutEditorState(
+                titleKey: titleKey,
+                currentProfile: profile.wrappedValue,
+                fallback: fallback,
+                store: store
+            )
+        )
+    }
+
+    private var hasTitleContext: Bool {
+        editorState.canonicalTitleKey != nil
+    }
+
+    private var activeGameLabel: String {
+        if let name = gameDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return "this game"
+    }
+
+    private var scopeBinding: Binding<TouchLayoutEditScope> {
+        Binding(
+            get: { editorState.scope },
+            set: { newScope in
+                var updated = profile
+                editorState.selectScope(newScope, currentProfile: &updated, store: store)
+                profile = updated
+            }
+        )
+    }
+
+    private var scopeSubtitle: String {
+        switch editorState.scope {
+        case .thisGame:
+            if editorState.isUsingPerGameOverride(currentProfile: profile) {
+                return "Custom layout for \(activeGameLabel)"
+            }
+            return "Using Global Default · edits save for \(activeGameLabel)"
+        case .globalDefault:
+            return "Applies to all games without a custom layout"
+        }
     }
 
     public var body: some View {
@@ -71,13 +118,33 @@ public struct TouchLayoutEditorView: View {
     private var panel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Edit Layout")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Edit Layout")
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Text(scopeSubtitle)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(
+                                editorState.isUsingPerGameOverride(currentProfile: profile)
+                                    ? BladesTheme.accent(for: .games)
+                                    : BladesTheme.textSecondary
+                            )
+                            .lineLimit(2)
+                    }
                     Spacer()
                     Button("Done") { save(); onDone() }
                         .buttonStyle(.borderedProminent)
+                }
+
+                if hasTitleContext {
+                    Picker("Scope", selection: scopeBinding) {
+                        ForEach(TouchLayoutEditScope.allCases) { item in
+                            Text(item.displayName).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("Layout scope")
                 }
 
                 Picker("Preset", selection: Binding(
@@ -102,13 +169,25 @@ public struct TouchLayoutEditorView: View {
                     Toggle("Invert Y", isOn: $profile.gyroInvertY)
                 }
 
-                if titleKey != nil {
-                    Divider()
-                    Toggle("Use for this game only", isOn: $perTitle)
-                }
+                Divider()
 
-                Button("Reset to Default", role: .destructive) {
-                    profile.apply(preset: .standardXbox)
+                HStack {
+                    Button("Reset to Default", role: .destructive) {
+                        resetToDefault()
+                    }
+                    .disabled(!editorState.canResetToDefault(currentProfile: profile, store: store))
+
+                    Spacer()
+
+                    if hasTitleContext && editorState.scope == .thisGame {
+                        Text(
+                            editorState.isUsingPerGameOverride(currentProfile: profile)
+                                ? "Clears per-game layout"
+                                : "Using Global Default"
+                        )
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                    }
                 }
             }
             .font(.system(size: 13))
@@ -130,15 +209,14 @@ public struct TouchLayoutEditorView: View {
         }
     }
 
+    private func resetToDefault() {
+        var updated = profile
+        editorState.resetToDefault(currentProfile: &updated, store: store)
+        profile = updated
+    }
+
     private func save() {
-        if let titleKey, perTitle {
-            store.save(profile, titleKey: titleKey)
-            return
-        }
-        if let titleKey {
-            store.removeOverride(titleKey: titleKey)
-        }
-        store.save(profile)
+        editorState.commit(currentProfile: profile, store: store)
     }
 
     private static func shortName(_ cluster: TouchControlCluster) -> String {
