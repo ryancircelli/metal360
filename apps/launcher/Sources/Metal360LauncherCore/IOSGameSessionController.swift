@@ -167,6 +167,15 @@ public final class IOSGameSessionController: ObservableObject {
 
     /// Invoked on `@MainActor` when a user-requested in-app quit finishes cleanly (`code == 0`).
     public var onCleanInAppQuit: (() -> Void)?
+    /// Reads the Quick Resume setting at the moment the app backgrounds (the launcher wires it to `LauncherSettings`).
+    public var isQuickResumeEnabled: () -> Bool = { true }
+    /// Longest the app keeps itself awake in the background for a Quick Resume capture; iOS allows about 30 s.
+    public nonisolated static let quickResumeCaptureTimeout: TimeInterval = 10
+    private var isQuickResumeCapturing = false
+    private var quickResumeTimeoutTask: Task<Void, Never>?
+    #if canImport(UIKit) && !os(watchOS)
+    private var quickResumeBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    #endif
 
     public let bridge: Metal360RuntimeBridge
     public let diagnostics: DiagnosticLogStore?
@@ -237,12 +246,68 @@ public final class IOSGameSessionController: ObservableObject {
     public func handleLifecycle(_ event: IOSAppLifecycleEvent) {
         switch event {
         case .willResignActive, .didEnterBackground:
+            if event == .didEnterBackground { captureQuickResume() }
             guard isRunning, !isShuttingDown, !isBackgroundPauseActive, bridge.hasBackgroundedHook else { return }
             isBackgroundPauseActive = bridge.setBackgrounded(true)
             if isBackgroundPauseActive { diagnostics?.log("app inactive: engine background pause on", category: "session") }
         case .didBecomeActive:
             clearBackgroundPause()
         }
+    }
+
+    /// Saves the running title to its Quick Resume slot off the main thread, inside a background task that ends on
+    /// completion or after `quickResumeCaptureTimeout`, whichever is first, so iOS never kills the app for it.
+    private func captureQuickResume() {
+        guard isQuickResumeEnabled(), isRunning, !isShuttingDown, !isQuickResumeCapturing, let plan = activePlan else { return }
+        let diag = diagnostics
+        // The engine answers 0 on iOS until it supports save points there; then this starts working unchanged.
+        guard bridge.isSavepointCaptureAvailable else {
+            diag?.log("quick resume skipped: engine reports save points unavailable", category: "saves")
+            return
+        }
+        isQuickResumeCapturing = true
+        beginQuickResumeBackgroundTask()
+        let store = QuickResumeStore(supportRoot: plan.supportURL.deletingLastPathComponent())
+        let bridge = self.bridge
+        let (titleKey, gameID, name) = (plan.titleKey, plan.gameID, plan.displayName)
+        let started = ProcessInfo.processInfo.systemUptime
+        Thread.detachNewThread { [weak self] in
+            let result = store.capture(titleKey: titleKey, gameID: gameID, displayName: name) { bridge.captureSavepoint(to: $0) }
+            let seconds = String(format: "%.2f", ProcessInfo.processInfo.systemUptime - started)
+            switch result {
+            case .success: diag?.log("quick resume saved for \(gameID) in \(seconds)s", category: "saves")
+            case .failure(let error): diag?.log("quick resume FAILED for \(gameID) after \(seconds)s: \(error.localizedDescription)", category: "saves")
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.isQuickResumeCapturing = false
+                    self?.endQuickResumeBackgroundTask()
+                }
+            }
+        }
+        quickResumeTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.quickResumeCaptureTimeout * 1_000_000_000))
+            if !Task.isCancelled { self?.endQuickResumeBackgroundTask() }
+        }
+    }
+
+    private func beginQuickResumeBackgroundTask() {
+        #if canImport(UIKit) && !os(watchOS)
+        endQuickResumeBackgroundTask()
+        quickResumeBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Quick Resume") { [weak self] in
+            MainActor.assumeIsolated { self?.endQuickResumeBackgroundTask() }
+        }
+        #endif
+    }
+
+    private func endQuickResumeBackgroundTask() {
+        quickResumeTimeoutTask?.cancel()
+        quickResumeTimeoutTask = nil
+        #if canImport(UIKit) && !os(watchOS)
+        guard quickResumeBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(quickResumeBackgroundTask)
+        quickResumeBackgroundTask = .invalid
+        #endif
     }
 
     /// Always leaves the engine un-paused, so a quit or a finished title never waits on a paused renderer.
@@ -597,8 +662,8 @@ public final class IOSGameSessionController: ObservableObject {
             }
         }
         let arguments = resolvedArguments
-        // The title runs in this process, so drop multiplayer keys left over from an earlier launch.
-        for key in MultiplayerSessionState.environmentKeys where launchEnv[key] == nil {
+        // The title runs in this process, so drop multiplayer and gamertag keys left over from an earlier launch.
+        for key in MultiplayerSessionState.environmentKeys + LauncherSettings.gamertagEnvKeys where launchEnv[key] == nil {
             unsetenv(key)
         }
         for (key, value) in launchEnv {
@@ -733,6 +798,8 @@ public final class IOSGameSessionController: ObservableObject {
                     CrashBreadcrumbStore.clearLaunchContext()
                     self.state = .finished(gameID: gameID, exitCode: code)
                     if wasUserQuit && code == 0 {
+                        // The player chose to quit, so there is nothing to resume.
+                        QuickResumeStore(supportRoot: plan.supportURL.deletingLastPathComponent()).remove(gameID: gameID)
                         self.onCleanInAppQuit?()
                     }
                 }

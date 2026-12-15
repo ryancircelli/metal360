@@ -52,7 +52,17 @@ public struct BladesRootView: View {
             }
             #endif
             .task {
-                viewModel.autoLaunchStandaloneIfReady()
+                viewModel.gameSession.isQuickResumeEnabled = { [weak vm = viewModel] in
+                    vm?.settings.quickResumeEnabled ?? true
+                }
+                // A standalone app with a Quick Resume waiting shows its Home card instead of starting a fresh game.
+                // (`games` may still be empty here, so match the index by title id.)
+                let waiting = viewModel.standaloneTitleID.flatMap { id in
+                    viewModel.quickResumeStore?.entries().first { $0.titleId.uppercased() == id }
+                }
+                if waiting == nil {
+                    viewModel.autoLaunchStandaloneIfReady()
+                }
             }
     }
 
@@ -66,6 +76,7 @@ public struct BladesRootView: View {
 
     private var multiGameHome: some View {
         NXEConsoleHomeView(viewModel: viewModel)
+            .safeAreaInset(edge: .top, spacing: 0) { QuickResumeBannerView(viewModel: viewModel) }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 28, coordinateSpace: .local)
                     .onEnded { value in

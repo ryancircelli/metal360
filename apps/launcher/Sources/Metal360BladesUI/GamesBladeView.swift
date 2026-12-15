@@ -19,6 +19,7 @@ public struct GamesBladeView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            QuickResumeBannerView(viewModel: viewModel)
             if let report = viewModel.failureReport {
                 DiagnosticFailureCard(viewModel: viewModel, report: report)
             }

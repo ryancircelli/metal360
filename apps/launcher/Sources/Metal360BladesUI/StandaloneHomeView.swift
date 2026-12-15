@@ -27,6 +27,9 @@ struct StandaloneHomeView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(BladesTheme.textSecondary)
                     .multilineTextAlignment(.center)
+                if let game {
+                    QuickResumeBannerView(viewModel: viewModel, gameID: game.gameID)
+                }
                 actions
                 if let error = viewModel.errorMessage {
                     Text(error)

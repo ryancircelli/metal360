@@ -502,6 +502,19 @@ final class LauncherCoreTests: XCTestCase {
         wait(for: [mirrored], timeout: 10)
     }
 
+    func testDiagnosticExportBundleWithoutCrash() throws {
+        let store = DiagnosticLogStore(logsDirectory: tempRoot.appendingPathComponent("Logs", isDirectory: true))
+        _ = try store.startSession()
+        store.log("clean run, nothing crashed", category: "host")
+        let bundle = try store.makeExportBundle()
+        let text = try String(contentsOf: bundle, encoding: .utf8)
+        XCTAssertEqual(bundle.pathExtension, "txt")
+        XCTAssertTrue(text.contains("===== latest.log"))
+        XCTAssertTrue(text.contains("clean run, nothing crashed"))
+        XCTAssertFalse(text.contains("last-crash.txt"))
+        XCTAssertFalse(text.contains("===== previous run"))
+    }
+
     func testDiagnosticLogStoreCapturesStdoutAndStderr() throws {
         let store = DiagnosticLogStore(logsDirectory: tempRoot.appendingPathComponent("Logs", isDirectory: true))
         let url = try store.startSession()

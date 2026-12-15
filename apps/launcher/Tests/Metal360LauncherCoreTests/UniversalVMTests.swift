@@ -92,6 +92,16 @@ final class UniversalVMTests: XCTestCase {
         XCTAssertTrue(plan.launchModules.isEmpty)
     }
 
+    func testVMPlanEmitsGuestRefreshRate() throws {
+        let planner = IOSGameLaunchPlanner(layout: layout)
+        let key = LauncherSettings.refreshRateEnvKey
+        XCTAssertEqual(try planner.plan(for: entry(vmOnly: true), universalVMAvailable: true).environment[key], "60")
+        var settings = LauncherSettings(guestRefreshRate: .hz120)
+        XCTAssertEqual(try planner.plan(for: entry(vmOnly: true), settings: settings, universalVMAvailable: true).environment[key], "120")
+        settings.gameOverrides["4D5307E6"] = PerGameSettingsOverride(guestRefreshRate: .hz60)
+        XCTAssertEqual(try planner.plan(for: entry(vmOnly: true), settings: settings, universalVMAvailable: true).environment[key], "60")
+    }
+
     func testUnknownM360WithoutVMEngineThrows() {
         XCTAssertThrowsError(try IOSGameLaunchPlanner(layout: layout).plan(for: entry(vmOnly: true), universalVMAvailable: false)) {
             XCTAssertEqual($0 as? IOSGameSessionError, .universalVMUnavailable)

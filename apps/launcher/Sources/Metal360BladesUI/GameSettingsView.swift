@@ -478,6 +478,22 @@ public struct GameSettingsView: View {
 
                 Divider().overlay(Color.white.opacity(0.08))
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Refresh Rate")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("Refresh Rate", selection: refreshRateBinding) {
+                        Text("Global (\(viewModel.settings.guestRefreshRate.shortLabel))").tag(GuestRefreshRate?.none)
+                        ForEach(GuestRefreshRate.allCases) { Text($0.shortLabel).tag(GuestRefreshRate?.some($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("120 Hz unlocks 60 FPS in titles that pace to the display; 60 Hz is the console default")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
                 Button {
                     showAchievements = true
                 } label: {
@@ -1004,6 +1020,13 @@ public struct GameSettingsView: View {
         )
     }
 
+    private var refreshRateBinding: Binding<GuestRefreshRate?> {
+        Binding(
+            get: { currentOverride.guestRefreshRate },
+            set: { newValue in viewModel.updateGameOverride(for: liveGame) { $0.guestRefreshRate = newValue } }
+        )
+    }
+
     private var metalScaleBinding: Binding<RenderScalePreset?> {
         Binding(
             get: { currentOverride.metalRenderScale },
@@ -1110,7 +1133,7 @@ public struct GameSettingsView: View {
 
 #if os(iOS)
 /// iOS share sheet for an exported file.
-private struct ActivityShareSheet: UIViewControllerRepresentable {
+struct ActivityShareSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

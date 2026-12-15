@@ -134,6 +134,42 @@ extension BladesLauncherViewModel {
         }
     }
 
+    /// iOS: zips every game's saves (`Documents/Metal360/{Support,Savepoints}`, caches skipped) into a temporary
+    /// `Metal360-Saves-<stamp>.zip` for the share sheet. `nil` on macOS, whose support root is shared with other apps.
+    public func exportAllSavesBackup() -> URL? {
+        guard let layout = iosLayout else { return nil }
+        do {
+            let url = try SaveArchiveManager.exportAllSaves(
+                supportRoot: layout.supportRootURL,
+                savepointsRoot: layout.savepointsRootURL,
+                to: FileManager.default.temporaryDirectory.appendingPathComponent("metal360-save-exports", isDirectory: true)
+            )
+            diagnostics?.log("exported saves backup -> \(url.lastPathComponent)", category: "saves")
+            errorMessage = nil
+            return url
+        } catch {
+            errorMessage = "Saves backup failed: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// Restores a `Metal360-Saves-*.zip` picked in Files; only files inside the backup are replaced.
+    public func restoreAllSavesBackup(from zipURL: URL) {
+        guard let layout = iosLayout else { return }
+        let scoped = zipURL.startAccessingSecurityScopedResource()
+        defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
+        do {
+            let count = try SaveArchiveManager.restoreAllSaves(
+                from: zipURL, supportRoot: layout.supportRootURL, savepointsRoot: layout.savepointsRootURL)
+            diagnostics?.log("restored \(count) save file(s) from \(zipURL.lastPathComponent)", category: "saves")
+            refreshLibrary()
+            errorMessage = nil
+            statusMessage = "Restored \(count) save file\(count == 1 ? "" : "s") from \(zipURL.lastPathComponent)."
+        } catch {
+            errorMessage = "Saves restore failed: \(error.localizedDescription)"
+        }
+    }
+
     /// Request for the no-boot precompile sheet, or `nil` when the engine lacks the headless export
     /// (callers then fall back to "Launch & Precompile Shaders").
     public func headlessShaderPrecompileRequest(for game: GameEntry) -> ShaderPrecompileRequest? {
