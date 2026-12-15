@@ -44,8 +44,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_metal360link._udp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Metal360 downloads .m360 game archives from a server on your local network when you use Download from URL.</string>
+	<string>Metal360 uses your local network to download .m360 game archives when you use Download from URL, to find friends' devices for System Link play, and to serve the optional local diagnostics page when you turn it on.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

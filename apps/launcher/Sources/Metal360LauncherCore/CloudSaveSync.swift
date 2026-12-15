@@ -30,17 +30,73 @@ public struct CloudSaveSync: Sendable {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
+    public static let customSyncRootBookmarkKey = "cloudSaveSyncCustomRootBookmark"
+
+    /// Bookmark of a folder the user picked to sync into instead of the app's iCloud container. Lets sideloaded
+    /// builds without the iCloud entitlement sync through any Files location (an iCloud Drive folder included).
+    public static var customSyncRootBookmark: Data? {
+        get { UserDefaults.standard.data(forKey: customSyncRootBookmarkKey) }
+        set { UserDefaults.standard.set(newValue, forKey: customSyncRootBookmarkKey) }
+    }
+
+    /// Remembers `url` (from a folder picker, while its security scope is open) as the sync folder; `nil` clears it.
+    public static func setCustomSyncRoot(_ url: URL?) throws {
+        customSyncRootBookmark = try url?.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
     /// `nil` when iCloud Drive is unavailable. Can block: call off the main thread.
     public static func iCloudSavesRoot() -> URL? {
         FileManager.default.url(forUbiquityContainerIdentifier: nil)?
             .appendingPathComponent("Documents/Metal360/Saves", isDirectory: true)
     }
 
-    /// Syncs one title when the toggle is on and iCloud is reachable; otherwise returns `nil`.
+    /// Runs `body` with the saves root: the user-picked folder when set (its security scope held open for the call),
+    /// else the iCloud container. `nil` when neither is available. Can block: call off the main thread.
+    public static func withSavesRoot<T>(_ body: (URL) -> T) -> T? {
+        if let data = customSyncRootBookmark {
+            var stale = false
+            guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+            else { return nil }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if stale { try? setCustomSyncRoot(url) }
+            return body(url)
+        }
+        return iCloudSavesRoot().map(body)
+    }
+
+    /// Syncs one title when the toggle is on and a saves root is reachable; otherwise returns `nil`. Blocks.
     @discardableResult
     public static func syncIfEnabled(titleKey: String, localDirectory: URL) -> CloudSaveSyncReport? {
-        guard isEnabled, let root = iCloudSavesRoot() else { return nil }
-        return CloudSaveSync(savesRoot: root).syncTitle(titleKey, localDirectory: localDirectory)
+        guard isEnabled else { return nil }
+        return withSavesRoot { CloudSaveSync(savesRoot: $0).syncTitle(titleKey, localDirectory: localDirectory) }
+    }
+
+    /// Serial queue for launch/exit syncs, so a post-exit sync and the next pre-launch sync never overlap.
+    public static let queue = DispatchQueue(label: "metal360.cloud-save-sync", qos: .utility)
+
+    /// Runs `syncIfEnabled` on `queue` and never blocks the caller. `completion` runs on a background queue with the
+    /// report (nil when sync is off or unavailable), or with `timedOut == true` after `timeout` while iCloud is
+    /// still busy; the sync itself keeps going in that case.
+    public static func syncInBackground(
+        titleKey: String,
+        localDirectory: URL,
+        timeout: TimeInterval = .infinity,
+        completion: (@Sendable (_ report: CloudSaveSyncReport?, _ timedOut: Bool) -> Void)? = nil
+    ) {
+        final class Box: @unchecked Sendable { var report: CloudSaveSyncReport? }
+        let box = Box()
+        let group = DispatchGroup()
+        group.enter()
+        queue.async {
+            box.report = syncIfEnabled(titleKey: titleKey, localDirectory: localDirectory)
+            group.leave()
+        }
+        guard let completion else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let finished = timeout.isFinite ? group.wait(timeout: .now() + timeout) == .success : { group.wait(); return true }()
+            completion(finished ? box.report : nil, !finished)
+        }
     }
 
     private let savesRoot: URL

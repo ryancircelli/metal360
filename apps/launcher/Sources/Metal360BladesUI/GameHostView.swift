@@ -16,7 +16,6 @@ import UIKit
 public struct GameHostView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     @ObservedObject private var session: IOSGameSessionController
-    @ObservedObject private var achievements = AchievementStore.shared
     @State private var showQuitConfirmation = false
     @State private var isTopBarCollapsed = false
     @State private var autoCollapseTask: Task<Void, Never>?
@@ -65,23 +64,18 @@ public struct GameHostView: View {
                     presentation: .inGame,
                     onSnapshotChange: { snapshot in
                         viewModel.forwardTouchSnapshot(snapshot)
-                    }
+                    },
+                    titleKey: plan?.titleKey
                 )
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
 
-            AchievementToastView(store: achievements)
+            AchievementToastView(store: .shared)
 
             VStack {
                 HStack(alignment: .top) {
-                    if isRunning && session.isCompilingShaders {
-                        shaderCompilePill
-                            .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
-                    }
-                    if isRunning && viewModel.settings.video.showFPS, let x = session.vmHeadroom {
-                        headroomPill(x)
-                    }
+                    GameHUDPills(hud: session.hud, isRunning: isRunning, showHeadroom: viewModel.settings.video.showFPS)
                     Spacer(minLength: 0)
                     topBarOverlay
                 }
@@ -92,7 +86,6 @@ public struct GameHostView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: viewModel.shouldShowInGameTouchOverlay)
         .animation(.easeInOut(duration: 0.22), value: isTopBarCollapsed)
-        .animation(.easeInOut(duration: 0.24), value: session.isCompilingShaders)
         .confirmationDialog("Quit \(plan?.displayName ?? "game")?", isPresented: $showQuitConfirmation, titleVisibility: .visible) {
             Button("Quit to Launcher", role: .destructive) {
                 viewModel.quitRunningTitle()
@@ -256,58 +249,7 @@ public struct GameHostView: View {
         .padding(24)
     }
 
-    // MARK: - Subtle top-left shader compilation pill & top-right auto-collapsing HUD handle
-
-    /// Live universal-VM headroom next to the engine's FPS counter (green >=3.5x, yellow 2-3.5x, orange <2x).
-    private func headroomPill(_ x: Double) -> some View {
-        let color: Color = x >= 3.5 ? .green : (x >= 2.0 ? .yellow : .orange)
-        return Text(String(format: "%.1f×", x))
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(color)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
-            .allowsHitTesting(false)
-            .accessibilityLabel("VM headroom \(String(format: "%.1f", x)) times")
-    }
-
-    private var shaderCompilePill: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(BladesTheme.accent(for: .games))
-                Text(session.shaderStatusText)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.88))
-                    .lineLimit(1)
-            }
-            if let fraction = session.shaderWarmingProgress {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.18))
-                        Capsule()
-                            .fill(BladesTheme.accent(for: .games))
-                            .frame(width: max(2, geo.size.width * CGFloat(fraction)))
-                    }
-                }
-                .frame(height: 3)
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.black.opacity(0.55))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
-        )
-        .allowsHitTesting(false)
-        .accessibilityLabel(session.shaderStatusText)
-    }
+    // MARK: - Top-right auto-collapsing HUD handle
 
     @ViewBuilder
     private var topBarOverlay: some View {
@@ -484,6 +426,78 @@ public struct GameHostView: View {
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: targetMask)) { _ in }
         #endif
+    }
+}
+
+/// Top-left shader-compile and headroom pills. Observes only `session.hud`, so shader polls and 1 Hz headroom ticks
+/// redraw this view alone and never re-evaluate `GameHostView` or its touch overlay.
+private struct GameHUDPills: View {
+    @ObservedObject var hud: IOSGameSessionController.HUDState
+    let isRunning: Bool
+    let showHeadroom: Bool
+
+    var body: some View {
+        HStack(alignment: .top) {
+            if isRunning && hud.isCompilingShaders {
+                shaderCompilePill
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
+            }
+            if isRunning && showHeadroom, let x = hud.vmHeadroom {
+                headroomPill(x)
+            }
+        }
+        .animation(.easeInOut(duration: 0.24), value: hud.isCompilingShaders)
+    }
+
+    /// Live universal-VM headroom next to the engine's FPS counter (green >=3.5x, yellow 2-3.5x, orange <2x).
+    private func headroomPill(_ x: Double) -> some View {
+        let color: Color = x >= 3.5 ? .green : (x >= 2.0 ? .yellow : .orange)
+        return Text(String(format: "%.1f×", x))
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
+            .allowsHitTesting(false)
+            .accessibilityLabel("VM headroom \(String(format: "%.1f", x)) times")
+    }
+
+    private var shaderCompilePill: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(BladesTheme.accent(for: .games))
+                Text(hud.shaderStatusText)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .lineLimit(1)
+            }
+            if let fraction = hud.shaderWarmingProgress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.18))
+                        Capsule()
+                            .fill(BladesTheme.accent(for: .games))
+                            .frame(width: max(2, geo.size.width * CGFloat(fraction)))
+                    }
+                }
+                .frame(height: 3)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.black.opacity(0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+        )
+        .allowsHitTesting(false)
+        .accessibilityLabel(hud.shaderStatusText)
     }
 }
 

@@ -99,4 +99,25 @@ final class CloudSaveSyncTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: CloudSaveSync.enabledKey)
         XCTAssertFalse(CloudSaveSync.isEnabled)
     }
+
+    func testPickedFolderIsUsedAndBackgroundSyncReports() throws {
+        defer {
+            UserDefaults.standard.removeObject(forKey: CloudSaveSync.enabledKey)
+            UserDefaults.standard.removeObject(forKey: CloudSaveSync.customSyncRootBookmarkKey)
+        }
+        try fm.createDirectory(at: cloud, withIntermediateDirectories: true)
+        try CloudSaveSync.setCustomSyncRoot(cloud)
+        XCTAssertEqual(CloudSaveSync.withSavesRoot { $0.resolvingSymlinksInPath().path }, cloud.resolvingSymlinksInPath().path)
+
+        CloudSaveSync.isEnabled = true
+        try write(local.appendingPathComponent("slot.sav"), "one")
+        let done = expectation(description: "sync")
+        CloudSaveSync.syncInBackground(titleKey: "415608C3", localDirectory: local, timeout: 30) { report, timedOut in
+            XCTAssertFalse(timedOut)
+            XCTAssertEqual(report?.uploaded, 1)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 30)
+        XCTAssertEqual(read(cloud.appendingPathComponent("415608C3/slot.sav")), "one")
+    }
 }

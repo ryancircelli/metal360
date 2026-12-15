@@ -8,6 +8,8 @@ struct AchievementsSheetView: View {
     @ObservedObject var store: AchievementStore
     let titleKey: String
     let gameName: String
+    /// The engine's `achievements/<TITLE_ID>.json`, merged when the sheet opens.
+    var engineFileURL: URL?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -43,6 +45,7 @@ struct AchievementsSheetView: View {
             }
             .navigationTitle(gameName)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { if let engineFileURL { store.importEngineFile(titleKey: titleKey, at: engineFileURL) } }
         }
     }
 }

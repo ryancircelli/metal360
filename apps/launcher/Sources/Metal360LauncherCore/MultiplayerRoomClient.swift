@@ -108,6 +108,10 @@ public struct M360Frame: Equatable {
 /// that a `LaunchSpec` / `IOSGameLayout` builder can merge into the engine environment in one line.
 public final class MultiplayerSessionState: ObservableObject {
     public static let shared = MultiplayerSessionState()
+    /// Every key `launchEnvironmentOverrides()` can set.
+    public static let environmentKeys = [
+        "REX_SYSTEM_LINK_PEERS", "REX_SYSTEM_LINK_RELAY", "REX_SYSTEM_LINK_ROOM", "REX_LIVE_API_URL", "REX_LIVE_ROOM", "REX_GAMERTAG",
+    ]
 
     @Published public var nearbyPeers: [String] = []
     @Published public var directPeersText: String = ""

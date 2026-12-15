@@ -74,6 +74,7 @@ public struct LaunchSpecBuilder: Sendable {
         let showFPSValue = effectiveVideo.showFPS ? "true" : "false"
         env["REX_METAL_FRAME_GEN"] = settings.effectiveFrameGeneration(for: game.titleKey) ? "true" : "false"
         env.merge(settings.upscaleEnvironment(for: game.titleKey)) { _, new in new }
+        env.merge(MultiplayerSessionState.shared.launchEnvironmentOverrides()) { _, new in new }
         env["REX_CVAR_UI_SHOW_FPS"] = showFPSValue
         env["REX_UI_SHOW_FPS"] = showFPSValue
         env["REX_CVAR_METAL_SHADER_SEED_PRECOMPILE_BLOCKING"] =

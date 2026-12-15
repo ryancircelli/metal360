@@ -19,10 +19,13 @@ then Create Room and share the code. Turn on *Metal360 Live* in the same screen 
 ## Protocol
 
 WebSocket at `/room/<CODE>`. Binary frames use a 16-byte big-endian header: `"M360"`, version `1`,
-`peer_slot`, `src_port`(u16), `dst_port`(u16), `flags` (`0x01` = broadcast), reserved, `room_hash`(u32), then the UDP payload.
+`peer_slot`, `src_port`(u16), `dst_port`(u16), `flags` (`0x01` = broadcast, `0x02` = hello), reserved, `room_hash`(u32), then the UDP payload.
 
-- The relay assigns each socket a slot `1..254` and rewrites byte 5 to the sender's slot.
+- The relay assigns each socket a slot `1..254` and rewrites byte 5 to the sender's slot. Every other byte is passed through unchanged.
 - Broadcast frames go to every other peer. Otherwise the client puts the target slot in byte 5 (0 = broadcast).
+- Hello frames (`0x02`, sent by the engine every 5 s) only keep the connection alive and are never forwarded.
+- `room_hash` is FNV-1a 32 of the upper-cased `XXXX-XXXX` code (`ABCD-1234` = `0x634BC95C`); frames for another room are dropped.
+- `node tools/relay/test.mjs` checks the forwarding rules without Cloudflare.
 - Text control frames: `{"type":"welcome","slot":N,"peers":K}` on join, `{"type":"peers","peers":K}` when others join or leave (K counts everyone in the room).
 - `GET /health` returns `{"ok":true}`.
 

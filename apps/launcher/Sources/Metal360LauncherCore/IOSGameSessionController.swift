@@ -73,7 +73,7 @@ public final class IOSGameSessionController: ObservableObject {
     }
 
     /// Stack size for the dedicated title thread (recompiled titles expect deep stacks).
-    public static let titleThreadStackSize = 16 << 20
+    public nonisolated static let titleThreadStackSize = 16 << 20
     /// Non-zero exits faster than this window are treated as startup failures (`App::Init`/`LaunchTitle`)
     /// and clear the per-process session lock so the user can fix assets and retry immediately.
     public nonisolated static let defaultStartupFailureWindow: TimeInterval = 2.0
@@ -84,23 +84,54 @@ public final class IOSGameSessionController: ObservableObject {
     /// Watchdog timeout before falling back to `_exit(0)` if a title ignores `rex_ios_request_shutdown()`.
     public nonisolated static let defaultShutdownWatchdogTimeout: TimeInterval = 5.0
 
+    /// Fast-changing HUD values (shader progress polls, 1 Hz headroom). They live in their own object so only the
+    /// small HUD view observing it redraws on each tick, not the whole game host and its touch overlay.
+    @MainActor
+    public final class HUDState: ObservableObject {
+        /// `true` while the Metal engine is actively compiling or warming shaders/pipelines (auto-hides smoothly after 1.2s).
+        @Published public fileprivate(set) var isCompilingShaders: Bool = false
+        /// Human-readable status text for the top-left HUD pill (e.g. `"Warming Shaders (120/412)"` or `"Compiling Shaders (3)…"`).
+        @Published public fileprivate(set) var shaderStatusText: String = "Compiling Shaders…"
+        /// Latest live progress snapshot from `rex_shader_progress_get`, if available.
+        @Published public fileprivate(set) var shaderProgress: ShaderCompileProgress?
+        /// Normalized `[0, 1]` progress bar fraction while shader seed warming is active (`seedQueued > 0 && seedPending > 0`).
+        @Published public fileprivate(set) var shaderWarmingProgress: Double?
+        /// Count of shader/pipeline compilation events observed in the active session.
+        @Published public fileprivate(set) var compiledShaderEventCount: Int = 0
+        /// Latest universal-VM headroom multiplier (nil until the first 1 s sample); drives the HUD pill.
+        @Published public fileprivate(set) var vmHeadroom: Double?
+    }
+
     @Published public private(set) var state: State = .idle
     @Published public private(set) var activePlan: IOSGameLaunchPlan?
-    /// `true` while the Metal engine is actively compiling or warming shaders/pipelines (auto-hides smoothly after 1.2s).
-    @Published public private(set) var isCompilingShaders: Bool = false
-    /// Human-readable status text for the top-left HUD pill (e.g. `"Warming Shaders (120/412)"` or `"Compiling Shaders (3)…"`).
-    @Published public private(set) var shaderStatusText: String = "Compiling Shaders…"
-    /// Latest live progress snapshot from `rex_shader_progress_get`, if available.
-    @Published public private(set) var shaderProgress: ShaderCompileProgress?
-    /// Normalized `[0, 1]` progress bar fraction while shader seed warming is active (`seedQueued > 0 && seedPending > 0`).
-    @Published public private(set) var shaderWarmingProgress: Double?
     /// `true` while waiting for `rex_ios_request_shutdown()` to unwind the running title cleanly.
     @Published public private(set) var isShuttingDown: Bool = false
-    /// Count of shader/pipeline compilation events observed in the active session.
-    @Published public private(set) var compiledShaderEventCount: Int = 0
+    public let hud = HUDState()
 
-    /// Latest universal-VM headroom multiplier (nil until the first 1 s sample); drives the HUD pill.
-    @Published public private(set) var vmHeadroom: Double?
+    public private(set) var isCompilingShaders: Bool {
+        get { hud.isCompilingShaders }
+        set { hud.isCompilingShaders = newValue }
+    }
+    public private(set) var shaderStatusText: String {
+        get { hud.shaderStatusText }
+        set { hud.shaderStatusText = newValue }
+    }
+    public private(set) var shaderProgress: ShaderCompileProgress? {
+        get { hud.shaderProgress }
+        set { hud.shaderProgress = newValue }
+    }
+    public private(set) var shaderWarmingProgress: Double? {
+        get { hud.shaderWarmingProgress }
+        set { hud.shaderWarmingProgress = newValue }
+    }
+    public private(set) var compiledShaderEventCount: Int {
+        get { hud.compiledShaderEventCount }
+        set { hud.compiledShaderEventCount = newValue }
+    }
+    public private(set) var vmHeadroom: Double? {
+        get { hud.vmHeadroom }
+        set { hud.vmHeadroom = newValue }
+    }
     private var headroomMonitor: DeviceHeadroomMonitor?
 
     /// Invoked on `@MainActor` when a user-requested in-app quit finishes cleanly (`code == 0`).
@@ -484,6 +515,10 @@ public final class IOSGameSessionController: ObservableObject {
             }
         }
         let arguments = resolvedArguments
+        // The title runs in this process, so drop multiplayer keys left over from an earlier launch.
+        for key in MultiplayerSessionState.environmentKeys where launchEnv[key] == nil {
+            unsetenv(key)
+        }
         for (key, value) in launchEnv {
             setenv(key, value, 1)
         }
@@ -497,9 +532,6 @@ public final class IOSGameSessionController: ObservableObject {
             withIntermediateDirectories: true
         )
         try? FileManager.default.createDirectory(at: plan.savepointsURL, withIntermediateDirectories: true)
-        if let report = CloudSaveSync.syncIfEnabled(titleKey: plan.titleKey, localDirectory: plan.supportURL) {
-            diag?.log("iCloud save sync (pre-launch): up=\(report.uploaded) down=\(report.downloaded) conflicts=\(report.conflictsBackedUp) skipped=\(report.skipped) error=\(report.error ?? "-")", category: "saves")
-        }
 
         titleStarted = true
         isShuttingDown = false
@@ -580,8 +612,8 @@ public final class IOSGameSessionController: ObservableObject {
             let cleanInAppReturn = (code == 0 && bridge.supportsInAppShutdown)
             let unlockSession = clearedForRetry || cleanInAppReturn
             bridge.clearTouchState()
-            if let report = CloudSaveSync.syncIfEnabled(titleKey: plan.titleKey, localDirectory: plan.supportURL) {
-                diag?.log("iCloud save sync (post-exit): up=\(report.uploaded) down=\(report.downloaded) conflicts=\(report.conflictsBackedUp) skipped=\(report.skipped) error=\(report.error ?? "-")", category: "saves")
+            CloudSaveSync.syncInBackground(titleKey: plan.titleKey, localDirectory: plan.supportURL) { report, _ in
+                Self.logSaveSync(diag, phase: "post-exit", report: report, timedOut: false)
             }
             diag?.log("title exited with code \(code) after \(String(format: "%.2f", duration))s (unlock=\(unlockSession))", category: "session")
             if clearedForRetry {
@@ -612,14 +644,35 @@ public final class IOSGameSessionController: ObservableObject {
             }
         }
 
-        if plan.runOnMainThread {
-            DispatchQueue.main.async(execute: body)
-        } else {
-            let thread = Thread(block: body)
-            thread.name = "metal360.title.\(gameID)"
-            thread.stackSize = Self.titleThreadStackSize
-            thread.qualityOfService = .userInteractive
-            thread.start()
+        let runOnMainThread = plan.runOnMainThread
+        // Pull newer saves before the title reads them. Runs off the main actor; a slow iCloud delays only the title, by
+        // at most the timeout (the sync then finishes in the background).
+        CloudSaveSync.syncInBackground(
+            titleKey: plan.titleKey,
+            localDirectory: plan.supportURL,
+            timeout: Self.preLaunchSaveSyncTimeout
+        ) { report, timedOut in
+            Self.logSaveSync(diag, phase: "pre-launch", report: report, timedOut: timedOut)
+            if runOnMainThread {
+                DispatchQueue.main.async(execute: body)
+            } else {
+                let thread = Thread(block: body)
+                thread.name = "metal360.title.\(gameID)"
+                thread.stackSize = Self.titleThreadStackSize
+                thread.qualityOfService = .userInteractive
+                thread.start()
+            }
+        }
+    }
+
+    /// Longest the title waits for the pre-launch save sync.
+    public nonisolated static let preLaunchSaveSyncTimeout: TimeInterval = 5.0
+
+    nonisolated static func logSaveSync(_ diag: DiagnosticLogStore?, phase: String, report: CloudSaveSyncReport?, timedOut: Bool) {
+        if timedOut {
+            diag?.log("save sync (\(phase)) still running after \(Int(preLaunchSaveSyncTimeout))s; starting title", category: "saves")
+        } else if let report {
+            diag?.log("save sync (\(phase)): up=\(report.uploaded) down=\(report.downloaded) conflicts=\(report.conflictsBackedUp) skipped=\(report.skipped) error=\(report.error ?? "-")", category: "saves")
         }
     }
 

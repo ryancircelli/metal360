@@ -175,7 +175,11 @@ public struct GameSettingsView: View {
             refreshStorage()
         }
         .sheet(isPresented: $showAchievements) {
-            AchievementsSheetView(store: .shared, titleKey: liveGame.titleKey, gameName: liveGame.displayName)
+            AchievementsSheetView(
+                store: .shared, titleKey: liveGame.titleKey, gameName: liveGame.displayName,
+                engineFileURL: viewModel.supportURL(for: liveGame).map {
+                    AchievementStore.engineFileURL(supportDirectory: $0, titleKey: liveGame.titleKey)
+                })
         }
         .sheet(isPresented: Binding(
             get: { precompileSession != nil },

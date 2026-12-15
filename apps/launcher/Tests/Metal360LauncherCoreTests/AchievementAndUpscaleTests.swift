@@ -87,13 +87,29 @@ final class AchievementAndUpscaleTests: XCTestCase {
         let url = tempFile()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let json = "[{\"achievement_id\":7,\"name\":\"X\",\"description\":\"y\",\"gamerscore\":30,\"unlocked_at\":1700000000},{\"id\":8,\"unlocked\":false}]"
+        // Engine writer format (schema_version 1). FILETIME wins over the ISO string; ISO is the fallback.
+        let json = """
+        {"schema_version":1,"title_id":"58410889","achievements":[
+          {"id":1,"title_id":"58410889","label":"Catch the Fever","description":"Win a level.","gamerscore":10,
+           "unlocked_at_utc":"2001-01-01T00:00:00Z","unlocked_at_filetime":134102169630000000,"is_secret":false},
+          {"id":2,"title_id":"58410889","label":"Second","description":"","gamerscore":20,
+           "unlocked_at_utc":"2026-12-14T20:16:03Z","is_secret":true},
+          {"id":0,"label":"invalid"}]}
+        """
         try Data(json.utf8).write(to: url)
         let store = AchievementStore(fileURL: nil)
-        XCTAssertEqual(store.importEngineFile(titleKey: "T", at: url), 1)
-        XCTAssertEqual(store.importEngineFile(titleKey: "T", at: url), 0)
-        XCTAssertEqual(store.gamerscore(for: "T"), 30)
+        XCTAssertEqual(store.importEngineFile(titleKey: "58410889", at: url), 2)
+        XCTAssertEqual(store.importEngineFile(titleKey: "58410889", at: url), 0)
+        XCTAssertEqual(store.gamerscore(for: "58410889"), 30)
         XCTAssertNil(store.currentToast)
+        let iso = ISO8601DateFormatter()
+        let byID = Dictionary(uniqueKeysWithValues: store.achievements(for: "58410889").map { ($0.id, $0) })
+        XCTAssertEqual(byID[1]?.name, "Catch the Fever")
+        XCTAssertEqual(byID[1]?.unlockedAt, iso.date(from: "2025-12-14T20:16:03Z"))
+        XCTAssertEqual(byID[2]?.unlockedAt, iso.date(from: "2026-12-14T20:16:03Z"))
+        XCTAssertEqual(
+            AchievementStore.engineFileURL(supportDirectory: URL(fileURLWithPath: "/s"), titleKey: "58410889").path,
+            "/s/achievements/58410889.json")
     }
 
     func testAchievementHandlerNoOpWithoutSymbol() {

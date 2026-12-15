@@ -29,6 +29,10 @@ final class MultiplayerTests: XCTestCase {
         XCTAssertEqual(RoomCode.fnv1a32("a"), 0xE40C292C)
         XCTAssertEqual(RoomCode.fnv1a32("foobar"), 0xBF9CF968)
         XCTAssertEqual(RoomCode.roomHash("abcd-2345"), RoomCode.fnv1a32("ABCD-2345"))
+        // Engine room_hash vectors (upper-cased before hashing); the relay Worker uses the same ones.
+        XCTAssertEqual(RoomCode.roomHash("a"), 0xC40BF6CC)
+        XCTAssertEqual(RoomCode.roomHash("ABCD-1234"), 0x634BC95C)
+        XCTAssertEqual(RoomCode.roomHash("abcd1234"), 0x634BC95C)
     }
 
     func testRoomCodeFormatting() {

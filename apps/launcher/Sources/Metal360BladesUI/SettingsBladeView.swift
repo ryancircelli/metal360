@@ -127,6 +127,28 @@ public struct SettingsBladeView: View {
                 }
 
                 HStack {
+                    Text("MetalFX Spatial Upscaling")
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    Picker("MetalFX Spatial Upscaling", selection: $viewModel.settings.upscaleMode) {
+                        ForEach(UpscaleMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 260)
+                }
+
+                HStack {
+                    Text("Metal Render Scale")
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    Picker("Metal Render Scale", selection: $viewModel.settings.metalRenderScale) {
+                        ForEach(RenderScalePreset.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 260)
+                }
+
+                HStack {
                     Text("Render Scale")
                         .foregroundStyle(BladesTheme.textPrimary)
                     Spacer()

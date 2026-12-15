@@ -393,6 +393,12 @@ public final class BladesLauncherViewModel: ObservableObject {
         if let standaloneTitleID {
             games = games.filter { $0.titleId?.uppercased() == standaloneTitleID }
         }
+        for game in games {
+            guard let support = supportURL(for: game) else { continue }
+            AchievementStore.shared.importEngineFile(
+                titleKey: game.titleKey,
+                at: AchievementStore.engineFileURL(supportDirectory: support, titleKey: game.titleKey))
+        }
         clampSelections()
         #if os(iOS)
         statusMessage = games.isEmpty

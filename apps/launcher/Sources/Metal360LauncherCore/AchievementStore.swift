@@ -72,23 +72,31 @@ public final class AchievementStore: ObservableObject {
         currentToast = toastQueue.isEmpty ? nil : toastQueue.removeFirst()
     }
 
-    /// Merges the engine's `achievements/<TITLE_ID>.json` (array of objects) without toasting.
-    /// shortcut: key names are guessed (`achievement_id`/`id`, `name`, `description`, `gamerscore`, `unlocked_at`);
-    /// align them once the engine's writer format is final.
+    /// The engine's per-title file: `<user_data_root>/achievements/<TITLE_ID>.json` (8 upper-case hex digits).
+    public static func engineFileURL(supportDirectory: URL, titleKey: String) -> URL {
+        supportDirectory.appendingPathComponent("achievements", isDirectory: true)
+            .appendingPathComponent("\(titleKey.uppercased()).json")
+    }
+
+    /// Merges the engine's achievements file without toasting. Schema (version 1):
+    /// `{"schema_version":1,"title_id":"58410889","achievements":[{"id","title_id","label","description","gamerscore",
+    /// "unlocked_at_utc","unlocked_at_filetime","is_secret"}]}`. Every listed entry is unlocked, so `is_secret` is not used.
     @discardableResult
     public func importEngineFile(titleKey: String, at url: URL) -> Int {
         guard let data = try? Data(contentsOf: url),
-              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = root["achievements"] as? [[String: Any]]
         else { return 0 }
+        let iso = ISO8601DateFormatter()
         var added = 0
         for row in rows {
-            guard let id = (row["achievement_id"] ?? row["id"]).flatMap({ ($0 as? NSNumber)?.uint32Value }),
-                  (row["unlocked"] as? Bool) ?? true
-            else { continue }
-            let stamp = (row["unlocked_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } ?? Date()
+            guard let id = (row["id"] as? NSNumber)?.uint32Value, id != 0 else { continue }
+            let stamp = (row["unlocked_at_filetime"] as? NSNumber).map { Self.date(fromFiletime: $0.uint64Value) }
+                ?? (row["unlocked_at_utc"] as? String).flatMap { iso.date(from: $0) }
+                ?? Date()
             let item = UnlockedAchievement(
                 id: id,
-                name: row["name"] as? String ?? "Achievement \(id)",
+                name: row["label"] as? String ?? "Achievement \(id)",
                 detail: row["description"] as? String ?? "",
                 gamerscore: (row["gamerscore"] as? NSNumber)?.uint32Value ?? 0,
                 unlockedAt: stamp)
@@ -96,6 +104,11 @@ public final class AchievementStore: ObservableObject {
         }
         if added > 0 { save() }
         return added
+    }
+
+    /// Windows FILETIME (100 ns ticks since 1601-01-01 UTC) to `Date`.
+    static func date(fromFiletime ticks: UInt64) -> Date {
+        Date(timeIntervalSince1970: Double(ticks) / 10_000_000 - 11_644_473_600)
     }
 
     private func insert(titleKey: String, _ achievement: UnlockedAchievement) -> Bool {

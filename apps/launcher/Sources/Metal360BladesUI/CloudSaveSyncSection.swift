@@ -2,14 +2,17 @@
 
 import Metal360LauncherCore
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Saves-blade card: iCloud Drive sync toggle plus a manual "Sync Now" for every installed title.
+/// Saves-blade card: iCloud Drive sync toggle, an optional user-picked sync folder, and a manual "Sync Now" for every installed title.
 struct CloudSaveSyncSection: View {
     @ObservedObject var viewModel: BladesLauncherViewModel
     let accent: Color
     @AppStorage(CloudSaveSync.enabledKey) private var enabled = false
+    @AppStorage(CloudSaveSync.customSyncRootBookmarkKey) private var customRoot: Data?
     @State private var syncing = false
     @State private var status: String?
+    @State private var pickingFolder = false
 
     var body: some View {
         BladeCard(accent: accent) {
@@ -24,13 +27,37 @@ struct CloudSaveSyncSection: View {
                     HStack(spacing: 10) {
                         BladeActionButton(syncing ? "Syncing…" : "Sync Now", systemImage: "icloud", accent: accent,
                                           isPrimary: false, isDisabled: syncing) { syncNow() }
-                        if let status {
-                            Text(status).font(.system(size: 12, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
+                        BladeActionButton("Choose Folder…", systemImage: "folder", accent: accent, isPrimary: false) {
+                            pickingFolder = true
                         }
+                        if customRoot != nil {
+                            BladeActionButton("Use iCloud Drive", systemImage: "arrow.uturn.backward", accent: accent, isPrimary: false) {
+                                customRoot = nil
+                            }
+                        }
+                    }
+                    Text(customRoot == nil
+                         ? "Syncing to iCloud Drive. Sideloaded builds without iCloud can pick any Files folder instead."
+                         : "Syncing to the folder you chose.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                    if let status {
+                        Text(status).font(.system(size: 12, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                try CloudSaveSync.setCustomSyncRoot(url)
+                status = "Sync folder: \(url.lastPathComponent)"
+            } catch {
+                status = "Error: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -42,14 +69,15 @@ struct CloudSaveSyncSection: View {
         }
         syncing = true
         Task.detached {
-            let reports = CloudSaveSync.iCloudSavesRoot().map { CloudSaveSync(savesRoot: $0).syncAllTitles(titles) }
-            let text: String
-            if let reports {
-                let all = reports.values
-                text = all.compactMap(\.error).first.map { "Error: \($0)" }
-                    ?? "↑\(all.map(\.uploaded).reduce(0, +)) ↓\(all.map(\.downloaded).reduce(0, +)) backups \(all.map(\.conflictsBackedUp).reduce(0, +))"
-            } else {
-                text = "iCloud Drive is unavailable"
+            // Same serial queue as launch/exit syncs so they never touch one folder at once.
+            let text: String = await withCheckedContinuation { done in
+                CloudSaveSync.queue.async {
+                    let reports = CloudSaveSync.withSavesRoot { CloudSaveSync(savesRoot: $0).syncAllTitles(titles) }
+                    guard let reports else { return done.resume(returning: "iCloud Drive is unavailable. Choose a sync folder.") }
+                    let all = reports.values
+                    done.resume(returning: all.compactMap(\.error).first.map { "Error: \($0)" }
+                        ?? "↑\(all.map(\.uploaded).reduce(0, +)) ↓\(all.map(\.downloaded).reduce(0, +)) backups \(all.map(\.conflictsBackedUp).reduce(0, +))")
+                }
             }
             await MainActor.run { status = text; syncing = false }
         }
