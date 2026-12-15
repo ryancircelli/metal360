@@ -50,23 +50,25 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 
 ## Supported Game Catalog (13 Supported Games)
 
-Any Xbox 360 title can be attempted with no package at all: modules and optional overrides are discovered from the game itself (`--generic` skips a matching package on purpose). See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
+Any Xbox 360 title can be attempted with no package at all, and 10 of the 13 games below build that way: the title id, companion DLL modules, extra launch executables (`default_mp.xex`), the app name and the `io.metal360.<id>` bundle id all come from the game's own files and [compat/compat.toml](compat/compat.toml). Every build also gets the same default settings and a General Guide page (FPS Counter, FPS Cap, Auto Exposure, Remember Controllers; Full Screen and Vertical Sync are in the engine's Display page). `--generic` skips a matching package on purpose. See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
 
-| Title | Title ID | Package folder | Package Type | Features | Platforms |
-|---|---|---|---|---|---|
-| **Call of Duty: Black Ops II** | `415608C3` | `packages/415608C3` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats (`415608C3 - Black Ops II Zombies Cheats.patch.toml`), DLC | macOS, iOS |
-| **Call of Duty: Black Ops** | `41560855` | `packages/41560855` | Pure TOML (zero C++) | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), DLC | macOS, iOS |
-| **Need for Speed: Most Wanted (2005)** | `454107D9` | `packages/454107D9` | Pure TOML (zero C++) | Auto-exposure Guide toggle, zero per-game C++ | macOS, iOS |
-| **Need for Speed: Most Wanted (2012)** | `45410961` | `packages/45410961` | Pure TOML (zero C++) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
-| **Need for Speed: Hot Pursuit (2010)** | `45410903` | `packages/45410903` | Pure TOML (zero C++) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
-| **Halo 3** | `4D5307E6` | `packages/4D5307E6` | Pure TOML (zero C++) | 4 companion audio DLLs (`WaveShell-Xbox.dll`, `WavesLibDLL.dll`, `waves/L360.dll`, `waves/Q10.dll`) | macOS, iOS |
-| **Forza Horizon** | `4D5309C9` | `packages/4D5309C9` | Pure TOML (zero C++) | 2 companion facade XEXs (`SpeechFacade`, `XMediaFacade`), Guide settings, DLC | macOS, iOS |
-| **Gears of War** | `4D5307D5` | `packages/4D5307D5` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
-| **Fallout 3** | `425307D5` | `packages/425307D5` | Pure TOML (zero C++) | Multi-disc GOTY add-on installer disc support, zero C++ | macOS, iOS |
-| **Mass Effect 2** | `454108CE` | `packages/454108CE` | Pure TOML (zero C++) | Multi-disc (2 discs sharing one code image), zero C++ | macOS, iOS |
-| **Assassin's Creed** | `555307D4` | `packages/555307D4` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
-| **Peggle** | `58410889` | *(generic — zero TOML)* | Zero C++, zero TOML | XBLA + Peggle Nights DLC, standalone iOS `.ipa` | macOS, iOS |
-| **Minecraft: Xbox 360 Edition** | `584111F7` | *(generic — zero TOML)* | Zero C++, zero TOML | Title Update 1 (`default.xexp`) | macOS, iOS |
+Three games still keep a package folder, each for a fix the core has not absorbed yet (see `packages/index.toml`). Deleting a folder is the goal, not adding one.
+
+| Title | Title ID | Package folder | Features | Platforms |
+|---|---|---|---|---|
+| **Call of Duty: Black Ops II** | `415608C3` | `packages/415608C3` | Unified SP + MP/Zombies (`XamLoaderLaunchTitle`), 4-player split-screen, Guide cheats (`415608C3 - Black Ops II Zombies Cheats.patch.toml`), DLC | macOS, iOS |
+| **Need for Speed: Most Wanted (2005)** | `454107D9` | `packages/454107D9` | Recompiler function-bound hints | macOS, iOS |
+| **Forza Horizon** | `4D5309C9` | `packages/4D5309C9` | 2 companion facade XEXs, Guide settings, DLC | macOS, iOS |
+| **Call of Duty: Black Ops** | `41560855` | none (generic) | Unified SP + MP/Zombies (`default_mp.xex` is found automatically), DLC | macOS, iOS |
+| **Need for Speed: Most Wanted (2012)** | `45410961` | none (generic) | Companion DLL module (`HAWAII.XEX.DLL`) | macOS, iOS |
+| **Need for Speed: Hot Pursuit (2010)** | `45410903` | none (generic) | Companion DLL module (`Alaska.xex.DLL`) | macOS, iOS |
+| **Halo 3** | `4D5307E6` | none (generic) | 4 companion audio DLLs, two of them in `waves/` | macOS, iOS |
+| **Gears of War** | `4D5307D5` | none (generic) | Single disc | macOS, iOS |
+| **Fallout 3** | `425307D5` | none (generic) | Multi-disc GOTY add-on installer disc support | macOS, iOS |
+| **Mass Effect 2** | `454108CE` | none (generic) | Multi-disc (2 discs sharing one code image) | macOS, iOS |
+| **Assassin's Creed** | `555307D4` | none (generic) | Single disc | macOS, iOS |
+| **Peggle** | `58410889` | none (generic) | XBLA + Peggle Nights DLC, standalone iOS `.ipa` | macOS, iOS |
+| **Minecraft: Xbox 360 Edition** | `584111F7` | none (generic) | Title Update 1 (`default.xexp`) | macOS, iOS |
 
 ---
 

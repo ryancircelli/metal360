@@ -33,6 +33,7 @@ class Identity:
     executable_sha256: str
     executable_size: int
     title_name: str = ""    # from the compatibility list; the XEX header carries no name
+    slug: str = ""          # the list's short game id (bo2, halo3): names the binaries and io.metal360.<slug>
     package: str = ""       # index match, "" if none
     package_status: str = ""
     compat_level: str = "untested"
@@ -109,7 +110,7 @@ def annotate(ident: Identity, root: Path) -> Identity:
         ident.package, ident.package_status = entry.id, entry.status
     for e in compat.load(root / "compat" / "compat.toml"):
         if e.title_id == ident.title_id:
-            ident.title_name, ident.compat_level = e.name, e.level
+            ident.title_name, ident.compat_level, ident.slug = e.name, e.level, e.slug
             break
     return ident
 

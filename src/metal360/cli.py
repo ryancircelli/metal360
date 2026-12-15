@@ -68,6 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--work", type=Path)
     b.add_argument("--package")
     b.add_argument("--identity", help="named app identity from the package manifest (default: package identity)")
+    b.add_argument("--bundle-id", help="macOS app bundle id (default: io.metal360.<game id>); keeps an older app's identity")
+    b.add_argument("--bundle-name", help="macOS app name (default: the title's name from the compatibility list)")
     b.add_argument("--preserve-update-from", type=Path,
                    help="clone existing Resources/data/update files from an app bundle into the new package; pass an app clone")
     b.add_argument("--generic", action="store_true")

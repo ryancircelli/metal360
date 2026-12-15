@@ -44,6 +44,7 @@ class Entry:
     issues: list[str] = field(default_factory=list)
     evidence: dict[str, str] = field(default_factory=dict)
     has_dlc: bool = False
+    slug: str = ""        # short game id (bo2, halo3) that names the build and io.metal360.<slug>; package id when unset
 
 
 def parse(text: str, origin: str = "compat/compat.toml") -> list[Entry]:
@@ -62,6 +63,7 @@ def parse(text: str, origin: str = "compat/compat.toml") -> list[Entry]:
             level=raw.get("level", ""), tested=raw.get("tested", ""), metal360=raw.get("metal360", ""),
             sdk=raw.get("sdk", ""), notes=raw.get("notes", ""), issues=list(raw.get("issues", [])),
             evidence=dict(raw.get("evidence", {})), has_dlc=bool(raw.get("has_dlc", False)),
+            slug=raw.get("slug") or raw.get("package", ""),
         )
         if not TITLE_ID_RE.match(e.title_id):
             raise Metal360Error(f"{where} title_id must be 8 uppercase hex digits.", Exit.INTERNAL)

@@ -1,6 +1,0 @@
-SPDX-License-Identifier: 0BSD
-Copyright (c) 2026 Ryan Circelli
-
-This package contains newly written metadata only. Title identifiers and SHA-256
-fingerprints were verified against the locally supplied disc headers and files.
-No game executable, key, firmware, generated code or disassembly is included.

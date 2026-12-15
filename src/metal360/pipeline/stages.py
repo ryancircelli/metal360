@@ -51,7 +51,7 @@ def ensure_tools(args, root: Path, cache_root: Path, work: Path) -> tuple[Path, 
 
 def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Path:
     """Runs codegen, analysis, compile and pack; returns the app path."""
-    game_id = pkg["id"] if pkg["id"] != "generic" else f"title{ident.title_id.lower()}"
+    game_id = pkg["id"] if pkg["id"] != "generic" else ident.slug or f"title{ident.title_id.lower()}"
     unopt = bool(getattr(args, "unoptimised", False))
     sdk_dir, rexglue = ensure_tools(args, root, cache_root, work)
     sdk_status = "unpinned" if getattr(args, "sdk_dir", None) or os.environ.get("METAL360_SDK_DIR") else pins.load(root / "deps" / "pins.toml")["rexglue-sdk"].status
@@ -76,7 +76,7 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
             cfg["overrides"] = str((pkg_dir or Path()) / cfg["overrides"])
         modules.append(cfg)
 
-    title = manifest.name if manifest else game_id
+    title = manifest.name if manifest else ident.title_name or game_id
     # A plain build still uses the clean engine's native Mac renderer. Package
     # manifests may override its defaults; an unconfigured generic build must
     # not silently fall back to the Vulkan renderer.
@@ -128,7 +128,7 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
     # The launcher and recompiled game are separate executables in the bundle.
     # Generic builds have no package name to distinguish them, so use the
     # requested bundle name (when supplied) instead of colliding with game_id.
-    name = app_cfg.get("bundle_name", Path(args.out).stem if args.out else title)
+    name = app_cfg.get("bundle_name", Path(args.out).stem if args.out else re.sub(r"\s+", " ", re.sub(r"[:/]", "", title)))
     out = args.out or (Path.home() / "Applications" / f"{name}.app")
     data_record_path = work / "data.json"
     record = {"game": game_id, "package": pkg["id"], "sdk": sdk_status, "unoptimised": unopt,
@@ -145,7 +145,8 @@ def run(args, root: Path, work: Path, pkg: dict, ident, cache_root: Path) -> Pat
                            icon=icon,
                            bundle_id=bundle_id,
                            support_name=support_name,
-                           microphone=app_cfg.get("microphone", ""), data=work / "data", stamp=record,
+                           microphone=app_cfg.get("microphone", f"{name} uses the microphone if requested by the game."),
+                           data=work / "data", stamp=record,
                            patches=list(getattr(args, "patches", None) or []),
                            mods=pkg_dir / "mods" if pkg_dir else None)
     app = bundle.pack(spec)

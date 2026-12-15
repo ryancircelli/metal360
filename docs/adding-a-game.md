@@ -39,7 +39,15 @@ python3 -m metal360 build /path/to/game --generic --dry-run
 python3 -m metal360 build /path/to/game --generic --work /path/to/work --out /path/to/Game.app
 ```
 
-No package is needed: a title without one builds with modules and optional overrides discovered from the game. If it builds and boots, you may only need a package for the app's name and identity. `--generic` skips a matching package.
+No package is needed: a title without one builds with everything read from the game itself.
+
+- Companion DLL modules (DLL-flagged XEX2 images, or any XEX2 image in a subfolder, such as `waves/L360.dll`) are loaded with the main executable.
+- A second top-level executable of the same title (`default_mp.xex`) becomes its own launch module and binary, named `<game id>_mp`.
+- `.xexp` title-update deltas, the console's `$SystemUpdate` folder and another title's executables are ignored.
+- The app name and `io.metal360.<game id>` bundle id come from the title's row in `compat/compat.toml` (`slug`); add the row for a new title. `--bundle-id` and `--bundle-name` keep an older app's identity.
+- Every game gets the same default settings (windowed, controller slots remembered) and a General Guide page.
+
+If it builds and boots, you need no package. `--generic` skips a matching package.
 
 ## 3. Write the package
 

@@ -162,6 +162,9 @@ def run(args: argparse.Namespace, root: Path) -> int:
     if getattr(args, "identity", None) and (args.generic or manifest is None):
         raise Metal360Error("--identity requires a package manifest.", Exit.USAGE)
     app_identity = packages.resolve_app_identity(manifest, getattr(args, "identity", None)) if manifest else {}
+    for key in ("bundle_id", "bundle_name"):   # explicit flags beat the package and the derived defaults
+        if getattr(args, key, None):
+            app_identity[key] = getattr(args, key)
     args.app_identity_config = app_identity
     preserve_from = getattr(args, "preserve_update_from", None)
     if preserve_from:

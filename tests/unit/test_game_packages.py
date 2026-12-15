@@ -10,7 +10,7 @@ from metal360 import packages, titleid
 
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "packages"
-IN_REPO = {"nfsmw": "454107D9", "fh1": "4D5309C9", "bo1": "41560855"}
+IN_REPO = {"nfsmw": "454107D9", "fh1": "4D5309C9", "bo2": "415608C3"}
 SPDX = re.compile(r"SPDX-License-Identifier: (0BSD|BSD-3-Clause)")
 
 
@@ -114,18 +114,14 @@ class GamePackageTests(unittest.TestCase):
         self.assertNotIn("Bo2LocalFieldOfView", (PKG / "415608C3" / "bo2mp-overrides.toml").read_text())
         self.assertTrue((PKG / "415608C3" / "patches" / "415608C3 - Black Ops II Zombies Cheats.patch.toml").is_file())
 
-    def test_bo1_declares_its_multiplayer_executable(self):
-        m = packages.load_manifest(PKG / "41560855" / "metal360-package.toml")
-        self.assertEqual([(x["file"], x["binary"]) for x in m.launch_modules], [("default_mp.xex", "bo1_mp")])
-
     def test_launch_module_validation(self):
-        import tomllib
-        base = (PKG / "41560855" / "metal360-package.toml").read_text()
-        for bad in ('binary = "bo1"', 'binary = "Bo1 MP"', 'sha256 = "xyz"', 'file = "a/b.xex"'):
-            key = bad.split(" =")[0]
-            text = "\n".join(bad if l.startswith(key + " =") and i > 15 else l for i, l in enumerate(base.splitlines()))
-            with self.subTest(bad), self.assertRaises(Exception):
-                packages.validate_manifest(tomllib.loads(text))
+        import copy
+        base = tomllib.loads((PKG / "415608C3" / "metal360-package.toml").read_text())
+        for key, bad in (("binary", "bo2"), ("binary", "Bo2 MP"), ("sha256", "xyz"), ("file", "a/b.xex")):
+            data = copy.deepcopy(base)
+            data["codegen"]["launch_modules"][0][key] = bad
+            with self.subTest(key, bad=bad), self.assertRaises(Exception):
+                packages.validate_manifest(data)
 
     def test_module_paths(self):
         for ok in ("Alaska.xex.DLL", "HAWAII.XEX.DLL", "waves/L360.dll", "a.xex", "WavesLibDLL.dll"):
@@ -139,21 +135,16 @@ class GamePackageTests(unittest.TestCase):
         self.assertEqual(len(slugs), 4)
         self.assertTrue(all("/" not in x and "." not in x for x in slugs))
 
-    def test_new_game_packages_validate(self):
-        for name, tid in {"nfshp": "45410903", "nfsmw2012": "45410961", "gears": "4D5307D5", "ac1": "555307D4",
-                          "halo3": "4D5307E6"}.items():
-            with self.subTest(name):
-                self.assertEqual(packages.load_manifest(PKG / tid / "metal360-package.toml").id, name)
-
     def test_manifest_defaults(self):
-        manifest = packages.load_manifest(PKG / "4D5307E6" / "metal360-package.toml")
+        manifest = packages.load_manifest(PKG / "454107D9" / "metal360-package.toml")
         self.assertEqual(manifest.gpu_plugin, "metal")
         identity = packages.resolve_app_identity(manifest)
-        self.assertEqual(identity["bundle_id_suffix"], "halo3")
-        self.assertEqual(identity["microphone"], "Halo 3 uses the microphone if requested by the game.")
-        self.assertFalse((PKG / "4D5307E6" / "module-overrides.toml").exists())
-        for mod in manifest.modules:
-            self.assertNotIn("overrides", mod)
+        self.assertEqual(identity["bundle_id_suffix"], "nfsmw")
+        self.assertEqual(identity["microphone"], "Need for Speed Most Wanted uses the microphone if requested by the game.")
+
+    def test_only_games_with_core_debt_keep_a_package(self):
+        # Every other title builds from its own files (discover.py); a folder here is debt owed to the core.
+        self.assertEqual(sorted(p.name for p in PKG.iterdir() if p.is_dir()), ["415608C3", "454107D9", "4D5309C9"])
 
     def test_overrides_have_no_functions_or_shims(self):
         for path in sorted(PKG.rglob("*overrides*.toml")):
