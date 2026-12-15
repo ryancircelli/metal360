@@ -3,378 +3,238 @@
 import Metal360LauncherCore
 import SwiftUI
 
-#if os(macOS)
-import AppKit
-#endif
-
-/// Blade 1: Games Library carousel/grid, title metadata inspector, and Solo / Split Screen launch actions.
+/// Games blade: the selected game as a hero with one Play button, a cover-art shelf, and the single "+ Import" tile.
 public struct GamesBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
-    @ObservedObject private var library = LibraryMetadataStore.shared
+    private let isWide: Bool
+    private let isCompact: Bool
+    @State private var importTarget: ImportTarget?
     private let accent = BladesTheme.accent(for: .games)
 
-    public init(viewModel: BladesLauncherViewModel) {
+    private struct ImportTarget: Identifiable {
+        let gameID: String?
+        var id: String { gameID ?? "-" }
+    }
+
+    public init(viewModel: BladesLauncherViewModel, isWide: Bool = false, isCompact: Bool = true) {
         self.viewModel = viewModel
+        self.isWide = isWide
+        self.isCompact = isCompact
+    }
+
+    /// The game the hero shows: the focused shelf tile, or the last selected game when "+ Import" is focused.
+    private var heroGame: GameEntry? {
+        let games = viewModel.games
+        if viewModel.gamesCardIndex < games.count { return games[viewModel.gamesCardIndex] }
+        return viewModel.selectedGame
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            QuickResumeBannerView(viewModel: viewModel)
-            if let report = viewModel.failureReport {
-                DiagnosticFailureCard(viewModel: viewModel, report: report)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            QuickResumeBannerView(viewModel: viewModel, style: .pill)
             if viewModel.games.isEmpty {
-                emptyLibraryCard
+                emptyLibrary
+            } else if isWide {
+                HStack(alignment: .top, spacing: 20) {
+                    if let game = heroGame { hero(game) }
+                    shelf.frame(maxWidth: .infinity)
+                }
             } else {
-                let shown = library.sortAndFilter(viewModel.games)
-                LibraryFilterBarView(store: library, totalCount: viewModel.games.count, filteredCount: shown.count)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        // Selection stays an index into `viewModel.games`; only the display order changes.
-                        ForEach(shown) { game in
-                            gameTile(game, isSelected: game.id == viewModel.selectedGame?.id)
-                                .onTapGesture {
-                                    guard let index = viewModel.games.firstIndex(where: { $0.id == game.id }) else { return }
-                                    withAnimation(.easeInOut(duration: 0.18)) {
-                                        viewModel.selectedGameIndex = index
-                                        viewModel.selectedSaveStateIndex = 0
-                                    }
-                                }
-                        }
+                if let game = heroGame { hero(game) }
+                shelf
+            }
+        }
+        .sheet(item: $importTarget) { target in
+            ImportSheetView(viewModel: viewModel, gameID: target.gameID)
+                .preferredColorScheme(.dark)
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 520)
+                #endif
+        }
+    }
+
+    // MARK: Hero
+
+    private func hero(_ game: GameEntry) -> some View {
+        let ready = Self.canPlay(game)
+        return VStack(alignment: .leading, spacing: 12) {
+            // Mid-width layouts (iPad portrait) get a wider crop so the shelf stays on screen.
+            Color.clear
+                .aspectRatio(isWide || isCompact ? 16 / 9 : 2.4, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(GameCoverView(game: game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL))
+                .overlay(alignment: .bottomLeading) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(game.displayName)
+                            .font(.system(size: 22, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(2)
+                        Text(detailLine(for: game))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Color.white.opacity(0.80))
+                            .lineLimit(1)
                     }
-                    .padding(.vertical, 4)
+                    .padding(14)
                 }
-                if shown.isEmpty {
-                    Text("No games match this filter.")
-                        .font(.system(size: 13, design: .rounded))
-                        .foregroundStyle(BladesTheme.textSecondary)
-                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [accent.opacity(0.9), Color.white.opacity(0.10)], startPoint: .top, endPoint: .bottom), lineWidth: 1.25)
+                )
+                .shadow(color: accent.opacity(0.25), radius: 14)
 
-                if let game = viewModel.selectedGame {
-                    selectedGameInspector(game)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    #if os(iOS)
-    private var importButton: some View {
-        HStack(spacing: 8) {
-            BladeActionButton(
-                viewModel.isImporting ? "Importing…" : "Import Game (.m360)",
-                systemImage: "opticaldisc.fill",
-                accent: BladesTheme.accent(for: .saveStates),
-                isPrimary: true,
-                isDisabled: viewModel.isImporting
-            ) {
-                viewModel.triggerM360Import(context: .games(gameID: nil))
-            }
-            BladeActionButton(
-                "Link In-Place (.m360)",
-                systemImage: "link",
-                accent: BladesTheme.accent(for: .saveStates),
-                isPrimary: false,
-                isDisabled: viewModel.isImporting
-            ) {
-                viewModel.triggerM360LinkImport(context: .games(gameID: nil))
-            }
-            BladeActionButton(
-                "Download from URL…",
-                systemImage: "network",
-                accent: BladesTheme.accent(for: .saveStates),
-                isPrimary: false,
-                isDisabled: viewModel.isImporting
-            ) {
-                viewModel.triggerURLDownload()
-            }
-            BladeActionButton(
-                "Import .rexsp",
-                systemImage: "doc.badge.plus",
-                accent: BladesTheme.accent(for: .saveStates),
-                isPrimary: false,
-                isDisabled: viewModel.isImporting
-            ) {
-                viewModel.triggerSaveImport(context: .games(gameID: viewModel.selectedGame?.gameID))
-            }
-        }
-    }
-    #endif
-
-    private func gameTile(_ game: GameEntry, isSelected: Bool) -> some View {
-        BladeCard(accent: accent, isHighlighted: isSelected) {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack(alignment: .bottomLeading) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(BladesTheme.coverGradient(for: game.gameID))
-                        .frame(width: 196, height: 112)
-                        .overlay(coverArtwork(for: game))
-                        .overlay(alignment: .topTrailing) {
-                            Button {
-                                viewModel.openGameSettings(for: game)
-                            } label: {
-                                Image(systemName: "gearshape.fill")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(Color.white)
-                                    .frame(width: 30, height: 30)
-                                    .background(Circle().fill(Color.black.opacity(0.55)))
-                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(6)
-                            .help("Game Settings for \(game.displayName)")
-                            .accessibilityLabel("Game Settings for \(game.displayName)")
-                        }
-
-                    HStack(spacing: 6) {
-                        Text(game.gameID.uppercased())
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.black.opacity(0.55)))
-                        if game.isUniversalVMOnly {
-                            Text("Zero-JIT VM")
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.purple.opacity(0.75)))
-                        }
-                        if !game.saveStates.isEmpty {
-                            Label("\(game.saveStates.count)", systemImage: "tray.full.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(BladesTheme.accent(for: .saveStates).opacity(0.85)))
-                        }
+            HStack(spacing: 10) {
+                if ready {
+                    BladeActionButton("Play", systemImage: "play.fill", accent: accent, fillsWidth: true) {
+                        viewModel.launchGame(game, saveState: nil)
                     }
-                    .foregroundStyle(Color.white)
-                    .padding(8)
+                    .accessibilityLabel("Play \(game.displayName)")
+                } else {
+                    BladeActionButton("Add Game Archive", systemImage: "plus", accent: accent, isDisabled: viewModel.isImporting, fillsWidth: true) {
+                        importTarget = ImportTarget(gameID: game.gameID)
+                    }
                 }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(game.displayName)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(BladesTheme.textPrimary)
-                        .lineLimit(1)
-                    Text(game.m360Metadata?.badgeSummary ?? "v\(game.version) • \(game.titleKey)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(game.m360Metadata != nil ? accent : BladesTheme.textSecondary)
-                        .lineLimit(1)
-                    GameMetadataBadgeView(titleKey: game.titleKey, store: library, compact: true)
+                BladeActionButton("Manage", systemImage: "slider.horizontal.3", accent: accent, isPrimary: false) {
+                    viewModel.openGameSettings(for: game)
                 }
+                .fixedSize()
+                .accessibilityLabel("Manage \(game.displayName)")
             }
-            .frame(width: 196)
         }
+        .frame(maxWidth: isWide ? 460 : .infinity)
     }
 
-    @ViewBuilder
-    private func coverArtwork(for game: GameEntry) -> some View {
-        if library.hasCustomCover(for: game.titleKey) {
-            GameCoverImageView(titleKey: game.titleKey, store: library)
-        } else {
-            bundledArtwork(for: game)
-        }
+    private func detailLine(for game: GameEntry) -> String {
+        var parts: [String] = []
+        if let badge = viewModel.saveStatusBadge(for: game) { parts.append(badge) }
+        if let size = game.m360Metadata?.totalSize, size > 0 { parts.append(M360ArchiveMetadata.formatByteCount(size)) }
+        if !Self.canPlay(game) { parts.append("Needs its game archive") }
+        return parts.isEmpty ? "v\(game.version)" : parts.joined(separator: " · ")
     }
 
-    @ViewBuilder
-    private func bundledArtwork(for game: GameEntry) -> some View {
-        #if os(macOS)
-        if case .macOSBundle(_, _, let iconURL) = game.source,
-           let iconURL,
-           let nsImage = NSImage(contentsOf: iconURL) {
-            Image(nsImage: nsImage)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 64, height: 64)
-                .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
-        } else {
-            proceduralEmblem(for: game)
-        }
+    /// iOS modules need their `.m360`; macOS bundles and embedded modules always open.
+    static func canPlay(_ game: GameEntry) -> Bool {
+        #if os(iOS)
+        return game.source.isReadyToLaunch
         #else
-        proceduralEmblem(for: game)
+        if case .iOSModule = game.source { return true }
+        return game.source.isReadyToLaunch
         #endif
     }
 
-    private func proceduralEmblem(for game: GameEntry) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: "opticaldisc.fill")
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.85))
-            Text("METAL360")
-                .font(.system(size: 9, weight: .black, design: .rounded))
-                .tracking(1.6)
-                .foregroundStyle(Color.white.opacity(0.65))
-        }
-    }
+    // MARK: Shelf
 
-    private func selectedGameInspector(_ game: GameEntry) -> some View {
-        BladeCard(accent: accent, isHighlighted: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(game.displayName)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundStyle(BladesTheme.textPrimary)
-                        Text("\(game.bundleIdentifier) • Support: \(game.titleKey)")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(BladesTheme.textSecondary)
-                        if let m360 = game.m360Metadata {
-                            Label(m360.badgeSummary, systemImage: "shippingbox.fill")
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(accent)
-                        }
-                    }
-                    Spacer()
-                    statusChip(for: game)
+    private var shelf: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            BladeSectionHeader(title: "Library", trailing: "\(viewModel.games.count) game\(viewModel.games.count == 1 ? "" : "s")")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: isWide ? 120 : 96), spacing: 12)], alignment: .leading, spacing: 14) {
+                ForEach(Array(viewModel.games.enumerated()), id: \.element.id) { index, game in
+                    tile(game, index: index)
                 }
-
-                if !game.buildStamp.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(game.buildStamp.keys.sorted().prefix(4), id: \.self) { key in
-                                if let value = game.buildStamp[key] {
-                                    Text("\(key): \(value)")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(BladesTheme.textSecondary)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    #if os(iOS)
-                    if !game.source.isReadyToLaunch {
-                        BladeActionButton(
-                            "Import Game (.m360)",
-                            systemImage: "opticaldisc.fill",
-                            accent: accent,
-                            isPrimary: true,
-                            isDisabled: viewModel.isImporting
-                        ) {
-                            viewModel.triggerM360Import(context: .games(gameID: game.gameID))
-                        }
-                    } else {
-                        BladeActionButton(
-                            "Play",
-                            systemImage: "play.fill",
-                            accent: accent,
-                            isPrimary: true
-                        ) {
-                            viewModel.launchSelectedSolo(saveState: nil)
-                        }
-                    }
-                    #else
-                    BladeActionButton(
-                        Self.isEmbeddedModule(game) ? "Play" : "Launch Solo",
-                        systemImage: "play.fill",
-                        accent: accent,
-                        isPrimary: true,
-                        isDisabled: !game.source.isReadyToLaunch && !Self.isEmbeddedModule(game)
-                    ) {
-                        viewModel.launchSelectedSolo(saveState: nil)
-                    }
-                    #endif
-
-                    #if os(macOS)
-                    BladeActionButton(
-                        "Split Screen (\(viewModel.settings.splitScreen.copies)P)",
-                        systemImage: "rectangle.split.2x2.fill",
-                        accent: BladesTheme.accent(for: .splitScreen),
-                        isPrimary: false
-                    ) {
-                        viewModel.selectBlade(.splitScreen)
-                    }
-                    #endif
-
-                    if let latestSave = game.saveStates.first {
-                        BladeActionButton(
-                            "Resume '\(latestSave.name)'",
-                            systemImage: "arrow.uturn.forward.circle.fill",
-                            accent: BladesTheme.accent(for: .saveStates),
-                            isPrimary: false
-                        ) {
-                            viewModel.launchSelectedSolo(saveState: latestSave)
-                        }
-                    }
-
-                    BladeActionButton(
-                        "Game Settings",
-                        systemImage: "gearshape.fill",
-                        accent: BladesTheme.accent(for: .settings),
-                        isPrimary: false
-                    ) {
-                        viewModel.openGameSettings(for: game)
-                    }
-                }
+                importTile
             }
         }
     }
 
-    /// Embedded iOS modules always open the host (which shows an assets banner when needed).
-    static func isEmbeddedModule(_ game: GameEntry) -> Bool {
-        if case .iOSModule = game.source { return true }
-        return false
+    private func tile(_ game: GameEntry, index: Int) -> some View {
+        let selected = viewModel.gamesCardIndex == index
+        return Button {
+            viewModel.selectCard(at: index)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Color.clear
+                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .overlay(GameCoverView(game: game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? accent : Color.white.opacity(0.14), lineWidth: selected ? 2.5 : 1)
+                    )
+                    .shadow(color: selected ? accent.opacity(0.6) : .black.opacity(0.4), radius: selected ? 10 : 4)
+                    .overlay(alignment: .topTrailing) {
+                        if !Self.canPlay(game) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Color.orange)
+                                .padding(6)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                Text(game.displayName)
+                    .font(.system(size: 12, weight: selected ? .bold : .semibold, design: .rounded))
+                    .foregroundStyle(selected ? BladesTheme.textPrimary : BladesTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            .scaleEffect(selected ? 1.0 : 0.96)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
+        }
+        .buttonStyle(BladePressStyle())
+        .accessibilityLabel(game.displayName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder
-    private func statusChip(for game: GameEntry) -> some View {
-        switch game.source {
-        case .macOSBundle:
-            Label("macOS Bundle", systemImage: "macstudio.fill")
-                .font(.system(size: 11, weight: .semibold))
+    private var importTile: some View {
+        let selected = viewModel.gamesCardIndex == viewModel.games.count
+        return Button {
+            viewModel.selectCard(at: viewModel.games.count)
+            importTarget = ImportTarget(gameID: nil)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(0.04))
+                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .overlay(
+                        VStack(spacing: 6) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 26, weight: .bold))
+                            Text("Import")
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(accent)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? accent : accent.opacity(0.45), style: StrokeStyle(lineWidth: selected ? 2.5 : 1.25, dash: selected ? [] : [6, 4]))
+                    )
+                Text(viewModel.isImporting ? "Importing…" : "Add a game")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(BladePressStyle())
+        .accessibilityLabel("Import a game")
+    }
+
+    // MARK: Empty library
+
+    private var emptyLibrary: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "opticaldisc")
+                .font(.system(size: 54, weight: .light))
                 .foregroundStyle(accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(accent.opacity(0.16)))
-        case .iOSModule(_, _, _, let imported) where game.isUniversalVMOnly && imported:
-            Label("Zero-JIT VM • Ready", systemImage: "cpu")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.purple)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.purple.opacity(0.16)))
-        case .iOSModule(_, _, _, let imported):
-            Label(imported ? "Assets Ready" : "Import Retail Assets", systemImage: imported ? "checkmark.circle.fill" : "folder.badge.plus")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(imported ? accent : Color.orange)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill((imported ? accent : Color.orange).opacity(0.16)))
-        }
-    }
-
-    private var emptyLibraryCard: some View {
-        BladeCard(accent: accent, isHighlighted: false) {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("No Metal360 Titles Found", systemImage: "magnifyingglass.circle.fill")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .foregroundStyle(BladesTheme.textPrimary)
-                #if os(iOS)
-                Text("Import a .m360 game archive (auto-routed by Title ID) or drop .m360 files into On My iPhone / Metal360/Assets/ via Files.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(BladesTheme.textSecondary)
-                #else
-                Text("Scanning \(viewModel.settings.launchersDirectoryPath) for .app bundles containing Metal360Game metadata in Info.plist.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(BladesTheme.textSecondary)
-                #endif
-                HStack(spacing: 12) {
-                    BladeActionButton("Rescan Library", systemImage: "arrow.clockwise", accent: accent) {
-                        viewModel.refreshLibrary()
-                    }
-                    BladeActionButton("Open Settings", systemImage: "slider.horizontal.3", accent: BladesTheme.accent(for: .settings), isPrimary: false) {
-                        viewModel.selectBlade(.settings)
-                    }
-                    #if os(iOS)
-                    importButton
-                    #endif
-                }
+                .shadow(color: accent.opacity(0.7), radius: 12)
+                .padding(.top, 24)
+            Text("Your library is empty")
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .foregroundStyle(BladesTheme.textPrimary)
+            #if os(iOS)
+            Text("Add a .m360 game archive from Files, a link, or your Mac over Wi-Fi.")
+            #else
+            Text("Metal360 looks for game bundles in \(viewModel.settings.launchersDirectoryPath).")
+            #endif
+            BladeActionButton(viewModel.isImporting ? "Importing…" : "Import a Game", systemImage: "plus", accent: accent, isDisabled: viewModel.isImporting) {
+                importTarget = ImportTarget(gameID: nil)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize()
+            .padding(.bottom, 24)
         }
+        .font(.system(size: 14))
+        .foregroundStyle(BladesTheme.textSecondary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 }

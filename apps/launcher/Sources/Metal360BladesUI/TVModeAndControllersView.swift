@@ -19,8 +19,6 @@ public struct TVModeAndControllersView: View {
             tvCard
             playersCard
         }
-        .padding(16)
-        .background(BladesTheme.panelBackground)
     }
 
     private var tvCard: some View {
@@ -150,7 +148,7 @@ public struct TVModeAndControllersView: View {
         content()
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(BladesTheme.cardBackground))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(BladesTheme.cardBorder, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BladesTheme.gunmetal))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BladesTheme.cardBorder, lineWidth: 1))
     }
 }

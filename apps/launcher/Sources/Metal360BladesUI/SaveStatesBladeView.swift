@@ -2,151 +2,236 @@
 
 import Metal360LauncherCore
 import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#endif
 
-/// Blade 2: Browse, inspect, resume, and manage `.rexsp` save state snapshots per game.
+/// Saves blade: Quick Resume, every savepoint, backup & sync, and per-game saves and achievements, in one place.
 public struct SaveStatesBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
+    @ObservedObject private var achievements = AchievementStore.shared
     private let accent = BladesTheme.accent(for: .saveStates)
+
+    /// Where a picked `.zip` goes: every game (full backup) or one game.
+    private enum RestoreTarget: Equatable {
+        case all
+        case game(GameEntry)
+    }
+
+    @State private var restoreTarget: RestoreTarget?
+    @State private var pickingZip = false
+    @State private var pendingRestore: (target: RestoreTarget, url: URL)?
+    @State private var pendingDelete: SaveStateEntry?
+    @State private var achievementsGame: GameEntry?
+    #if os(iOS)
+    @State private var shareURL: URL?
+    #endif
 
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if !viewModel.games.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(viewModel.games.enumerated()), id: \.element.id) { index, game in
-                            let selected = index == viewModel.selectedGameIndex
-                            Button {
-                                viewModel.selectedGameIndex = index
-                                viewModel.selectedSaveStateIndex = 0
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(game.displayName)
-                                    Text("\(game.saveStates.count)")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.black.opacity(0.25)))
-                                }
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundStyle(selected ? Color.black : BladesTheme.textPrimary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(selected ? accent : Color.white.opacity(0.10)))
-                            }
-                            .buttonStyle(.plain)
-                        }
+        VStack(alignment: .leading, spacing: 18) {
+            QuickResumeBannerView(viewModel: viewModel, style: .card)
+            savepoints
+            backup
+            if !viewModel.games.isEmpty { perGame }
+        }
+        .fileImporter(isPresented: $pickingZip, allowedContentTypes: [.zip]) { result in
+            switch result {
+            case .success(let url):
+                if let target = restoreTarget { pendingRestore = (target, url) }
+            case .failure(let error):
+                viewModel.errorMessage = "Restore failed: \(error.localizedDescription)"
+            }
+        }
+        .confirmationDialog(
+            restoreTitle,
+            isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Restore & Replace", role: .destructive) {
+                if let pending = pendingRestore {
+                    switch pending.target {
+                    case .all: viewModel.restoreAllSavesBackup(from: pending.url)
+                    case .game(let game): viewModel.importSaves(from: pending.url, for: game)
                     }
                 }
+                pendingRestore = nil
             }
-
-            CloudSaveSyncSection(viewModel: viewModel, accent: accent)
-
-            let saves = viewModel.selectedGameSaveStates
-            #if os(iOS)
-            HStack(spacing: 10) {
-                BladeActionButton(
-                    viewModel.isImporting ? "Importing…" : "Import .rexsp Save",
-                    systemImage: "doc.badge.plus",
-                    accent: accent,
-                    isPrimary: false,
-                    isDisabled: viewModel.isImporting || viewModel.selectedGame == nil
-                ) {
-                    viewModel.triggerSaveImport(
-                        context: .saveStates(gameID: viewModel.selectedGame?.gameID, titleKey: viewModel.selectedGame?.titleKey)
-                    )
-                }
-                Spacer()
+            Button("Cancel", role: .cancel) { pendingRestore = nil }
+        } message: {
+            Text("Saves in the backup replace the same files on this device. Other saves are kept.")
+        }
+        .confirmationDialog(
+            "Delete savepoint \"\(pendingDelete?.name ?? "")\"?",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let save = pendingDelete { viewModel.deleteSaveState(save) }
+                pendingDelete = nil
             }
-            #endif
-            if saves.isEmpty {
-                BladeCard(accent: accent) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("No Save States Yet", systemImage: "tray")
-                            .font(.system(size: 17, weight: .bold, design: .rounded))
-                            .foregroundStyle(BladesTheme.textPrimary)
-                        if let game = viewModel.selectedGame {
-                            #if os(iOS)
-                            Text("Import .rexsp snapshots into Metal360/Savepoints/\(game.gameID)/ or a profile/save folder into Metal360/Support/\(game.titleKey)/ from the Files app.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                            #else
-                            Text("Snapshots saved as *.rexsp inside Application Support/\(game.titleKey)/savepoints/ appear here automatically.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                            #endif
-                        } else {
-                            Text("Select a Metal360 game to browse its .rexsp savepoints.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ForEach(Array(saves.enumerated()), id: \.element.id) { index, save in
-                            saveRow(save, isSelected: index == viewModel.selectedSaveStateIndex)
-                                .onTapGesture {
-                                    viewModel.selectedSaveStateIndex = index
-                                }
-                        }
-                    }
-                }
-            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        }
+        .sheet(item: $achievementsGame) { game in
+            AchievementsSheetView(
+                store: .shared, titleKey: game.titleKey, gameName: game.displayName,
+                engineFileURL: viewModel.supportURL(for: game).map {
+                    AchievementStore.engineFileURL(supportDirectory: $0, titleKey: game.titleKey)
+                })
+                .preferredColorScheme(.dark)
+        }
+        #if os(iOS)
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL { ActivityShareSheet(url: shareURL) }
+        }
+        #endif
+    }
 
-            Spacer(minLength: 0)
+    private var restoreTitle: String {
+        switch pendingRestore?.target {
+        case .game(let game): return "Restore saves into \(game.displayName)?"
+        default: return "Restore saves from \(pendingRestore?.url.lastPathComponent ?? "backup")?"
         }
     }
 
-    private func saveRow(_ save: SaveStateEntry, isSelected: Bool) -> some View {
-        BladeCard(accent: accent, isHighlighted: isSelected) {
-            HStack(spacing: 14) {
-                Image(systemName: "doc.zipper")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.16)))
+    private func share(_ url: URL?) {
+        guard let url else { return }
+        #if os(iOS)
+        shareURL = url
+        #else
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        #endif
+    }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(save.name)
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundStyle(BladesTheme.textPrimary)
-                        if let label = save.sceneLabel, !label.isEmpty {
-                            Text(label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(accent)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(accent.opacity(0.16)))
-                        }
-                    }
-                    Text("\(save.formattedSize) • Modified \(save.modifiedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.system(size: 12, design: .monospaced))
+    private func pickZip(for target: RestoreTarget) {
+        restoreTarget = target
+        pickingZip = true
+    }
+
+    // MARK: Savepoints
+
+    private var savepoints: some View {
+        let all = viewModel.allSaveStates
+        return VStack(alignment: .leading, spacing: 8) {
+            BladeSectionHeader(title: "Savepoints", trailing: all.isEmpty ? nil : "\(all.count)")
+            BladeGroup {
+                if all.isEmpty {
+                    Text("Savepoints you make in a game appear here, newest first.")
+                        .font(.system(size: 13))
                         .foregroundStyle(BladesTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
                 }
-
-                Spacer()
-
-                BladeActionButton("Load State", systemImage: "play.fill", accent: accent, isPrimary: isSelected) {
-                    viewModel.launchSelectedSolo(saveState: save)
+                ForEach(Array(all.enumerated()), id: \.element.save.id) { index, pair in
+                    savepointRow(pair.game, pair.save, focused: viewModel.saveStatesCardIndex == index)
                 }
+                #if os(iOS)
+                BladeRow(icon: "doc.badge.plus", tint: accent, title: "Import a savepoint (.rexsp)",
+                         isFocused: viewModel.saveStatesCardIndex == max(1, all.count)) {
+                    viewModel.triggerSaveImport(
+                        context: .saveStates(gameID: viewModel.selectedGame?.gameID, titleKey: viewModel.selectedGame?.titleKey))
+                }
+                .disabled(viewModel.isImporting || viewModel.selectedGame == nil)
+                #endif
+            }
+        }
+    }
 
-                Button(role: .destructive) {
-                    viewModel.deleteSaveState(save)
+    private func savepointRow(_ game: GameEntry, _ save: SaveStateEntry, focused: Bool) -> some View {
+        BladeRow(
+            icon: "clock.arrow.circlepath",
+            tint: accent,
+            title: save.name,
+            subtitle: [game.displayName, save.sceneLabel, save.modifiedAt.formatted(.relative(presentation: .named))]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            isFocused: focused,
+            action: nil
+        ) {
+            HStack(spacing: 4) {
+                Button {
+                    pendingDelete = save
                 } label: {
                     Image(systemName: "trash")
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.red.opacity(0.85))
-                        .padding(8)
-                        .background(Circle().fill(Color.red.opacity(0.12)))
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("Delete snapshot")
+                .buttonStyle(BladePressStyle())
+                .accessibilityLabel("Delete savepoint \(save.name)")
+                Button {
+                    viewModel.launchGame(game, saveState: save)
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(focused ? Color.black : accent)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(focused ? accent : accent.opacity(0.16)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(BladePressStyle())
+                .accessibilityLabel("Resume \(game.displayName), \(save.name)")
+            }
+        }
+    }
+
+    // MARK: Backup & sync
+
+    private var backup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            BladeSectionHeader(title: "Backup & Sync")
+            #if os(iOS)
+            BladeGroup {
+                BladeRow(icon: "square.and.arrow.up", tint: accent, title: "Back up all saves",
+                         subtitle: "One small .zip with every game's saves, profiles, achievements and savepoints.") {
+                    share(viewModel.exportAllSavesBackup())
+                }
+                BladeRow(icon: "square.and.arrow.down", tint: accent, title: "Restore a backup",
+                         subtitle: "Keep a backup in Files before deleting or reinstalling the app.") {
+                    pickZip(for: .all)
+                }
+            }
+            #endif
+            CloudSaveSyncSection(viewModel: viewModel, accent: accent)
+        }
+    }
+
+    // MARK: Per game
+
+    private var perGame: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            BladeSectionHeader(title: "By Game")
+            BladeGroup {
+                ForEach(viewModel.games) { game in
+                    BladeRow(
+                        icon: "trophy.fill",
+                        tint: BladesTheme.amber,
+                        title: game.displayName,
+                        subtitle: "\(achievements.gamerscore(for: game.titleKey)) points · \(game.saveStates.count) savepoint\(game.saveStates.count == 1 ? "" : "s")",
+                        action: nil
+                    ) {
+                        Menu {
+                            Button { achievementsGame = game } label: { Label("Achievements", systemImage: "trophy") }
+                            Button { share(viewModel.exportSaves(for: game)) } label: { Label("Export saves", systemImage: "square.and.arrow.up") }
+                            Button { pickZip(for: .game(game)) } label: { Label("Import saves…", systemImage: "square.and.arrow.down") }
+                        } label: {
+                            Image(systemName: "ellipsis.circle.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(BladesTheme.silver)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .accessibilityLabel("Saves and achievements for \(game.displayName)")
+                    }
+                }
             }
         }
     }

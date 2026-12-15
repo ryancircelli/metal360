@@ -66,7 +66,7 @@ struct StandaloneHomeView: View {
     }
 
     @ViewBuilder private var cover: some View {
-        if let game, let image = NXEArtworkCache.shared.image(for: game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL) {
+        if let game, let image = BladesArtworkCache.shared.image(for: game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL) {
             #if os(macOS)
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                 .frame(maxHeight: 280).clipShape(RoundedRectangle(cornerRadius: 14))

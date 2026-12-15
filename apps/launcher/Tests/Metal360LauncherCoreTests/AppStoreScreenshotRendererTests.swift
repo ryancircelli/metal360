@@ -365,30 +365,6 @@ private struct CleanRoomFixtureWorkspace {
         return CleanRoomFixtureWorkspace(rootURL: root, layout: layout, games: games, touchStore: touchStore)
     }
 
-    func makeEmptyLibraryViewModel() -> BladesLauncherViewModel {
-        var settings = LauncherSettings()
-        settings.upscaleMode = .metalFX
-        settings.frameGeneration = true
-        settings.metalRenderScale = .s075
-        settings.guestRefreshRate = .hz120
-        settings.quickResumeEnabled = true
-
-        let vm = BladesLauncherViewModel(
-            initialSettings: settings,
-            initialGames: [],
-            iosLayout: layout,
-            standaloneTitleID: nil,
-            diagnostics: nil
-        )
-        vm.selectedBlade = .home
-        vm.homeCardIndex = 0
-        vm.isControllerConnected = false
-        vm.failureReport = nil
-        vm.statusMessage = nil
-        vm.errorMessage = nil
-        return vm
-    }
-
     func makePopulatedLibraryViewModel() -> BladesLauncherViewModel {
         var settings = LauncherSettings()
         settings.upscaleMode = .metalFX
@@ -595,119 +571,6 @@ private struct TouchControlsScreenshotScreen: View {
     }
 }
 
-/// Slide 4 screen: real `GamesBladeView` (which includes `QuickResumeBannerView`) + Save Backup section.
-private struct QuickResumeAndSavesScreenshotScreen: View {
-    @ObservedObject var viewModel: BladesLauncherViewModel
-    let isCompact: Bool
-    private let accent = BladesTheme.accent(for: .settings)
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: isCompact ? 10 : 16) {
-                    GamesBladeView(viewModel: viewModel)
-
-                    BladeCard(accent: accent, isHighlighted: true) {
-                        VStack(alignment: .leading, spacing: isCompact ? 7 : 10) {
-                            Label("Save Backup", systemImage: "externaldrive.badge.timemachine")
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
-                                .foregroundStyle(BladesTheme.textPrimary)
-                            Text("Pack saves, profiles, and savepoints into one compact .zip (shader caches skipped) to restore on any device.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 10) {
-                                    BladeActionButton("Export Saves (.zip)", systemImage: "square.and.arrow.up", accent: accent) {}
-                                        .fixedSize(horizontal: true, vertical: false)
-                                    BladeActionButton("Restore Backup", systemImage: "square.and.arrow.down", accent: accent, isPrimary: false) {}
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-                                VStack(alignment: .leading, spacing: 8) {
-                                    BladeActionButton("Export Saves (.zip)", systemImage: "square.and.arrow.up", accent: accent) {}
-                                    BladeActionButton("Restore Backup", systemImage: "square.and.arrow.down", accent: accent, isPrimary: false) {}
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, isCompact ? 4 : 12)
-            }
-            .background(BladesTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle("Library & Saves")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .preferredColorScheme(.dark)
-    }
-}
-
-/// Slide 5 screen: real `TVModeAndControllersView` + System Link & Local Transfer cards.
-private struct TVAndControllersScreenshotScreen: View {
-    let display: ExternalDisplayManager
-    let pads: MultiControllerSlotManager
-    private let accent = BladesTheme.accent(for: .splitScreen)
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    TVModeAndControllersView(display: display, pads: pads)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(BladesTheme.cardBorder, lineWidth: 1)
-                        )
-
-                    BladeCard(accent: BladesTheme.accent(for: .games)) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Label("Play With Friends (System Link)", systemImage: "person.2.wave.2.fill")
-                                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                                    .foregroundStyle(BladesTheme.textPrimary)
-                                Spacer()
-                                BladeActionButton("Set Up", systemImage: "person.2.fill", accent: BladesTheme.accent(for: .games)) {}
-                            }
-                            Text("Connect nearby Metal360 devices over local Wi-Fi for multiplayer sessions, or point to a relay server you run yourself.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
-                    BladeCard(accent: BladesTheme.accent(for: .saveStates)) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Wi-Fi Archive Transfer", systemImage: "wifi")
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
-                                .foregroundStyle(BladesTheme.textPrimary)
-                            Text("Send .m360 archives straight from your Mac over your local network with PIN protection — everything stays on your device.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(BladesTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            HStack(spacing: 10) {
-                                Label("No accounts", systemImage: "checkmark.shield.fill")
-                                Label("No tracking", systemImage: "lock.fill")
-                                Label("Data Not Collected", systemImage: "hand.raised.fill")
-                            }
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(BladesTheme.accent(for: .home))
-                            .padding(.top, 2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-            .background(BladesTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle("TV Mode & Controllers")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .preferredColorScheme(.dark)
-    }
-}
-
 // MARK: - Live UIKit/SwiftUI Screen Snapshotter & App Store Marketing Slide Compositor
 
 @MainActor
@@ -830,28 +693,16 @@ private enum AppStoreSlideRenderer {
 
         switch slide.index {
         case 1:
-            let vm = fixture.makeEmptyLibraryViewModel()
+            let vm = fixture.makePopulatedLibraryViewModel()
             vm.isControllerConnected = false
             vm.connectedControllerName = nil
-            // NXEConsoleHomeView is pure SwiftUI with 3D perspective carousel cards; ImageRenderer preserves
-            // exact .rotation3DEffect projections cleanly in headless test execution.
-            let padded = NXEConsoleHomeView(viewModel: vm)
-                .padding(.top, isIPad ? 26 : 52)
-                .padding(.bottom, isIPad ? 18 : 26)
-                .frame(width: pointSize.width, height: pointSize.height)
-                .background(BladesTheme.canvasBackground)
-                .preferredColorScheme(.dark)
-            let renderer = ImageRenderer(content: padded)
-            renderer.scale = device.displayScale
-            if let rendered = renderer.uiImage {
-                return rendered
-            }
             return snapshotSwiftUIView(
-                NXEConsoleHomeView(viewModel: vm),
+                BladesDashboardView(viewModel: vm).preferredColorScheme(.dark),
                 pointSize: pointSize,
                 scale: device.displayScale,
                 horizontalSizeClass: sizeClass,
-                safeAreaInsets: safeInsets
+                // The host window already supplies device-like safe areas; extra insets would double them.
+                safeAreaInsets: .zero
             )
 
         case 2:
@@ -878,25 +729,30 @@ private enum AppStoreSlideRenderer {
 
         case 4:
             let vm = fixture.makePopulatedLibraryViewModel()
-            let navSafeInsets = UIEdgeInsets(top: isIPad ? 18 : 26, left: 0, bottom: isIPad ? 18 : 26, right: 0)
-            let targetSize = isIPad ? pointSize : CGSize(width: 440, height: 992)
+            vm.selectedBlade = .saveStates
+            vm.saveStatesCardIndex = 0
             return snapshotSwiftUIView(
-                QuickResumeAndSavesScreenshotScreen(viewModel: vm, isCompact: !isIPad),
-                pointSize: targetSize,
-                scale: device.displayScale,
-                horizontalSizeClass: sizeClass,
-                safeAreaInsets: navSafeInsets
-            )
-
-        default:
-            let (display, pads) = fixture.makeTVAndControllersState()
-            let navSafeInsets = UIEdgeInsets(top: isIPad ? 18 : 34, left: 0, bottom: isIPad ? 18 : 24, right: 0)
-            return snapshotSwiftUIView(
-                TVAndControllersScreenshotScreen(display: display, pads: pads),
+                BladesDashboardView(viewModel: vm).preferredColorScheme(.dark),
                 pointSize: pointSize,
                 scale: device.displayScale,
                 horizontalSizeClass: sizeClass,
-                safeAreaInsets: navSafeInsets
+                // The host window already supplies device-like safe areas; extra insets would double them.
+                safeAreaInsets: .zero
+            )
+
+        default:
+            let vm = fixture.makePopulatedLibraryViewModel()
+            let (display, pads) = fixture.makeTVAndControllersState()
+            vm.externalDisplay = display
+            vm.controllerSlots = pads
+            vm.selectedBlade = .splitScreen
+            return snapshotSwiftUIView(
+                BladesDashboardView(viewModel: vm).preferredColorScheme(.dark),
+                pointSize: pointSize,
+                scale: device.displayScale,
+                horizontalSizeClass: sizeClass,
+                // The host window already supplies device-like safe areas; extra insets would double them.
+                safeAreaInsets: .zero
             )
         }
     }

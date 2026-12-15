@@ -14,7 +14,7 @@ import SwiftUI
 public final class BladesLauncherViewModel: ObservableObject {
     private static let settingsDefaultsKey = "io.metal360.blades.launcherSettings.v1"
 
-    @Published public var selectedBlade: BladeTab = .home
+    @Published public var selectedBlade: BladeTab = .games
     @Published public var games: [GameEntry] = []
     @Published public var selectedGameIndex: Int = 0
     @Published public var selectedSaveStateIndex: Int = 0
@@ -448,7 +448,7 @@ public final class BladesLauncherViewModel: ObservableObject {
             #if os(macOS)
             return 5
             #else
-            return 2
+            return 1
             #endif
         case .settings:
             return 5
@@ -505,7 +505,8 @@ public final class BladesLauncherViewModel: ObservableObject {
 
     public func previousBlade() {
         guard !isGameHostPresented else { return }
-        selectBlade(selectedBlade.previous())
+        // Games is the first dashboard blade; `.home` folds into it.
+        selectBlade(selectedBlade.previous() == .home ? .games : selectedBlade.previous())
     }
 
     public func nextBlade() {
@@ -592,31 +593,24 @@ public final class BladesLauncherViewModel: ObservableObject {
                 settings.splitScreen.audioMode = settings.splitScreen.audioMode == .firstCopyOnly ? .allCopies : .firstCopyOnly
             }
             #else
-            if splitScreenCardIndex == 0 {
-                launchSelectedSolo(saveState: nil)
-            } else {
-                showTouchGamepadEditor = true
-            }
+            launchSelectedSolo(saveState: nil)
             #endif
         case .settings:
+            // Matches the first five rows of the System blade.
             switch settingsCardIndex {
             case 0:
-                let profiles = PerformanceProfile.allCases
-                if let idx = profiles.firstIndex(of: settings.performanceProfile) {
-                    settings.performanceProfile = profiles[(idx + 1) % profiles.count]
-                }
+                settings.upscaleMode = settings.upscaleMode == .metalFX ? .off : .metalFX
             case 1:
-                settings.video.vsync.toggle()
+                settings.frameGeneration.toggle()
             case 2:
-                showTouchGamepadEditor = true
+                let scales = RenderScalePreset.allCases
+                if let idx = scales.firstIndex(of: settings.metalRenderScale) {
+                    settings.metalRenderScale = scales[(idx + 1) % scales.count]
+                }
             case 3:
-                showDiagnosticsSheet = true
+                settings.video.showFPS.toggle()
             default:
-                #if os(iOS)
-                triggerFilesImport(context: .games(gameID: selectedGame?.gameID))
-                #else
-                refreshLibrary()
-                #endif
+                showTouchGamepadEditor = true
             }
         }
     }
@@ -629,10 +623,8 @@ public final class BladesLauncherViewModel: ObservableObject {
             showDiagnosticsSheet = false
         } else if showTouchGamepadEditor {
             showTouchGamepadEditor = false
-        } else if selectedBlade != .home {
-            selectBlade(.home)
-        } else if homeCardIndex != 0 {
-            selectCard(at: 0)
+        } else if selectedBlade.dashboardBlade != .games {
+            selectBlade(.games)
         }
     }
 

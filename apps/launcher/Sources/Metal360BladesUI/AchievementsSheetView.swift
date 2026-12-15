@@ -3,7 +3,7 @@
 import Metal360LauncherCore
 import SwiftUI
 
-/// Per-game unlocked achievements with timestamps and total Gamerscore.
+/// Per-game unlocked achievements with timestamps and total score.
 struct AchievementsSheetView: View {
     @ObservedObject var store: AchievementStore
     let titleKey: String
@@ -17,9 +17,9 @@ struct AchievementsSheetView: View {
             List {
                 Section {
                     HStack {
-                        Label("Gamerscore", systemImage: "trophy.fill")
+                        Label("Score", systemImage: "trophy.fill")
                         Spacer()
-                        Text("\(store.gamerscore(for: titleKey))G")
+                        Text("\(store.gamerscore(for: titleKey)) pts")
                             .font(.system(.body, design: .rounded).weight(.bold))
                     }
                 }
@@ -32,7 +32,7 @@ struct AchievementsSheetView: View {
                             HStack {
                                 Text(item.name).font(.headline)
                                 Spacer()
-                                Text("\(item.gamerscore)G").font(.subheadline.weight(.semibold))
+                                Text("\(item.gamerscore) pts").font(.subheadline.weight(.semibold))
                             }
                             if !item.detail.isEmpty {
                                 Text(item.detail).font(.subheadline).foregroundStyle(.secondary)

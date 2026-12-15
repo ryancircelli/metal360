@@ -19,17 +19,22 @@ extension BladesLauncherViewModel {
     }
 }
 
-/// "Quick Resume" card: jump straight back into the save point the app took when it last went to the background.
+/// "Quick Resume": jump straight back into the save point the app took when it last went to the background.
+/// `.pill` is the one-line strip on the Games blade; `.card` is the full card on the Saves blade.
 struct QuickResumeBannerView: View {
+    enum Style { case card, pill }
+
     @ObservedObject var viewModel: BladesLauncherViewModel
     var gameID: String?
+    var style: Style
     @State private var current: (entry: QuickResumeEntry, game: GameEntry)?
 
     private let accent = BladesTheme.accent(for: .games)
 
-    init(viewModel: BladesLauncherViewModel, gameID: String? = nil) {
+    init(viewModel: BladesLauncherViewModel, gameID: String? = nil, style: Style = .card) {
         self.viewModel = viewModel
         self.gameID = gameID
+        self.style = style
         let initial = viewModel.isGameHostPresented ? nil : viewModel.quickResume(gameID: gameID)
         self._current = State(initialValue: initial)
     }
@@ -37,27 +42,67 @@ struct QuickResumeBannerView: View {
     var body: some View {
         Group {
             if let current {
-                BladeCard(accent: accent, isHighlighted: true) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 14) {
-                            bannerSummary(current)
-                            Spacer(minLength: 8)
-                            bannerActions(current)
-                        }
-                        VStack(alignment: .leading, spacing: 10) {
-                            bannerSummary(current)
-                            bannerActions(current)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                switch style {
+                case .pill: pill(current)
+                case .card: card(current)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
             }
         }
         .onAppear(perform: reload)
         .onChange(of: viewModel.isGameHostPresented) { _, _ in reload() }
         .onChange(of: viewModel.games) { _, _ in reload() }
+    }
+
+    private func pill(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
+        Button { resume(item) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 13, weight: .black))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(accent))
+                    .shadow(color: accent.opacity(0.8), radius: 6)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Quick Resume · \(item.entry.displayName)")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                        .lineLimit(1)
+                    Text("Saved \(item.entry.savedAt.formatted(.relative(presentation: .named)))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(accent)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 14)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(accent.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(LinearGradient(colors: [accent.opacity(0.8), accent.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(BladePressStyle())
+        .accessibilityLabel("Quick Resume \(item.entry.displayName)")
+    }
+
+    private func card(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
+        BladeCard(accent: accent, isHighlighted: true) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    bannerSummary(item)
+                    Spacer(minLength: 8)
+                    bannerActions(item)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    bannerSummary(item)
+                    bannerActions(item)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private func bannerSummary(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {

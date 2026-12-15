@@ -3,7 +3,7 @@
 import Metal360LauncherCore
 import SwiftUI
 
-/// Root multiplatform 2008 NXE-inspired Metal360 Console Home Screen supporting Controller, Touch swipe, and Keyboard/Mouse.
+/// Root view: the blades dashboard (or a standalone app's single-game home), driven by touch, controller and keyboard.
 public struct BladesRootView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
 
@@ -75,37 +75,9 @@ public struct BladesRootView: View {
     }
 
     private var multiGameHome: some View {
-        NXEConsoleHomeView(viewModel: viewModel)
-            .safeAreaInset(edge: .top, spacing: 0) { QuickResumeBannerView(viewModel: viewModel) }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 28, coordinateSpace: .local)
-                    .onEnded { value in
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        if abs(dx) > abs(dy) * 1.25 {
-                            if dx < -36 {
-                                viewModel.moveSelection(delta: 1)
-                            } else if dx > 36 {
-                                viewModel.moveSelection(delta: -1)
-                            }
-                        } else if abs(dy) > abs(dx) * 1.25 {
-                            if dy < -36 {
-                                viewModel.nextBlade()
-                            } else if dy > 36 {
-                                viewModel.previousBlade()
-                            }
-                        }
-                    }
-            )
+        BladesDashboardView(viewModel: viewModel)
             .focusable()
-            .onKeyPress(.upArrow) {
-                viewModel.previousBlade()
-                return .handled
-            }
-            .onKeyPress(.downArrow) {
-                viewModel.nextBlade()
-                return .handled
-            }
+            .focusEffectDisabled()
             .onKeyPress(.leftArrow) {
                 viewModel.moveSelection(delta: -1)
                 return .handled
@@ -122,15 +94,13 @@ public struct BladesRootView: View {
                 viewModel.handleBack()
                 return .handled
             }
-            .onKeyPress(characters: CharacterSet(charactersIn: "[]12345yY")) { press in
+            .onKeyPress(characters: CharacterSet(charactersIn: "[]1234yY")) { press in
                 switch press.characters {
                 case "[": viewModel.previousBlade()
                 case "]": viewModel.nextBlade()
-                case "1": viewModel.selectBlade(.home)
-                case "2": viewModel.selectBlade(.games)
-                case "3": viewModel.selectBlade(.saveStates)
-                case "4": viewModel.selectBlade(.splitScreen)
-                case "5": viewModel.selectBlade(.settings)
+                case "1", "2", "3", "4":
+                    let index = Int(press.characters)! - 1
+                    viewModel.selectBlade(BladeTab.dashboardBlades[index])
                 case "y", "Y": viewModel.showDiagnosticsSheet.toggle()
                 default: return .ignored
                 }

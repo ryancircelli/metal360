@@ -10,7 +10,7 @@ import AppKit
 import UIKit
 #endif
 
-/// Tri-state picker backing for optional boolean per-game overrides (`nil` = Global, `true` = On, `false` = Off).
+/// Tri-state picker backing for optional boolean per-game overrides (`nil` = Default, `true` = On, `false` = Off).
 private enum TriStateOverride: Int, CaseIterable, Identifiable {
     case global = 0
     case on = 1
@@ -20,7 +20,7 @@ private enum TriStateOverride: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .global: return "Global"
+        case .global: return "Default"
         case .on: return "On"
         case .off: return "Off"
         }
@@ -108,7 +108,6 @@ public struct GameSettingsView: View {
     public let game: GameEntry
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showAchievements = false
     @State private var shaderCacheBytes: UInt64 = 0
     @State private var shaderCacheStatusText: String = "Not yet compiled"
     @State private var showClearCacheConfirmation: Bool = false
@@ -117,15 +116,11 @@ public struct GameSettingsView: View {
     @State private var storage = GameStorageBreakdown()
     @State private var localArchiveURL: URL?
     @State private var showDeleteArchiveConfirmation = false
-    @State private var showSaveImporter = false
-    @State private var pendingSaveImportURL: URL?
     @State private var compressionArchiveURL: URL?
     @State private var showPatches = false
     @State private var patchesXexSha256: String?
     @State private var showCoverPicker = false
-    #if os(iOS)
-    @State private var sharedSavesURL: URL?
-    #endif
+    @State private var showImport = false
 
     private let accent = BladesTheme.accent(for: .games)
 
@@ -159,7 +154,7 @@ public struct GameSettingsView: View {
                 .padding(.vertical, 14)
             }
             .background(BladesTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle("Game Settings")
+            .navigationTitle("Manage Game")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -177,13 +172,6 @@ public struct GameSettingsView: View {
         .onAppear {
             refreshShaderCacheStatus()
             refreshStorage()
-        }
-        .sheet(isPresented: $showAchievements) {
-            AchievementsSheetView(
-                store: .shared, titleKey: liveGame.titleKey, gameName: liveGame.displayName,
-                engineFileURL: viewModel.supportURL(for: liveGame).map {
-                    AchievementStore.engineFileURL(supportDirectory: $0, titleKey: liveGame.titleKey)
-                })
         }
         .sheet(isPresented: Binding(
             get: { precompileSession != nil },
@@ -226,34 +214,12 @@ public struct GameSettingsView: View {
                 titleKey: liveGame.titleKey, gameDisplayName: liveGame.displayName, fallbackArtworkURL: liveGame.artworkURL)
         }
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { sharedSavesURL != nil }, set: { if !$0 { sharedSavesURL = nil } })) {
-            if let url = sharedSavesURL {
-                ActivityShareSheet(url: url)
-            }
+        .sheet(isPresented: $showImport) {
+            ImportSheetView(viewModel: viewModel, gameID: liveGame.gameID)
+                .preferredColorScheme(.dark)
+                .onDisappear(perform: refreshStorage)
         }
         #endif
-        .fileImporter(isPresented: $showSaveImporter, allowedContentTypes: [.zip]) { result in
-            switch result {
-            case .success(let url): pendingSaveImportURL = url
-            case .failure(let error): viewModel.errorMessage = "Save import failed: \(error.localizedDescription)"
-            }
-        }
-        .confirmationDialog(
-            "Import saves into \(liveGame.displayName)?",
-            isPresented: Binding(get: { pendingSaveImportURL != nil }, set: { if !$0 { pendingSaveImportURL = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Import & Replace", role: .destructive) {
-                if let url = pendingSaveImportURL {
-                    viewModel.importSaves(from: url, for: liveGame)
-                    refreshStorage()
-                }
-                pendingSaveImportURL = nil
-            }
-            Button("Cancel", role: .cancel) { pendingSaveImportURL = nil }
-        } message: {
-            Text("Save files with the same name on this device are replaced. Export first if you want a backup.")
-        }
         .confirmationDialog(
             "Delete local copy of \(localArchiveURL?.lastPathComponent ?? "the .m360")?",
             isPresented: $showDeleteArchiveConfirmation,
@@ -386,7 +352,7 @@ public struct GameSettingsView: View {
     private var videoAndShadersCard: some View {
         BladeCard(accent: Color(red: 0.24, green: 0.72, blue: 0.96)) {
             VStack(alignment: .leading, spacing: 14) {
-                Label("Video & Shaders", systemImage: "display")
+                Label("Overrides for This Game", systemImage: "slider.horizontal.3")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(BladesTheme.textPrimary)
 
@@ -397,9 +363,7 @@ public struct GameSettingsView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
-                        Text("Global: \(viewModel.settings.video.showFPS ? "On" : "Off")")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(BladesTheme.textSecondary)
+                        OverrideBadge(isCustom: currentOverride.showFPS != nil, defaultValue: viewModel.settings.video.showFPS ? "On" : "Off")
                     }
                     Picker("Show FPS Counter", selection: showFPSBinding) {
                         ForEach(TriStateOverride.allCases) { option in
@@ -418,12 +382,10 @@ public struct GameSettingsView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
-                        Text("Global: \(viewModel.settings.frameGeneration ? "2×" : "Off")")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(BladesTheme.textSecondary)
+                        OverrideBadge(isCustom: currentOverride.frameGeneration != nil, defaultValue: viewModel.settings.frameGeneration ? "2×" : "Off")
                     }
                     Picker("Frame Generation (2×)", selection: frameGenBinding) {
-                        Text("Global (\(viewModel.settings.frameGeneration ? "2×" : "Off"))").tag(TriStateOverride.global)
+                        Text("Default").tag(TriStateOverride.global)
                         Text("Off").tag(TriStateOverride.off)
                         Text("2×").tag(TriStateOverride.on)
                     }
@@ -437,9 +399,13 @@ public struct GameSettingsView: View {
 
                 // Execution mode (Native AOT vs Universal Zero-JIT VM)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Execution")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("Execution")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.executionMode != nil, defaultValue: nil)
+                    }
                     Picker("Execution", selection: executionModeBinding) {
                         ForEach(ExecutionMode.allCases) { Text($0.label).tag($0) }
                     }
@@ -455,19 +421,27 @@ public struct GameSettingsView: View {
 
                 // MetalFX Upscaling + Metal render scale
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("MetalFX Upscaling")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("MetalFX Upscaling")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.upscaleMode != nil, defaultValue: viewModel.settings.upscaleMode.label)
+                    }
                     Picker("MetalFX Upscaling", selection: upscaleModeBinding) {
-                        Text("Global (\(viewModel.settings.upscaleMode.label))").tag(UpscaleMode?.none)
+                        Text("Default").tag(UpscaleMode?.none)
                         ForEach(UpscaleMode.allCases) { Text($0.label).tag(UpscaleMode?.some($0)) }
                     }
                     .pickerStyle(.segmented)
-                    Text("Metal Render Scale")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("Metal Render Scale")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.metalRenderScale != nil, defaultValue: viewModel.settings.metalRenderScale.label)
+                    }
                     Picker("Metal Render Scale", selection: metalScaleBinding) {
-                        Text("Global (\(viewModel.settings.metalRenderScale.label))").tag(RenderScalePreset?.none)
+                        Text("Default").tag(RenderScalePreset?.none)
                         ForEach(RenderScalePreset.allCases) { Text($0.label).tag(RenderScalePreset?.some($0)) }
                     }
                     .pickerStyle(.segmented)
@@ -479,25 +453,21 @@ public struct GameSettingsView: View {
                 Divider().overlay(Color.white.opacity(0.08))
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Refresh Rate")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("Refresh Rate")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.guestRefreshRate != nil, defaultValue: viewModel.settings.guestRefreshRate.shortLabel)
+                    }
                     Picker("Refresh Rate", selection: refreshRateBinding) {
-                        Text("Global (\(viewModel.settings.guestRefreshRate.shortLabel))").tag(GuestRefreshRate?.none)
+                        Text("Default").tag(GuestRefreshRate?.none)
                         ForEach(GuestRefreshRate.allCases) { Text($0.shortLabel).tag(GuestRefreshRate?.some($0)) }
                     }
                     .pickerStyle(.segmented)
                     Text("120 Hz unlocks 60 FPS in titles that pace to the display; 60 Hz is the console default")
                         .font(.system(size: 11))
                         .foregroundStyle(BladesTheme.textSecondary)
-                }
-
-                Divider().overlay(Color.white.opacity(0.08))
-
-                Button {
-                    showAchievements = true
-                } label: {
-                    Label("Achievements · \(AchievementStore.shared.gamerscore(for: liveGame.titleKey))G", systemImage: "trophy.fill")
                 }
 
                 Divider().overlay(Color.white.opacity(0.08))
@@ -509,9 +479,7 @@ public struct GameSettingsView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
-                        Text("Global: \(viewModel.settings.video.precompileShadersBeforePlay ? "On" : "Off")")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(BladesTheme.textSecondary)
+                        OverrideBadge(isCustom: currentOverride.precompileShadersBeforePlay != nil, defaultValue: viewModel.settings.video.precompileShadersBeforePlay ? "On" : "Off")
                     }
                     Picker("Precompile Shaders Before Play", selection: precompileBinding) {
                         ForEach(TriStateOverride.allCases) { option in
@@ -530,12 +498,10 @@ public struct GameSettingsView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
-                        Text(String(format: "Global: %.2gx", viewModel.settings.video.renderScale))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(BladesTheme.textSecondary)
+                        OverrideBadge(isCustom: currentOverride.renderScale != nil, defaultValue: String(format: "%.2g×", viewModel.settings.video.renderScale))
                     }
                     Picker("Render Scale", selection: renderScaleBinding) {
-                        Text("Global").tag(0.0)
+                        Text("Default").tag(0.0)
                         Text("0.75x").tag(0.75)
                         Text("1.0x").tag(1.0)
                         Text("1.5x").tag(1.5)
@@ -609,7 +575,7 @@ public struct GameSettingsView: View {
     private var storageCard: some View {
         BladeCard(accent: BladesTheme.accent(for: .settings)) {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Storage & Contents", systemImage: "internaldrive.fill")
+                Label("Storage, Cover & Patches", systemImage: "internaldrive.fill")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(BladesTheme.textPrimary)
 
@@ -638,11 +604,6 @@ public struct GameSettingsView: View {
                 }
                 storageRow("Shader Cache", value: M360ArchiveMetadata.formatByteCount(storage.shaderCacheBytes))
                 storageRow("Saves & Savepoints", value: M360ArchiveMetadata.formatByteCount(storage.savesBytes))
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { saveButtons }
-                    VStack(alignment: .leading, spacing: 8) { saveButtons }
-                }
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { customizeButtons }
@@ -691,27 +652,6 @@ public struct GameSettingsView: View {
         }
         BladeActionButton("Custom Cover Art", systemImage: "photo.fill", accent: accent, isPrimary: false) {
             showCoverPicker = true
-        }
-    }
-
-    @ViewBuilder
-    private var saveButtons: some View {
-        BladeActionButton(
-            "Export Saves",
-            systemImage: "square.and.arrow.up",
-            accent: BladesTheme.accent(for: .saveStates),
-            isPrimary: false,
-            isDisabled: storage.savesBytes == 0
-        ) {
-            exportSaves()
-        }
-        BladeActionButton(
-            "Import Saves",
-            systemImage: "square.and.arrow.down",
-            accent: BladesTheme.accent(for: .saveStates),
-            isPrimary: false
-        ) {
-            showSaveImporter = true
         }
     }
 
@@ -767,27 +707,6 @@ public struct GameSettingsView: View {
         }
     }
 
-    private func exportSaves() {
-        guard let url = viewModel.exportSaves(for: liveGame) else { return }
-        #if os(iOS)
-        sharedSavesURL = url
-        #else
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = url.lastPathComponent
-        panel.allowedContentTypes = [.zip]
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        do {
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.copyItem(at: url, to: destination)
-            viewModel.statusMessage = "Saved \(destination.lastPathComponent)"
-        } catch {
-            viewModel.errorMessage = "Save export failed: \(error.localizedDescription)"
-        }
-        #endif
-    }
-
     private func refreshStorage() {
         let game = liveGame
         archiveSummary = viewModel.archiveSummary(for: game)
@@ -818,9 +737,13 @@ public struct GameSettingsView: View {
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Virtual Gamepad")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("Virtual Gamepad")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.touchControlsOverride != nil, defaultValue: nil)
+                    }
                     Picker("Virtual Gamepad", selection: touchControlsBinding) {
                         ForEach(TouchControlsChoice.allCases) { choice in
                             Text(choice.label).tag(choice)
@@ -830,9 +753,13 @@ public struct GameSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Rumble Haptics")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(BladesTheme.textPrimary)
+                    HStack {
+                        Text("Rumble Haptics")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BladesTheme.textPrimary)
+                        Spacer()
+                        OverrideBadge(isCustom: currentOverride.hapticsEnabled != nil, defaultValue: viewModel.settings.hapticsEnabled ? "On" : "Off")
+                    }
                     Picker("Rumble Haptics", selection: hapticsBinding) {
                         ForEach(HapticsChoice.allCases) { choice in
                             Text(hapticsLabel(choice)).tag(choice)
@@ -871,7 +798,7 @@ public struct GameSettingsView: View {
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(accent)
                 } else {
-                    Text("Import a single-file .m360 archive (Copy to Local or Link In-Place from iCloud Drive).")
+                    Text("This game needs its .m360 archive before it can play.")
                         .font(.system(size: 12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
@@ -889,17 +816,14 @@ public struct GameSettingsView: View {
                         }
                     }
 
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            importCopyButton
-                            importLinkButton
-                            importURLButton
-                        }
-                        VStack(alignment: .leading, spacing: 8) {
-                            importCopyButton
-                            importLinkButton
-                            importURLButton
-                        }
+                    BladeActionButton(
+                        liveGame.m360Metadata == nil ? "Add Game Archive…" : "Replace Game Archive…",
+                        systemImage: "plus",
+                        accent: accent,
+                        isPrimary: liveGame.m360Metadata == nil,
+                        isDisabled: viewModel.isImporting
+                    ) {
+                        showImport = true
                     }
 
                     // This sheet covers the launcher's status banner, so import results show here too.
@@ -929,49 +853,14 @@ public struct GameSettingsView: View {
         }
     }
 
-    private var importCopyButton: some View {
-        BladeActionButton(
-            viewModel.isImporting ? "Importing…" : "Import / Replace (.m360)",
-            systemImage: "opticaldisc.fill",
-            accent: BladesTheme.accent(for: .saveStates),
-            isPrimary: liveGame.m360Metadata == nil,
-            isDisabled: viewModel.isImporting
-        ) {
-            viewModel.triggerM360Import(context: .games(gameID: liveGame.gameID))
-        }
-    }
-
-    private var importLinkButton: some View {
-        BladeActionButton(
-            "Link In-Place (.m360)",
-            systemImage: "link",
-            accent: BladesTheme.accent(for: .saveStates),
-            isPrimary: false,
-            isDisabled: viewModel.isImporting
-        ) {
-            viewModel.triggerM360LinkImport(context: .games(gameID: liveGame.gameID))
-        }
-    }
-
-    private var importURLButton: some View {
-        BladeActionButton(
-            "Download from URL…",
-            systemImage: "network",
-            accent: BladesTheme.accent(for: .saveStates),
-            isPrimary: false,
-            isDisabled: viewModel.isImporting
-        ) {
-            viewModel.triggerURLDownload()
-        }
-    }
     #endif
 
-    // MARK: - Section 5: Reset to Global Defaults
+    // MARK: - Section 5: Reset to Defaults
 
     private var resetSection: some View {
         HStack {
             BladeActionButton(
-                "Reset to Global Defaults",
+                "Reset All to Default",
                 systemImage: "arrow.counterclockwise",
                 accent: BladesTheme.accent(for: .settings),
                 isPrimary: false,
@@ -1065,7 +954,7 @@ public struct GameSettingsView: View {
 
     private func hapticsLabel(_ choice: HapticsChoice) -> String {
         switch choice {
-        case .global: return "Global (\(viewModel.settings.hapticsEnabled ? "On" : "Off"))"
+        case .global: return "Default"
         case .on: return "On"
         case .off: return "Off"
         }

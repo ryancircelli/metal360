@@ -3,7 +3,7 @@
 import Metal360LauncherCore
 import SwiftUI
 
-/// "Play With Friends (System Link)": internet room code, nearby Wi-Fi (Bonjour), or direct / Tailscale IPs.
+/// "Play With Friends": internet room code, nearby Wi-Fi (Bonjour), or direct / Tailscale IPs.
 public struct MultiplayerView: View {
     private enum Tab: String, CaseIterable, Identifiable {
         case internet = "Internet Room", nearby = "Nearby Wi-Fi", direct = "Direct / Tailscale"
@@ -16,7 +16,7 @@ public struct MultiplayerView: View {
     @State private var tab: Tab = .internet
     @State private var joinCode = ""
     @Environment(\.dismiss) private var dismiss
-    private let accent = BladesTheme.accent(for: .settings)
+    private let accent = BladesTheme.accent(for: .splitScreen)
 
     public init() {}
 
@@ -24,13 +24,13 @@ public struct MultiplayerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Label("Play With Friends (System Link)", systemImage: "person.2.wave.2.fill")
+                    Label("Play With Friends", systemImage: "person.2.wave.2.fill")
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundStyle(BladesTheme.textPrimary)
                     Spacer()
                     BladeActionButton("Done", systemImage: "checkmark", accent: accent, isPrimary: false) { dismiss() }
                 }
-                Text("Start the game, then open its System Link menu. Works in BO2 Zombies/MP, BO1, Halo 3, Gears of War and Forza Horizon 1. Settings apply the next time a game launches.")
+                Text("Start the game, then open its local network play menu. Settings apply the next time a game launches.")
                     .font(.system(size: 12))
                     .foregroundStyle(BladesTheme.textSecondary)
                 Picker("Mode", selection: $tab) {
@@ -47,7 +47,7 @@ public struct MultiplayerView: View {
             }
             .padding(16)
         }
-        .background(Color.black.opacity(0.9))
+        .background(BladesTheme.canvasBackground.ignoresSafeArea())
         .onChange(of: tab) { _, new in
             if new == .nearby { discovery.start() } else { discovery.stop() }
         }
@@ -98,13 +98,13 @@ public struct MultiplayerView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Metal360 Live (\(AppStoreCompliance.DisplayString.onlineRelay.text) Matchmaking)", isOn: $client.liveEnabled)
                     .foregroundStyle(BladesTheme.textPrimary)
-                TextField("Gamertag (letters and digits, 15 max)", text: $client.gamertag)
+                TextField("Online name (letters and digits, 15 max)", text: $client.gamertag)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                 #if os(iOS)
                     .textInputAutocapitalization(.never)
                 #endif
-                Text("Unlocks the \(AppStoreCompliance.DisplayString.onlineRelay.text) menus (Peggle Peg Party/Duel, BO1/BO2 Custom Games & Zombies, Halo 3, Gears, Forza Horizon 1, NFS) using the same Worker URL as the Internet Room.")
+                Text("Unlocks online menus in supported games, using the same relay URL as the Internet Room.")
                     .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
                 if client.liveEnabled && session.liveAPIURL == nil {
                     Text("Enter your Worker URL on the Internet Room tab first.").font(.system(size: 11)).foregroundStyle(.red)
@@ -164,7 +164,7 @@ public struct MultiplayerView: View {
                 Text("\(key)=\(env[key] ?? "")").font(.system(size: 11, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
             }
             if env.isEmpty {
-                Text("No System Link overrides active").font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+                Text("No network play settings active").font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
             }
         }
     }

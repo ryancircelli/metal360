@@ -16,11 +16,11 @@ struct Metal360LauncherMacApp: App {
         }
         .commands {
             CommandMenu("Blades") {
-                ForEach(BladeTab.allCases) { blade in
-                    Button(blade.title) {
+                ForEach(Array(BladeTab.dashboardBlades.enumerated()), id: \.element) { index, blade in
+                    Button(blade.dashboardTitle) {
                         viewModel.selectBlade(blade)
                     }
-                    .keyboardShortcut(KeyEquivalent(Character("\(blade.rawValue + 1)")), modifiers: .command)
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
                 Divider()
                 Button("Refresh Library") {
