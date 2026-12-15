@@ -5,6 +5,25 @@ All notable changes to **Metal360** are documented in this file.
 
 ---
 
+## v0.4.1 (2026-12-15)
+
+### Every Game Builds Generically
+- **No more per-game packages:** All 13 supported titles now build through generic auto-discovery with no per-game package folder, C++ or TOML.
+- **Core engine defaults:** The engine now draws through invalid-type fetch constants by default, uses consumer acquire fences, and backs off on `NtYieldExecution` spin-waits for every title. Fixes that used to need per-game settings now apply to all games.
+- **Texel rounding verified:** 16-bit texel rounding is now checked against the GPU in tests.
+
+### Fixes
+- **Peggle end-of-level crash:** `XUserReadStats` now fills in the title's own leaderboard row and `XNetLogonGetTitleID` returns the title ID, so Peggle no longer crashes on the end-of-level stats screen.
+- **Instant prebuilt shader loading:** The shader warming bar is hidden when every shader is found in the prebuilt archive, and archives built by older releases keep loading.
+
+### Launcher
+- **Controller and touch navigation for system dialogs:** Xbox system dialogs (keyboards, message boxes, sign-in prompts) can be driven with a gamepad or the on-screen touch controller on iOS.
+- **Universal VM with companion DLLs:** The zero-JIT VM now loads a game's companion DLL modules, verified with *Halo 3*. A new **Force Universal VM** setting runs any game on the VM instead of its native build.
+- **iOS HUD polish:** The in-game HUD uses a two-row layout that no longer overlaps, and the FPS button is labelled.
+- **Clean iOS background pause:** Metal work pauses while the app is in the background and resumes when it returns.
+
+---
+
 ## v0.4.0 (2026-12-14)
 
 ### Hybrid Native AOT + Universal Zero-JIT PowerPC VM
