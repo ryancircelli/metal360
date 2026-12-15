@@ -26,7 +26,7 @@ extension BladesLauncherViewModel {
     /// The game's `.m360` and the security-scoped root to hold open while reading it (iCloud links).
     public func archiveLocation(for game: GameEntry) -> (url: URL, scopedRoot: URL?)? {
         if let layout = iosLayout,
-           let plan = try? IOSGameLaunchPlanner(layout: layout).plan(for: game, settings: settings),
+           let plan = try? IOSGameLaunchPlanner(layout: layout).plan(for: game, settings: settings, universalVMAvailable: true),
            let url = plan.assetsURL, IOSAssetResolver.isM360File(url) {
             return (url, plan.securityScopedRootURL)
         }
@@ -140,7 +140,7 @@ extension BladesLauncherViewModel {
         guard !isGameHostPresented,
               let layout = iosLayout,
               runtimeBridge.bindShaderPrecompile(),
-              let plan = try? IOSGameLaunchPlanner(layout: layout).plan(for: game, settings: settings)
+              let plan = try? IOSGameLaunchPlanner(layout: layout).plan(for: game, settings: settings, universalVMAvailable: true)
         else {
             return nil
         }

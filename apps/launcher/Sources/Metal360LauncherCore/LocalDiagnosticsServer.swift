@@ -29,6 +29,26 @@ public struct LiveHeadroomSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// Live engine FPS (`rex_runtime_get_fps`) as served in `/api/headroom` (snake_case keys, as the engine names them).
+public struct LiveFpsSnapshot: Codable, Equatable, Sendable {
+    public let gameFps: Double
+    public let displayFps: Double
+    public let frameGenActive: Bool
+    public let upscaleActive: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case gameFps = "game_fps", displayFps = "display_fps"
+        case frameGenActive = "frame_gen_active", upscaleActive = "upscale_active"
+    }
+
+    public init(from t: LiveFpsTelemetry) {
+        gameFps = t.gameFps
+        displayFps = t.displayFps
+        frameGenActive = t.frameGenActive
+        upscaleActive = t.upscaleActive
+    }
+}
+
 /// JSON-serializable aggregated per-title headroom row parsed from `[headroom]` logs.
 public struct TitleHeadroomSummary: Codable, Equatable, Sendable {
     public let titleID: String
@@ -45,6 +65,8 @@ public struct TitleHeadroomSummary: Codable, Equatable, Sendable {
 public struct HeadroomAPIResponse: Codable, Equatable, Sendable {
     public let timestamp: String
     public let live: LiveHeadroomSnapshot?
+    /// Nil when no title is running or the engine does not export `rex_runtime_get_fps`.
+    public let fps: LiveFpsSnapshot?
     public let titles: [TitleHeadroomSummary]
     public let summaryTableText: String?
     public let recentHeadroomLines: [String]
@@ -112,6 +134,7 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
 
     private let diagnosticsProvider: @Sendable () -> DiagnosticLogStore?
     private let sampleProvider: @Sendable () -> HeadroomSample?
+    private let fpsProvider: @Sendable () -> LiveFpsTelemetry?
     private let versionProvider: @Sendable () -> String
     private let queue = DispatchQueue(label: "metal360.local-diagnostics-server", qos: .userInitiated)
     private let stateLock = NSLock()
@@ -126,12 +149,14 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
     public init(
         diagnosticsProvider: @escaping @Sendable () -> DiagnosticLogStore? = { DiagnosticLogStore.shared },
         sampleProvider: @escaping @Sendable () -> HeadroomSample? = { DeviceHeadroomMonitor.sampleNow() },
+        fpsProvider: @escaping @Sendable () -> LiveFpsTelemetry? = { Metal360RuntimeBridge.shared.liveFpsTelemetry() },
         versionProvider: @escaping @Sendable () -> String = {
             (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
         }
     ) {
         self.diagnosticsProvider = diagnosticsProvider
         self.sampleProvider = sampleProvider
+        self.fpsProvider = fpsProvider
         self.versionProvider = versionProvider
     }
 
@@ -513,6 +538,7 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
         return HeadroomAPIResponse(
             timestamp: iso.string(from: Date()),
             live: live,
+            fps: fpsProvider().map(LiveFpsSnapshot.init(from:)),
             titles: titles,
             summaryTableText: summaryTable,
             recentHeadroomLines: headroomLines,
@@ -599,6 +625,7 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
         let cpuText = live.map { String(format: "%.1f%%", $0.totalCpuPct) } ?? "—"
         let hotText = live.map { String(format: "%.1f%%", $0.hottestThreadCpuPct) } ?? "—"
         let vmText = live.map { String(format: "%.1fx", $0.vmHeadroomMultiplier) } ?? "—"
+        let fpsText = snapshot.fps.map { Self.fpsLabel($0) } ?? "—"
         let memText = live.map { "\(Int($0.memoryFootprintMB)) MB" } ?? "—"
         let availText = live.map { $0.availableMemoryMB > 0 ? "\(Int($0.availableMemoryMB)) MB" : "—" } ?? "—"
         let thermalText = live.map { Self.thermalLabel($0.thermalState) } ?? "—"
@@ -746,6 +773,7 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
             <div class="grid">
               <div class="card"><div class="label">Total CPU</div><div class="value" id="v-cpu">\(cpuText)</div></div>
               <div class="card"><div class="label">Hottest Thread</div><div class="value" id="v-hot">\(hotText)</div></div>
+              <div class="card"><div class="label">Live FPS</div><div class="value accent" id="v-fps">\(fpsText)</div></div>
               <div class="card"><div class="label">VM Headroom</div><div class="value accent" id="v-vm">\(vmText)</div></div>
               <div class="card"><div class="label">Memory Footprint</div><div class="value" id="v-mem">\(memText)</div></div>
               <div class="card"><div class="label">Available Memory</div><div class="value" id="v-avail">\(availText)</div></div>
@@ -781,6 +809,10 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
           <script>
             const TOKEN = "\(escapedToken)";
             const THERMAL = ["Nominal", "Fair", "Serious", "Critical"];
+            function fpsLabel(f) {
+              const g = Math.round(f.game_fps), d = Math.round(f.display_fps);
+              return (f.frame_gen_active && g > 0 ? g + '→' + d : String(d)) + ' FPS' + (f.upscale_active ? ' · MFX' : '');
+            }
             function esc(s) {
               return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             }
@@ -798,6 +830,7 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
                   document.getElementById('v-thermal').textContent = THERMAL[data.live.thermalState] || String(data.live.thermalState);
                   document.getElementById('v-verdict').textContent = data.live.verdict;
                 }
+                document.getElementById('v-fps').textContent = data.fps ? fpsLabel(data.fps) : '—';
                 const tbody = document.getElementById('titles-body');
                 if (data.titles && data.titles.length > 0) {
                   tbody.innerHTML = data.titles.map(r =>
@@ -827,6 +860,13 @@ public final class LocalDiagnosticsServer: @unchecked Sendable {
     }
 
     // MARK: - Helpers
+
+    /// `"30→60 FPS"` / `"60 FPS"`, with `" · MFX"` when MetalFX upscaling is active (mirrors the dashboard script).
+    static func fpsLabel(_ f: LiveFpsSnapshot) -> String {
+        let shown = Int(f.displayFps.rounded())
+        let base = f.frameGenActive && f.gameFps >= 0.5 ? "\(Int(f.gameFps.rounded()))→\(shown) FPS" : "\(shown) FPS"
+        return f.upscaleActive ? base + " · MFX" : base
+    }
 
     static func generateSessionPIN() -> String {
         var rng = SystemRandomNumberGenerator()

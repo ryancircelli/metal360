@@ -25,10 +25,72 @@ public enum Metal360RuntimeSymbol {
     public static let iosSetGameRegistrar = "rex_ios_set_game_registrar"
     public static let gameRegisterSymbol = "_ZN3rex12RegisterGameERNS_7GameApiE"
     public static let iosRunTitle = "rex_ios_run_title"
+    /// Zero-JIT, zero-AOT interpreter entry exported by `librexppc-vm.dylib` (same signature as `rex_ios_run_title`).
+    public static let iosRunTitleVM = "rex_ios_run_title_vm"
+    /// `bool rex_runtime_get_fps(RexFpsTelemetry*)` from `librexbase.dylib`.
+    public static let runtimeGetFps = "rex_runtime_get_fps"
     public static let setAchievementCallback = "rex_set_achievement_callback"
     /// Headless shader precompile + cancel (`rex/ui/shader_progress_c.h`, exported by `librexgpu-xenos-metal.dylib`).
     public static let metalPrecompileM360Shaders = "rex_metal_precompile_m360_shaders"
     public static let shaderPrecompileCancel = "rex_shader_precompile_cancel"
+}
+
+/// C layout of `RexFpsTelemetry` (`rex_runtime_get_fps`). Field order and padding must match the engine header.
+public struct RexFpsTelemetry {
+    public var gameFps: Float = 0
+    public var displayFps: Float = 0
+    public var frameTimeMs: Float = 0
+    public var frameGenActive: UInt8 = 0
+    public var upscaleActive: UInt8 = 0
+    public var reserved: (UInt8, UInt8) = (0, 0)
+    public var frameCount: UInt64 = 0
+
+    public init() {}
+}
+
+/// Swift-side live FPS snapshot read from the engine at 1 Hz for the HUD pill and the Wi-Fi dashboard.
+public struct LiveFpsTelemetry: Equatable, Sendable {
+    public var gameFps: Double
+    public var displayFps: Double
+    public var frameTimeMs: Double
+    public var frameGenActive: Bool
+    public var upscaleActive: Bool
+    public var frameCount: UInt64
+
+    public init(
+        gameFps: Double, displayFps: Double, frameTimeMs: Double = 0,
+        frameGenActive: Bool = false, upscaleActive: Bool = false, frameCount: UInt64 = 0
+    ) {
+        self.gameFps = gameFps
+        self.displayFps = displayFps
+        self.frameTimeMs = frameTimeMs
+        self.frameGenActive = frameGenActive
+        self.upscaleActive = upscaleActive
+        self.frameCount = frameCount
+    }
+
+    init(raw: RexFpsTelemetry) {
+        func clean(_ v: Float) -> Double { v.isFinite ? max(0, Double(v)) : 0 }
+        self.init(
+            gameFps: clean(raw.gameFps), displayFps: clean(raw.displayFps), frameTimeMs: clean(raw.frameTimeMs),
+            frameGenActive: raw.frameGenActive != 0, upscaleActive: raw.upscaleActive != 0, frameCount: raw.frameCount
+        )
+    }
+
+    /// HUD pill text: `"30→60 FPS · 4.6×"`, `"60 FPS · 4.6×"`, or just `"4.6×"` when FPS is unknown (nil/zero).
+    public static func pillText(fps: LiveFpsTelemetry?, headroom: Double?) -> String? {
+        var parts: [String] = []
+        if let fps, fps.displayFps >= 0.5 {
+            let shown = Int(fps.displayFps.rounded())
+            if fps.frameGenActive, fps.gameFps >= 0.5 {
+                parts.append("\(Int(fps.gameFps.rounded()))→\(shown) FPS")
+            } else {
+                parts.append("\(shown) FPS")
+            }
+        }
+        if let headroom { parts.append(String(format: "%.1f×", headroom)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 }
 
 /// Resolves C symbols and opens dynamic libraries. Abstracted so tests can inject fakes.
@@ -142,6 +204,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     /// `int rex_metal_precompile_m360_shaders(const char* m360_path, const char* fallback_seed_dir, const char* cache_dir, uint32_t title_id)`.
     public typealias MetalPrecompileM360ShadersFunction = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UInt32) -> Int32
     public typealias ShaderPrecompileCancelFunction = @convention(c) () -> Void
+    /// `bool rex_runtime_get_fps(RexFpsTelemetry* out)`.
+    public typealias RuntimeGetFpsFunction = @convention(c) (UnsafeMutableRawPointer?) -> UInt8
 
     /// Process-wide bridge used by the app UI.
     public static let shared = Metal360RuntimeBridge()
@@ -150,6 +214,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     public static let engineBaseLibraryName = "librexbase.dylib"
     /// Library basename that exports `rex_metal_precompile_m360_shaders`.
     public static let engineMetalLibraryName = "librexgpu-xenos-metal.dylib"
+    /// Library basename that exports `rex_ios_run_title_vm` (Universal Zero-JIT VM).
+    public static let enginePpcVmLibraryName = "librexppc-vm.dylib"
 
     private struct CachedHostSurface {
         var layer: UnsafeMutableRawPointer
@@ -177,6 +243,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var setGameRegistrarFn: IOSSetGameRegistrarFunction?
     private var precompileFn: MetalPrecompileM360ShadersFunction?
     private var precompileCancelFn: ShaderPrecompileCancelFunction?
+    private var runTitleVMFn: RexIOSRunTitleFunction?
+    private var runtimeGetFpsFn: RuntimeGetFpsFunction?
     private var cachedHostSurface: CachedHostSurface?
     private var desiredTouchConnected: Bool?
     private var lastSent: EncodedTouchState?
@@ -416,6 +484,7 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         let requestShutdownPtr = resolver.resolve(Metal360RuntimeSymbol.iosRequestShutdown)
         let relaunchPtr = resolver.resolve(Metal360RuntimeSymbol.iosTakePendingRelaunch)
         let setGameRegistrarPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetGameRegistrar)
+        let fpsPtr = resolver.resolve(Metal360RuntimeSymbol.runtimeGetFps)
 
         var replaySurface: CachedHostSurface?
         var replaySetFn: IOSSetHostMetalLayerFunction?
@@ -451,6 +520,9 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         if let setGameRegistrarPtr {
             setGameRegistrarFn = unsafeBitCast(setGameRegistrarPtr, to: IOSSetGameRegistrarFunction.self)
         }
+        if let fpsPtr {
+            runtimeGetFpsFn = unsafeBitCast(fpsPtr, to: RuntimeGetFpsFunction.self)
+        }
         if let cached = cachedHostSurface, let setFn = hostLayerSet {
             replaySurface = cached
             replaySetFn = setFn
@@ -485,6 +557,67 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         }
         armRumbleCallback()
         return touchOK
+    }
+
+    /// Live FPS from `rex_runtime_get_fps`; `nil` when the engine does not export it or reports no frame yet.
+    public func liveFpsTelemetry() -> LiveFpsTelemetry? {
+        lock.lock()
+        let fn = runtimeGetFpsFn
+        lock.unlock()
+        guard let fn else { return nil }
+        var raw = RexFpsTelemetry()
+        guard withUnsafeMutablePointer(to: &raw, { fn(UnsafeMutableRawPointer($0)) }) != 0 else { return nil }
+        return LiveFpsTelemetry(raw: raw)
+    }
+
+    /// `true` once `rex_ios_run_title_vm` is bound (Universal Zero-JIT VM can boot any `.m360`).
+    public var isUniversalVMAvailable: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return runTitleVMFn != nil
+    }
+
+    /// Binds `rex_ios_run_title_vm`, opening `librexppc-vm.dylib` (globally) on demand when it is not resident.
+    @discardableResult
+    public func bindUniversalVM(
+        candidateLibraries: [URL] = Metal360RuntimeBridge.defaultUniversalVMLibraries()
+    ) -> Bool {
+        if isUniversalVMAvailable { return true }
+        func tryBind() -> Bool {
+            guard let ptr = resolver.resolve(Metal360RuntimeSymbol.iosRunTitleVM) else { return false }
+            lock.lock()
+            runTitleVMFn = unsafeBitCast(ptr, to: RexIOSRunTitleFunction.self)
+            lock.unlock()
+            return true
+        }
+        if tryBind() { return true }
+        for url in candidateLibraries where FileManager.default.fileExists(atPath: url.path) {
+            if resolver.openLibrary(atPath: url.path) {
+                _ = bindResolvedSymbols() // the VM image may have pulled in librexbase
+                if tryBind() { return true }
+            }
+        }
+        return false
+    }
+
+    /// Runs `rex_ios_run_title_vm(argc, argv)` synchronously (call off the main thread); `nil` when unbound.
+    public func runTitleVM(argv: [String]) -> Int32? {
+        lock.lock()
+        let fn = runTitleVMFn
+        lock.unlock()
+        guard let fn else { return nil }
+        return IOSGameSessionController.invoke(fn, arguments: argv)
+    }
+
+    /// The bound VM entry, for a session to run on its title thread.
+    var universalVMEntry: RexIOSRunTitleFunction? {
+        lock.lock(); defer { lock.unlock() }
+        return runTitleVMFn
+    }
+
+    /// Default candidate for `librexppc-vm.dylib` (`<App>.app/Frameworks/`).
+    public static func defaultUniversalVMLibraries(bundle: Bundle = .main) -> [URL] {
+        guard let frameworks = bundle.privateFrameworksURL else { return [] }
+        return [frameworks.appendingPathComponent(enginePpcVmLibraryName, isDirectory: false)]
     }
 
     /// Default candidate locations for `librexbase.dylib` (`<App>.app/Frameworks/`).

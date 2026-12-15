@@ -687,6 +687,12 @@ public enum IOSAssetResolver {
     }
 }
 
+/// The engine path a launch plan runs on.
+public enum IOSExecutionKind: String, Equatable, Codable, Sendable {
+    case nativeAOT
+    case universalVM
+}
+
 /// Everything needed to start an embedded title inside the iOS host.
 public struct IOSGameLaunchPlan: Equatable, Sendable {
     public let gameID: String
@@ -708,6 +714,8 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
     public let environment: [String: String]
     /// Lowercased XEX basename (e.g. `"default_mp.xex"`) -> companion dylib URL in `Frameworks/`.
     public let launchModules: [String: URL]
+    /// Which engine path runs this plan: the per-game AOT dylib or the universal zero-JIT VM.
+    public let executionKind: IOSExecutionKind
 
     public init(
         gameID: String,
@@ -725,8 +733,10 @@ public struct IOSGameLaunchPlan: Equatable, Sendable {
         runOnMainThread: Bool,
         arguments: [String],
         environment: [String: String],
-        launchModules: [String: URL] = [:]
+        launchModules: [String: URL] = [:],
+        executionKind: IOSExecutionKind = .nativeAOT
     ) {
+        self.executionKind = executionKind
         self.gameID = gameID
         self.displayName = displayName
         self.titleKey = titleKey
@@ -776,6 +786,7 @@ public enum IOSGameSessionError: Error, Equatable, LocalizedError, Sendable {
     case entrySymbolMissing(symbol: String, path: String)
     case sessionAlreadyActive
     case titleAlreadyRanThisProcess
+    case universalVMUnavailable
 
     public var errorDescription: String? {
         switch self {
@@ -795,6 +806,8 @@ public enum IOSGameSessionError: Error, Equatable, LocalizedError, Sendable {
             return "A game session is already running."
         case .titleAlreadyRanThisProcess:
             return "A title already ran in this session. Relaunch Metal360 to start another game."
+        case .universalVMUnavailable:
+            return "The Universal Zero-JIT VM engine (librexppc-vm) is not bundled in this build."
         }
     }
 }
@@ -809,24 +822,56 @@ public struct IOSGameLaunchPlanner: Sendable {
         self.specBuilder = specBuilder
     }
 
+    /// Picks the engine path. `.auto` prefers the bundled AOT dylib and falls back to the Universal VM;
+    /// returns `nil` when the requested path is not available.
+    public static func resolveExecution(
+        mode: ExecutionMode, aotBundled: Bool, universalVMAvailable: Bool
+    ) -> IOSExecutionKind? {
+        switch mode {
+        case .nativeAOT: return aotBundled ? .nativeAOT : nil
+        case .universalVM: return universalVMAvailable ? .universalVM : nil
+        case .auto:
+            if aotBundled { return .nativeAOT }
+            return universalVMAvailable ? .universalVM : nil
+        }
+    }
+
     public func plan(
         for game: GameEntry,
         saveState: SaveStateEntry? = nil,
         settings: LauncherSettings = LauncherSettings(),
         forcePrecompileShaders: Bool = false,
+        universalVMAvailable: Bool = false,
         fileManager fm: FileManager = .default
     ) throws -> IOSGameLaunchPlan {
-        guard case .iOSModule(let manifestURL, let dylibURL, let scannedAssetsURL, _) = game.source else {
+        guard case .iOSModule(let manifestURL, let aotDylibURL, let scannedAssetsURL, _) = game.source else {
             throw IOSGameSessionError.notAnIOSModule(gameID: game.gameID)
         }
-        guard let data = try? Data(contentsOf: manifestURL),
-              let manifest = try? JSONDecoder().decode(IOSGameModuleManifest.self, from: data)
-        else {
-            throw IOSGameSessionError.manifestUnreadable(manifestURL)
+        // A VM-only game has no GameModule.json or game dylib; synthesize the manifest from the archive's identity.
+        let manifest: IOSGameModuleManifest
+        let aotBundled: Bool
+        if game.isUniversalVMOnly {
+            manifest = IOSGameModuleManifest(
+                id: game.gameID, titleId: game.titleKey, displayName: game.displayName,
+                dylibName: Metal360RuntimeBridge.enginePpcVmLibraryName, version: game.version)
+            aotBundled = false
+        } else {
+            guard let data = try? Data(contentsOf: manifestURL),
+                  let decoded = try? JSONDecoder().decode(IOSGameModuleManifest.self, from: data)
+            else {
+                throw IOSGameSessionError.manifestUnreadable(manifestURL)
+            }
+            manifest = decoded
+            aotBundled = fm.fileExists(atPath: aotDylibURL.path)
         }
-        guard fm.fileExists(atPath: dylibURL.path) else {
-            throw IOSGameSessionError.missingDylib(dylibURL)
+        let mode = settings.override(for: game).executionMode ?? .auto
+        guard let kind = Self.resolveExecution(mode: mode, aotBundled: aotBundled, universalVMAvailable: universalVMAvailable) else {
+            let wantedAOT = mode == .nativeAOT || (mode == .auto && !game.isUniversalVMOnly)
+            throw wantedAOT ? IOSGameSessionError.missingDylib(aotDylibURL) : .universalVMUnavailable
         }
+        let dylibURL = kind == .universalVM
+            ? layout.frameworksURL.appendingPathComponent(Metal360RuntimeBridge.enginePpcVmLibraryName, isDirectory: false)
+            : aotDylibURL
 
         let resolved: (url: URL?, source: IOSAssetSource, securityScopedRootURL: URL?)
         let detailed = IOSAssetResolver.resolveDetailed(
@@ -889,6 +934,7 @@ public struct IOSGameLaunchPlanner: Sendable {
         env["METAL360_IOS_SAVEPOINTS_DIR"] = savepointsURL.path
         env["METAL360_IOS_ASSET_SOURCE"] = resolved.source.rawValue
         env["METAL360_GAME_ID"] = manifest.id
+        if kind == .universalVM { env["METAL360_IOS_MODULE_DYLIB"] = dylibURL.path }
         if let shaderPrebuildURL {
             env["METAL360_IOS_SHADER_PREBUILD_DIR"] = shaderPrebuildURL.path
         }
@@ -936,7 +982,9 @@ public struct IOSGameLaunchPlanner: Sendable {
             displayName: manifest.displayName,
             titleKey: manifest.titleId,
             dylibURL: dylibURL,
-            entrySymbol: manifest.entrySymbol ?? Metal360RuntimeSymbol.iosRunTitle,
+            entrySymbol: kind == .universalVM
+                ? Metal360RuntimeSymbol.iosRunTitleVM
+                : (manifest.entrySymbol ?? Metal360RuntimeSymbol.iosRunTitle),
             assetsURL: resolved.url,
             assetSource: resolved.source,
             securityScopedRootURL: resolved.securityScopedRootURL,
@@ -947,7 +995,8 @@ public struct IOSGameLaunchPlanner: Sendable {
             runOnMainThread: manifest.runOnMainThread ?? false,
             arguments: args,
             environment: env,
-            launchModules: launchModuleURLs
+            launchModules: kind == .universalVM ? [:] : launchModuleURLs,
+            executionKind: kind
         )
     }
 }

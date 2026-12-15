@@ -120,6 +120,10 @@ public struct GameEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var saveStates: [SaveStateEntry]
     public let m360Metadata: M360ArchiveMetadata?
     public let artworkURL: URL?
+    /// `true` for a discovered `.m360` with no bundled `libgame_<id>.dylib`: it can only run on the Universal Zero-JIT VM.
+    /// (Optional so older encoded entries without the key still decode.)
+    public let universalVMOnly: Bool?
+    public var isUniversalVMOnly: Bool { universalVMOnly == true }
 
     public init(
         id: String? = nil,
@@ -132,8 +136,10 @@ public struct GameEntry: Identifiable, Equatable, Hashable, Codable, Sendable {
         source: GameSource,
         saveStates: [SaveStateEntry] = [],
         m360Metadata: M360ArchiveMetadata? = nil,
-        artworkURL: URL? = nil
+        artworkURL: URL? = nil,
+        universalVMOnly: Bool = false
     ) {
+        self.universalVMOnly = universalVMOnly ? true : nil
         self.id = id ?? "\(bundleIdentifier)::\(gameID)"
         self.gameID = gameID
         self.titleId = titleId.flatMap { TitleID.parse($0) }
@@ -516,6 +522,23 @@ public enum RenderScalePreset: String, Codable, CaseIterable, Identifiable, Send
     public var label: String { rawValue + "x" }
 }
 
+/// How an iOS title is executed: the bundled per-game AOT dylib, or the universal zero-JIT interpreter.
+public enum ExecutionMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Native AOT when a game dylib is bundled, else Universal VM.
+    case auto
+    case nativeAOT
+    case universalVM
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .auto: return "Auto"
+        case .nativeAOT: return "Native AOT"
+        case .universalVM: return "Zero-JIT VM"
+        }
+    }
+}
+
 /// Per-game settings overrides stored inside `LauncherSettings.gameOverrides`.
 /// Every field is optional (`nil` = inherit global `LauncherSettings` value).
 public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
@@ -535,6 +558,8 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     public var upscaleMode: UpscaleMode?
     /// Metal render-scale override: `nil` = inherit global `LauncherSettings.metalRenderScale`.
     public var metalRenderScale: RenderScalePreset?
+    /// Execution mode override: `nil` = `.auto`.
+    public var executionMode: ExecutionMode?
 
     public init(
         showFPS: Bool? = nil,
@@ -544,8 +569,10 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         hapticsEnabled: Bool? = nil,
         frameGeneration: Bool? = nil,
         upscaleMode: UpscaleMode? = nil,
-        metalRenderScale: RenderScalePreset? = nil
+        metalRenderScale: RenderScalePreset? = nil,
+        executionMode: ExecutionMode? = nil
     ) {
+        self.executionMode = executionMode
         self.upscaleMode = upscaleMode
         self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
@@ -557,7 +584,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration, upscaleMode, metalRenderScale
+        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration, upscaleMode, metalRenderScale, executionMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -576,6 +603,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         // Unknown raw values (older/newer builds) fall back to inherit rather than failing the whole file.
         self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? nil
         self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? nil
+        self.executionMode = (try? container.decodeIfPresent(ExecutionMode.self, forKey: .executionMode)) ?? nil
     }
 
     public var isEmpty: Bool {
@@ -587,6 +615,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
             && frameGeneration == nil
             && upscaleMode == nil
             && metalRenderScale == nil
+            && executionMode == nil
     }
 
     /// Maps `touchControlsOverride` (`"always"` / `"hidden"` / `nil`) to an optional in-game visibility override.

@@ -442,24 +442,28 @@ private struct GameHUDPills: View {
                 shaderCompilePill
                     .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
             }
-            if isRunning && showHeadroom, let x = hud.vmHeadroom {
-                headroomPill(x)
+            if isRunning && showHeadroom,
+               let text = LiveFpsTelemetry.pillText(fps: hud.fpsTelemetry, headroom: hud.vmHeadroom) {
+                fpsPill(text, headroom: hud.vmHeadroom, upscale: hud.fpsTelemetry?.upscaleActive == true)
             }
         }
         .animation(.easeInOut(duration: 0.24), value: hud.isCompilingShaders)
     }
 
-    /// Live universal-VM headroom next to the engine's FPS counter (green >=3.5x, yellow 2-3.5x, orange <2x).
-    private func headroomPill(_ x: Double) -> some View {
-        let color: Color = x >= 3.5 ? .green : (x >= 2.0 ? .yellow : .orange)
-        return Text(String(format: "%.1f×", x))
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(color)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
-            .allowsHitTesting(false)
-            .accessibilityLabel("VM headroom \(String(format: "%.1f", x)) times")
+    /// One pill: live FPS and VM headroom (`30→60 FPS · 4.6×`), tinted by headroom (green >=3.5x, yellow 2-3.5x, orange <2x).
+    private func fpsPill(_ text: String, headroom x: Double?, upscale: Bool) -> some View {
+        let color: Color = x.map { $0 >= 3.5 ? .green : ($0 >= 2.0 ? .yellow : .orange) } ?? .white
+        return HStack(spacing: 5) {
+            Text(text)
+            if upscale { Text("MFX").opacity(0.6) }
+        }
+        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+        .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.55)))
+        .allowsHitTesting(false)
+        .accessibilityLabel(text.replacingOccurrences(of: "×", with: " times"))
     }
 
     private var shaderCompilePill: some View {

@@ -160,18 +160,18 @@ public struct LauncherLibraryScanner: Sendable {
         frameworksDirectory: URL,
         documentsDirectory: URL,
         bundledDataDirectory: URL? = nil,
-        gameDataDirectory: URL? = nil
+        gameDataDirectory: URL? = nil,
+        includeUniversalVMArchives: Bool = false
     ) -> [GameEntry] {
         let fm = FileManager.default
         let docsSummary = IOSAssetResolver.summarizeDocumentsDirectory(documentsDirectory, fileManager: fm)
         DiagnosticLogStore.shared?.log(docsSummary, category: "docs")
-        guard let folders = try? fm.contentsOfDirectory(
+        let folders = (try? fm.contentsOfDirectory(
             at: modulesDirectory,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
+        )) ?? []
+        if folders.isEmpty && !includeUniversalVMArchives { return [] }
 
         let decoder = JSONDecoder()
         var entries: [GameEntry] = []
@@ -269,9 +269,66 @@ public struct LauncherLibraryScanner: Sendable {
             ))
         }
 
+        if includeUniversalVMArchives {
+            entries += scanUniversalVMArchives(
+                assetsDirectory: documentsDirectory
+                    .appendingPathComponent("Metal360", isDirectory: true)
+                    .appendingPathComponent("Assets", isDirectory: true),
+                modulesDirectory: modulesDirectory,
+                frameworksDirectory: frameworksDirectory,
+                knownTitleIDs: Set(entries.compactMap { $0.titleId }),
+                fileManager: fm
+            )
+        }
+
         return entries.sorted {
             $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
+    }
+
+    /// `Assets/*.m360` archives whose title id has no bundled game module. They run on the Universal Zero-JIT VM.
+    func scanUniversalVMArchives(
+        assetsDirectory: URL,
+        modulesDirectory: URL,
+        frameworksDirectory: URL,
+        knownTitleIDs: Set<String>,
+        fileManager fm: FileManager
+    ) -> [GameEntry] {
+        guard let files = try? fm.contentsOfDirectory(
+            at: assetsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        var seen = knownTitleIDs
+        var out: [GameEntry] = []
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+        where file.pathExtension.lowercased() == "m360" {
+            guard let meta = try? M360HeaderReader.readMetadata(at: file),
+                  let titleID = TitleID.parse(meta.titleID),
+                  seen.insert(titleID).inserted else { continue }
+            let saveStates = scanSaveStates(
+                gameID: titleID, titleKey: titleID,
+                savepointsDirectory: assetsDirectory.deletingLastPathComponent()
+                    .appendingPathComponent("Support", isDirectory: true)
+                    .appendingPathComponent(titleID, isDirectory: true)
+                    .appendingPathComponent("savepoints", isDirectory: true),
+                fileManager: fm)
+            let name = meta.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            out.append(GameEntry(
+                gameID: titleID,
+                titleId: titleID,
+                displayName: name.isEmpty ? titleID : name,
+                bundleIdentifier: "io.metal360.ios.vm.\(titleID)",
+                version: "VM",
+                source: .iOSModule(
+                    manifestURL: modulesDirectory.appendingPathComponent(titleID, isDirectory: true)
+                        .appendingPathComponent("GameModule.json", isDirectory: false),
+                    dylibURL: frameworksDirectory.appendingPathComponent("libgame_\(titleID).dylib", isDirectory: false),
+                    assetsURL: file,
+                    assetsImported: true),
+                saveStates: saveStates,
+                m360Metadata: meta,
+                universalVMOnly: true))
+        }
+        return out
     }
 
     private func parseBuildStamp(_ raw: Any?) -> [String: String] {

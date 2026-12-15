@@ -383,7 +383,8 @@ public final class BladesLauncherViewModel: ObservableObject {
                 frameworksDirectory: layout.frameworksURL,
                 documentsDirectory: layout.documentsURL,
                 bundledDataDirectory: layout.bundledDataRootURL,
-                gameDataDirectory: standaloneTitleID == nil ? nil : layout.gameDataURL
+                gameDataDirectory: standaloneTitleID == nil ? nil : layout.gameDataURL,
+                includeUniversalVMArchives: true
             )
         } else {
             games = []
@@ -810,7 +811,8 @@ public final class BladesLauncherViewModel: ObservableObject {
                 for: game,
                 saveState: saveState,
                 settings: settings,
-                forcePrecompileShaders: forcePrecompileShaders
+                forcePrecompileShaders: forcePrecompileShaders,
+                universalVMAvailable: runtimeBridge.bindUniversalVM()
             )
             touchOverlayOverride = settings.effectiveTouchControlsOverride(for: game)
             hasLoggedFirstTouchInput = false

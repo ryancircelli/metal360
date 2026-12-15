@@ -100,6 +100,8 @@ public final class IOSGameSessionController: ObservableObject {
         @Published public fileprivate(set) var compiledShaderEventCount: Int = 0
         /// Latest universal-VM headroom multiplier (nil until the first 1 s sample); drives the HUD pill.
         @Published public fileprivate(set) var vmHeadroom: Double?
+        /// Latest `rex_runtime_get_fps` reading (nil when the engine does not export it); polled on the same 1 Hz tick.
+        @Published public fileprivate(set) var fpsTelemetry: LiveFpsTelemetry?
     }
 
     @Published public private(set) var state: State = .idle
@@ -473,7 +475,14 @@ public final class IOSGameSessionController: ObservableObject {
 
         let loadedModule: LoadedGameModule
         do {
-            loadedModule = try loader.loadModule(dylibURL: plan.dylibURL, symbol: plan.entrySymbol)
+            if plan.executionKind == .universalVM {
+                guard bridge.bindUniversalVM(candidateLibraries: [plan.dylibURL]), let vmEntry = bridge.universalVMEntry else {
+                    throw IOSGameSessionError.universalVMUnavailable
+                }
+                loadedModule = LoadedGameModule(entry: vmEntry, registerGame: nil)
+            } else {
+                loadedModule = try loader.loadModule(dylibURL: plan.dylibURL, symbol: plan.entrySymbol)
+            }
             diag?.log(
                 "dlopen OK: \(plan.dylibURL.lastPathComponent); dlsym \(plan.entrySymbol) OK; registerGame=\(loadedModule.registerGame != nil)",
                 category: "dyld"
@@ -558,7 +567,12 @@ public final class IOSGameSessionController: ObservableObject {
         diag?.beginOutputCapture()
         startShaderCompileMonitor()
         let headroom = DeviceHeadroomMonitor(titleID: gameID, diagnostics: diag) { [weak self] sample in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.vmHeadroom = sample.vmHeadroomMultiplier } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.vmHeadroom = sample.vmHeadroomMultiplier
+                    self?.hud.fpsTelemetry = bridge.liveFpsTelemetry()
+                }
+            }
         }
         headroomMonitor = headroom
         headroom.start()
@@ -633,6 +647,7 @@ public final class IOSGameSessionController: ObservableObject {
                     self.headroomMonitor?.stop()
                     self.headroomMonitor = nil
                     self.vmHeadroom = nil
+                    self.hud.fpsTelemetry = nil
                     if unlockSession {
                         self.titleStarted = false
                     }

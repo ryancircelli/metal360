@@ -121,6 +121,13 @@ public struct GamesBladeView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.black.opacity(0.55)))
+                        if game.isUniversalVMOnly {
+                            Text("Zero-JIT VM")
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.purple.opacity(0.75)))
+                        }
                         if !game.saveStates.isEmpty {
                             Label("\(game.saveStates.count)", systemImage: "tray.full.fill")
                                 .font(.system(size: 10, weight: .semibold))
@@ -302,6 +309,13 @@ public struct GamesBladeView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(accent.opacity(0.16)))
+        case .iOSModule(_, _, _, let imported) where game.isUniversalVMOnly && imported:
+            Label("Zero-JIT VM • Ready", systemImage: "cpu")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.purple.opacity(0.16)))
         case .iOSModule(_, _, _, let imported):
             Label(imported ? "Assets Ready" : "Import Retail Assets", systemImage: imported ? "checkmark.circle.fill" : "folder.badge.plus")
                 .font(.system(size: 11, weight: .semibold))

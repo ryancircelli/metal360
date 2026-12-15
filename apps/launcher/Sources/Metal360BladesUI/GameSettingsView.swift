@@ -407,6 +407,24 @@ public struct GameSettingsView: View {
 
                 Divider().overlay(Color.white.opacity(0.08))
 
+                // Execution mode (Native AOT vs Universal Zero-JIT VM)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Execution")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Picker("Execution", selection: executionModeBinding) {
+                        ForEach(ExecutionMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(liveGame.isUniversalVMOnly
+                         ? "No native build is bundled for this game, so Auto runs it on the Zero-JIT VM."
+                         : "Auto uses the bundled native build; Zero-JIT VM runs the same archive on the interpreter.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
                 // MetalFX Upscaling + Metal render scale
                 VStack(alignment: .leading, spacing: 6) {
                     Text("MetalFX Upscaling")
@@ -903,6 +921,15 @@ public struct GameSettingsView: View {
             get: { TriStateOverride(boolValue: currentOverride.frameGeneration) },
             set: { newValue in
                 viewModel.updateGameOverride(for: liveGame) { $0.frameGeneration = newValue.boolValue }
+            }
+        )
+    }
+
+    private var executionModeBinding: Binding<ExecutionMode> {
+        Binding(
+            get: { currentOverride.executionMode ?? .auto },
+            set: { newValue in
+                viewModel.updateGameOverride(for: liveGame) { $0.executionMode = newValue == .auto ? nil : newValue }
             }
         )
     }
