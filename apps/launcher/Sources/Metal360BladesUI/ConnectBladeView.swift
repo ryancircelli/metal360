@@ -8,6 +8,7 @@ struct ConnectBladeView: View {
     @ObservedObject var viewModel: BladesLauncherViewModel
     @ObservedObject private var room = MultiplayerRoomClient.shared
     @ObservedObject private var session = MultiplayerSessionState.shared
+    var isWide = false
     @State private var showFriends = false
     private let accent = BladesTheme.accent(for: .splitScreen)
 
@@ -19,20 +20,8 @@ struct ConnectBladeView: View {
                     viewModel.launchGame(game, saveState: nil)
                 }
             }
-            BladeSectionHeader(title: "TV & Controllers")
-            TVModeAndControllersView(display: viewModel.externalDisplay, pads: viewModel.controllerSlots)
-            #else
-            BladeSectionHeader(title: "Split Screen")
-            SplitScreenBladeView(viewModel: viewModel)
             #endif
-
-            BladeSectionHeader(title: "Play With Friends")
-            BladeGroup {
-                BladeRow(icon: "person.2.wave.2.fill", tint: BladesTheme.violet, title: "Play with friends",
-                         subtitle: friendsStatus) {
-                    showFriends = true
-                }
-            }
+            columns
         }
         .sheet(isPresented: $showFriends) {
             MultiplayerView()
@@ -40,6 +29,32 @@ struct ConnectBladeView: View {
                 #if os(macOS)
                 .frame(minWidth: 520, minHeight: 560)
                 #endif
+        }
+    }
+
+    private var columns: some View {
+        BladeColumns(isWide: isWide) {
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 8) {
+                BladeSectionHeader(title: "TV & Controllers")
+                TVModeAndControllersView(display: viewModel.externalDisplay, pads: viewModel.controllerSlots)
+            }
+            #else
+            VStack(alignment: .leading, spacing: 8) {
+                BladeSectionHeader(title: "Split Screen")
+                SplitScreenBladeView(viewModel: viewModel)
+            }
+            #endif
+        } trailing: {
+            VStack(alignment: .leading, spacing: 8) {
+                BladeSectionHeader(title: "Play With Friends")
+                BladeGroup {
+                    BladeRow(icon: "person.2.wave.2.fill", tint: BladesTheme.violet, title: "Play with friends",
+                             subtitle: friendsStatus) {
+                        showFriends = true
+                    }
+                }
+            }
         }
     }
 

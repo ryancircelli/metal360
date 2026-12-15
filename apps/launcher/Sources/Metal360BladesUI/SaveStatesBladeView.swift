@@ -11,6 +11,7 @@ import AppKit
 public struct SaveStatesBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     @ObservedObject private var achievements = AchievementStore.shared
+    private let isWide: Bool
     private let accent = BladesTheme.accent(for: .saveStates)
 
     /// Where a picked `.zip` goes: every game (full backup) or one game.
@@ -28,14 +29,16 @@ public struct SaveStatesBladeView: View {
     @State private var shareURL: URL?
     #endif
 
-    public init(viewModel: BladesLauncherViewModel) {
+    public init(viewModel: BladesLauncherViewModel, isWide: Bool = false) {
         self.viewModel = viewModel
+        self.isWide = isWide
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        BladeColumns(isWide: isWide) {
             QuickResumeBannerView(viewModel: viewModel, style: .card)
             savepoints
+        } trailing: {
             backup
             if !viewModel.games.isEmpty { perGame }
         }
@@ -146,8 +149,8 @@ public struct SaveStatesBladeView: View {
             icon: "clock.arrow.circlepath",
             tint: accent,
             title: save.name,
-            subtitle: [game.displayName, save.sceneLabel, save.modifiedAt.formatted(.relative(presentation: .named))]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            subtitle: [game.displayName, save.sceneLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                + "\n" + save.modifiedAt.formatted(.relative(presentation: .named)).capitalizedFirst,
             isFocused: focused,
             action: nil
         ) {
@@ -235,4 +238,8 @@ public struct SaveStatesBladeView: View {
             }
         }
     }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

@@ -20,7 +20,7 @@ extension BladesLauncherViewModel {
 }
 
 /// "Quick Resume": jump straight back into the save point the app took when it last went to the background.
-/// `.pill` is the one-line strip on the Games blade; `.card` is the full card on the Saves blade.
+/// `.pill` is the one-line strip on the Games hub; `.card` is the full card on the Saves blade.
 struct QuickResumeBannerView: View {
     enum Style { case card, pill }
 
@@ -54,35 +54,44 @@ struct QuickResumeBannerView: View {
     }
 
     private func pill(_ item: (entry: QuickResumeEntry, game: GameEntry)) -> some View {
-        Button { resume(item) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 13, weight: .black))
-                    .foregroundStyle(Color.black)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(accent))
-                    .shadow(color: accent.opacity(0.8), radius: 6)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Quick Resume · \(item.entry.displayName)")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button { resume(item) } label: {
+            HStack(spacing: 12) {
+                GameCoverView(game: item.game, bookmarksDirectory: viewModel.iosLayout?.bookmarksRootURL, showsTitle: false)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 9, weight: .black))
+                            .foregroundStyle(Color.black)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(accent))
+                            .shadow(color: accent.opacity(0.8), radius: 4)
+                            .offset(x: 5, y: 5)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Quick Resume")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundStyle(BladesTheme.textPrimary)
                         .lineLimit(1)
-                    Text("Saved \(item.entry.savedAt.formatted(.relative(presentation: .named)))")
-                        .font(.system(size: 11))
+                    Text("\(item.entry.displayName) · \(item.entry.savedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))")
+                        .font(.system(size: 12))
                         .foregroundStyle(BladesTheme.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 Image(systemName: "play.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(accent)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(accent))
+                    .shadow(color: accent.opacity(0.6), radius: 6)
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 14)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(accent.opacity(0.12)))
-            .overlay(Capsule().strokeBorder(LinearGradient(colors: [accent.opacity(0.8), accent.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .contentShape(Capsule())
+            .padding(10)
+            .background(shape.fill(accent.opacity(0.10)))
+            .background(shape.fill(BladesTheme.gunmetal))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [accent.opacity(0.75), accent.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(BladePressStyle())
         .accessibilityLabel("Quick Resume \(item.entry.displayName)")

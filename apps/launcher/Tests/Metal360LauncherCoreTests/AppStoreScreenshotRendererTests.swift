@@ -295,6 +295,7 @@ final class AppStoreScreenshotRendererTests: XCTestCase {
                 try AppStoreSlideRenderer.writeOpaqueRGBPNG(image, to: outURL)
             }
         }
+        try AppStoreSlideRenderer.renderDashboardPreviews(fixture: fixture, to: outputRoot)
         #else
         XCTFail("App Store screenshot rendering requires an iOS Simulator destination.")
         #endif
@@ -582,9 +583,13 @@ private enum AppStoreSlideRenderer {
         pointSize: CGSize,
         scale: CGFloat,
         horizontalSizeClass: UIUserInterfaceSizeClass,
-        safeAreaInsets: UIEdgeInsets
+        safeAreaInsets: UIEdgeInsets,
+        exactSafeArea: EdgeInsets? = nil,
+        afterSettle: (() -> Void)? = nil
     ) -> UIImage {
-        let host = UIHostingController(rootView: rootView.preferredColorScheme(.dark))
+        let host = UIHostingController(rootView: AnyView(rootView.preferredColorScheme(.dark).safeAreaPadding(exactSafeArea ?? EdgeInsets())))
+        // The host simulator is a portrait phone; landscape previews replace its insets with their own.
+        if exactSafeArea != nil { host.safeAreaRegions = [] }
         host.overrideUserInterfaceStyle = .dark
         host.traitOverrides.horizontalSizeClass = horizontalSizeClass
         host.traitOverrides.displayScale = scale
@@ -602,6 +607,11 @@ private enum AppStoreSlideRenderer {
         host.view.layoutIfNeeded()
         // Run brief main-loop ticks so `.onAppear`, `@State` updates, and UIViewRepresentable draw passes settle.
         RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+        // State the host may have overwritten while settling (the simulator reports a virtual controller).
+        if let afterSettle {
+            afterSettle()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        }
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
@@ -694,15 +704,14 @@ private enum AppStoreSlideRenderer {
         switch slide.index {
         case 1:
             let vm = fixture.makePopulatedLibraryViewModel()
-            vm.isControllerConnected = false
-            vm.connectedControllerName = nil
             return snapshotSwiftUIView(
                 BladesDashboardView(viewModel: vm).preferredColorScheme(.dark),
                 pointSize: pointSize,
                 scale: device.displayScale,
                 horizontalSizeClass: sizeClass,
                 // The host window already supplies device-like safe areas; extra insets would double them.
-                safeAreaInsets: .zero
+                safeAreaInsets: .zero,
+                afterSettle: { setController(vm, name: nil) }
             )
 
         case 2:
@@ -737,7 +746,8 @@ private enum AppStoreSlideRenderer {
                 scale: device.displayScale,
                 horizontalSizeClass: sizeClass,
                 // The host window already supplies device-like safe areas; extra insets would double them.
-                safeAreaInsets: .zero
+                safeAreaInsets: .zero,
+                afterSettle: { setController(vm, name: nil) }
             )
 
         default:
@@ -752,8 +762,49 @@ private enum AppStoreSlideRenderer {
                 scale: device.displayScale,
                 horizontalSizeClass: sizeClass,
                 // The host window already supplies device-like safe areas; extra insets would double them.
-                safeAreaInsets: .zero
+                safeAreaInsets: .zero,
+                afterSettle: { setController(vm, name: "Wireless Controller") }
             )
+        }
+    }
+
+    static func setController(_ vm: BladesLauncherViewModel, name: String?) {
+        vm.isControllerConnected = name != nil
+        vm.connectedControllerName = name
+    }
+
+    /// Unframed dashboard renders for design review (not App Store slides): every portrait hub on a 6.9" phone,
+    /// and the widescreen blades on a landscape phone and a landscape 13" iPad.
+    static func renderDashboardPreviews(fixture: CleanRoomFixtureWorkspace, to root: URL) throws {
+        let portraitDir = root.appendingPathComponent("raw", isDirectory: true)
+        try FileManager.default.createDirectory(at: portraitDir, withIntermediateDirectories: true)
+        let hubs: [(String, BladeTab)] = [("games", .games), ("saves", .saveStates), ("connect", .splitScreen), ("system", .settings)]
+        for (name, blade) in hubs {
+            let vm = fixture.makePopulatedLibraryViewModel()
+            vm.selectedBlade = blade
+            let image = snapshotSwiftUIView(
+                BladesDashboardView(viewModel: vm), pointSize: CGSize(width: 440, height: 956), scale: 3,
+                horizontalSizeClass: .compact, safeAreaInsets: .zero, afterSettle: { setController(vm, name: nil) })
+            try writeOpaqueRGBPNG(image, to: portraitDir.appendingPathComponent("portrait-\(name).png"))
+        }
+        let phone = EdgeInsets(top: 0, leading: 62, bottom: 20, trailing: 62)
+        let landscapes: [(String, CGSize, CGFloat, EdgeInsets, BladeTab, String?)] = [
+            ("landscape-blades.png", CGSize(width: 956, height: 440), 3, phone, .games, nil),
+            ("landscape-blades-saves.png", CGSize(width: 956, height: 440), 3, phone, .saveStates, "Wireless Controller"),
+            ("landscape-blades-system.png", CGSize(width: 956, height: 440), 3, phone, .settings, nil),
+            ("landscape-blades-ipad.png", CGSize(width: 1376, height: 1032), 2, EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0), .splitScreen, nil),
+            ("landscape-blades-ipad-games.png", CGSize(width: 1376, height: 1032), 2, EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0), .games, nil),
+        ]
+        for (file, size, scale, insets, blade, pad) in landscapes {
+            let vm = fixture.makePopulatedLibraryViewModel()
+            let (display, pads) = fixture.makeTVAndControllersState()
+            vm.externalDisplay = display
+            vm.controllerSlots = pads
+            vm.selectedBlade = blade
+            let image = snapshotSwiftUIView(
+                BladesDashboardView(viewModel: vm), pointSize: size, scale: scale,
+                horizontalSizeClass: .regular, safeAreaInsets: .zero, exactSafeArea: insets, afterSettle: { setController(vm, name: pad) })
+            try writeOpaqueRGBPNG(image, to: root.appendingPathComponent(file))
         }
     }
 

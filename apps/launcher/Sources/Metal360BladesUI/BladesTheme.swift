@@ -39,25 +39,26 @@ public enum BladesTheme {
         }
     }
 
-    /// Brushed-silver blade spine, light at the top edge and darker towards the floor.
-    public static let brushedSilver = LinearGradient(
-        stops: [
-            .init(color: Color(red: 0.86, green: 0.88, blue: 0.90), location: 0.00),
-            .init(color: Color(red: 0.62, green: 0.65, blue: 0.69), location: 0.18),
-            .init(color: Color(red: 0.74, green: 0.77, blue: 0.80), location: 0.42),
-            .init(color: Color(red: 0.46, green: 0.49, blue: 0.53), location: 0.78),
-            .init(color: Color(red: 0.32, green: 0.35, blue: 0.38), location: 1.00),
-        ],
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    /// Obsidian floor behind everything, tinted towards the emerald of the app icon.
+    public static let obsidian = Color(red: 0.016, green: 0.030, blue: 0.026)
 
-    /// Dark gunmetal face used behind content (the open blade and cards).
+    /// Closed-blade metal from its outer edge to the lip facing the open blade:
+    /// dark anodized graphite, brushed silver, a bright bevel and a recessed shadow at the very edge.
+    public static let spineMetal = Gradient(stops: [
+        .init(color: Color(red: 0.060, green: 0.068, blue: 0.072), location: 0.00),
+        .init(color: Color(red: 0.120, green: 0.132, blue: 0.140), location: 0.34),
+        .init(color: Color(red: 0.400, green: 0.420, blue: 0.445), location: 0.66),
+        .init(color: Color(red: 0.780, green: 0.800, blue: 0.825), location: 0.84),
+        .init(color: Color(red: 0.540, green: 0.560, blue: 0.585), location: 0.92),
+        .init(color: Color(red: 0.090, green: 0.100, blue: 0.108), location: 1.00),
+    ])
+
+    /// Dark gunmetal face used behind content (the open blade and cards), with a faint emerald cast.
     public static let gunmetal = LinearGradient(
         colors: [
-            Color(red: 0.150, green: 0.165, blue: 0.180),
-            Color(red: 0.090, green: 0.100, blue: 0.112),
-            Color(red: 0.060, green: 0.068, blue: 0.078),
+            Color(red: 0.122, green: 0.140, blue: 0.144),
+            Color(red: 0.078, green: 0.090, blue: 0.094),
+            Color(red: 0.052, green: 0.062, blue: 0.064),
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -104,6 +105,9 @@ extension BladeTab {
         }
     }
 
+    /// Panorama hub title: set lowercase and light, like a phone hub header.
+    public var hubTitle: String { dashboardTitle.lowercased() }
+
     public var dashboardSymbol: String {
         switch self {
         case .home, .games: return "opticaldisc.fill"
@@ -116,54 +120,185 @@ extension BladeTab {
 
 // MARK: - Blade geometry
 
-/// A blade spine: straight on its outer edge, bowed outwards on the edge that faces the open blade.
+/// A closed blade: a sheet of metal of constant width, bent so both long edges follow the same curve.
+/// `curve > 0` bows the middle to the right (the left-hand stack), `curve < 0` to the left (the right-hand stack),
+/// so neighbouring spines nest edge to edge when laid out with `spacing: -abs(curve)`.
 public struct BladeSpineShape: Shape {
-    /// The side that curves (`.trailing` for spines stacked on the left, `.leading` for the right stack).
-    public var curvedEdge: HorizontalEdge
-    public var bulge: CGFloat
+    public var curve: CGFloat
 
-    public init(curvedEdge: HorizontalEdge, bulge: CGFloat) {
-        self.curvedEdge = curvedEdge
-        self.bulge = bulge
+    public init(curve: CGFloat) {
+        self.curve = curve
     }
 
     public func path(in rect: CGRect) -> Path {
+        let c = max(-rect.width * 0.45, min(curve, rect.width * 0.45))
+        let left = c > 0 ? rect.minX : rect.minX - c
+        let right = c > 0 ? rect.maxX - c : rect.maxX
         var path = Path()
-        let b = min(bulge, rect.width * 0.45)
-        if curvedEdge == .trailing {
-            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX - b, y: rect.minY))
-            path.addQuadCurve(to: CGPoint(x: rect.maxX - b, y: rect.maxY), control: CGPoint(x: rect.maxX + b, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        } else {
-            path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.minX + b, y: rect.minY))
-            path.addQuadCurve(to: CGPoint(x: rect.minX + b, y: rect.maxY), control: CGPoint(x: rect.minX - b, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        }
+        path.move(to: CGPoint(x: left, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: left, y: rect.maxY), control: CGPoint(x: left + 2 * c, y: rect.midY))
+        path.addLine(to: CGPoint(x: right, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: right, y: rect.minY), control: CGPoint(x: right + 2 * c, y: rect.midY))
         path.closeSubpath()
         return path
     }
 }
 
-/// Only the bowed edge of `BladeSpineShape`, for the specular rim and the neon glow line.
+/// Only the edge of `BladeSpineShape` that faces the open blade, for the neon glow and the specular lip.
 public struct BladeSpineEdge: Shape {
-    public var curvedEdge: HorizontalEdge
-    public var bulge: CGFloat
+    public var curve: CGFloat
 
-    public init(curvedEdge: HorizontalEdge, bulge: CGFloat) {
-        self.curvedEdge = curvedEdge
-        self.bulge = bulge
+    public init(curve: CGFloat) {
+        self.curve = curve
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let c = max(-rect.width * 0.45, min(curve, rect.width * 0.45))
+        let x = c > 0 ? rect.maxX - c : rect.minX - c
+        var path = Path()
+        path.move(to: CGPoint(x: x, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: x + 2 * c, y: rect.midY))
+        return path
+    }
+}
+
+/// The open blade: both long edges curve inwards to meet the closed spines on either side.
+public struct CurvedBladePanel: InsettableShape {
+    public var curve: CGFloat
+    var inset: CGFloat = 0
+
+    public init(curve: CGFloat) {
+        self.curve = curve
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        let c = min(curve, r.width * 0.2)
+        var path = Path()
+        path.move(to: CGPoint(x: r.minX, y: r.minY))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        path.addQuadCurve(to: CGPoint(x: r.maxX, y: r.maxY), control: CGPoint(x: r.maxX - 2 * c, y: r.midY))
+        path.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+        path.addQuadCurve(to: CGPoint(x: r.minX, y: r.minY), control: CGPoint(x: r.minX + 2 * c, y: r.midY))
+        path.closeSubpath()
+        return path
+    }
+
+    public func inset(by amount: CGFloat) -> CurvedBladePanel {
+        var copy = self
+        copy.inset += amount
+        return copy
+    }
+}
+
+/// Metal shading that follows a `BladeSpineShape` bend: each scanline carries `gradient`
+/// from the outer edge to the edge facing the open blade, shifted along the curve.
+struct CurvedMetalFill: View {
+    let curve: CGFloat
+    let gradient: Gradient
+
+    var body: some View {
+        Canvas { ctx, size in
+            let c = max(-size.width * 0.45, min(curve, size.width * 0.45))
+            let band = size.width - abs(c)
+            let base: CGFloat = c > 0 ? 0 : -c
+            // The left-hand stack faces the open blade on its right, the right-hand stack on its left.
+            let stops = c > 0 ? gradient.stops : gradient.stops.reversed().map { .init(color: $0.color, location: 1 - $0.location) }
+            let shading = Gradient(stops: stops)
+            var y: CGFloat = 0
+            while y < size.height {
+                let t = y / max(size.height, 1)
+                let x = base + c * 4 * t * (1 - t)
+                ctx.fill(
+                    Path(CGRect(x: x, y: y, width: band, height: 2.5)),
+                    with: .linearGradient(shading, startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x + band, y: y))
+                )
+                y += 2
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A thin crescent that sags in the middle and tapers to points at both ends: the glowing hub underline.
+public struct GlowArc: Shape {
+    public var thickness: CGFloat
+
+    public init(thickness: CGFloat = 2.5) {
+        self.thickness = thickness
     }
 
     public func path(in rect: CGRect) -> Path {
         var path = Path()
-        let b = min(bulge, rect.width * 0.45)
-        let x = curvedEdge == .trailing ? rect.maxX - b : rect.minX + b
-        let control = curvedEdge == .trailing ? rect.maxX + b : rect.minX - b
-        path.move(to: CGPoint(x: x, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: control, y: rect.midY))
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.midX, y: rect.minY + 2 * rect.height))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.minY),
+                          control: CGPoint(x: rect.midX, y: rect.minY + 2 * max(rect.height - thickness, 0)))
+        path.closeSubpath()
         return path
+    }
+}
+
+/// Glowing underline arc in a blade's colours.
+struct HubUnderline: View {
+    let blade: BladeTab
+
+    var body: some View {
+        let tint = BladesTheme.accent(for: blade)
+        GlowArc(thickness: 2.6)
+            .fill(LinearGradient(colors: [tint.opacity(0.35), tint, BladesTheme.secondaryAccent(for: blade).opacity(0.9), tint.opacity(0.2)],
+                                 startPoint: .leading, endPoint: .trailing))
+            .shadow(color: tint.opacity(0.9), radius: 5)
+            .frame(height: 7)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The tilted silver orbit from the app icon, drawn huge and faint across the backdrop.
+struct OrbitRing: View {
+    var body: some View {
+        ZStack {
+            Ellipse()
+                .stroke(
+                    LinearGradient(colors: [Color.white.opacity(0.0), Color.white.opacity(0.16), BladesTheme.silver.opacity(0.05), Color.white.opacity(0.10)],
+                                   startPoint: .leading, endPoint: .trailing),
+                    lineWidth: 10
+                )
+                .blur(radius: 1.2)
+            Ellipse()
+                .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                .padding(5)
+        }
+        .rotationEffect(.degrees(-14))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Small wordmark: an emerald core inside a silver orbit, then "METAL360".
+struct Metal360Emblem: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [Color.white.opacity(0.9), BladesTheme.emerald, Color(red: 0.02, green: 0.35, blue: 0.18)],
+                                         center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 6))
+                    .frame(width: 10, height: 10)
+                    .shadow(color: BladesTheme.emerald.opacity(0.9), radius: 4)
+                Ellipse()
+                    .stroke(LinearGradient(colors: [Color.white, BladesTheme.silver.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 1.3)
+                    .frame(width: 22, height: 7)
+                    .rotationEffect(.degrees(-16))
+            }
+            .frame(width: 22, height: 14)
+            Text("METAL360")
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .tracking(2.4)
+                .foregroundStyle(LinearGradient(colors: [Color.white, BladesTheme.silver], startPoint: .top, endPoint: .bottom))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Metal360")
     }
 }
 
@@ -426,5 +561,28 @@ struct OverrideBadge: View {
             .padding(.vertical, 3)
             .background(Capsule().fill(isCustom ? BladesTheme.emerald : Color.white.opacity(0.10)))
             .accessibilityLabel(isCustom ? "Custom for this game" : "Uses the default\(defaultValue.map { ", \($0)" } ?? "")")
+    }
+}
+
+/// Two columns side by side on widescreen blades, one column on phones.
+struct BladeColumns<Leading: View, Trailing: View>: View {
+    let isWide: Bool
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        if isWide {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 18) { leading() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { trailing() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                leading()
+                trailing()
+            }
+        }
     }
 }

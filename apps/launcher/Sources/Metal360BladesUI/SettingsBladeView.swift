@@ -7,6 +7,7 @@ import SwiftUI
 /// Rows 0–4 carry the controller focus ring (`settingsCardIndex`, see `activatePrimary`).
 public struct SettingsBladeView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
+    private let isWide: Bool
     private let accent = BladesTheme.accent(for: .settings)
     @State private var showMoreGraphics = false
     @State private var showMoreControls = false
@@ -17,14 +18,16 @@ public struct SettingsBladeView: View {
     /// Mirrors `settings.gamertag`; a local copy lets the field drop a 16th character it has already shown.
     @State private var playerName = ""
 
-    public init(viewModel: BladesLauncherViewModel) {
+    public init(viewModel: BladesLauncherViewModel, isWide: Bool = false) {
         self.viewModel = viewModel
+        self.isWide = isWide
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        BladeColumns(isWide: isWide) {
             graphics
             controls
+        } trailing: {
             gameplay
             tools
         }
