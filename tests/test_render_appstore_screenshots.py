@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import struct
+import sys
 import tempfile
 import unittest
 import zlib
@@ -17,6 +18,7 @@ SCRIPT_PATH = REPO_ROOT / "tools" / "ios" / "render_appstore_screenshots.py"
 spec = importlib.util.spec_from_file_location("render_appstore_screenshots", SCRIPT_PATH)
 assert spec and spec.loader
 mod = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = mod  # @dataclass looks the module up here on Python < 3.15
 spec.loader.exec_module(mod)
 
 
