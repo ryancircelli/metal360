@@ -49,6 +49,15 @@ class Pipeline(unittest.TestCase):
         (an / "setjmp.json").write_text('{"status": "derived", "data": {"setjmp": null, "longjmp": null}}')
         self.assertIsNone(stages._setjmp_toml(an))
 
+    def test_physalias_toml_from_derivation(self):
+        from metal360.pipeline import stages
+        an = self.tmp / "an"; an.mkdir()
+        import tomllib
+        (an / "physalias.json").write_text('{"status": "derived", "data": {"compares": 4, "needed": true}}')
+        self.assertEqual(tomllib.loads(stages._physalias_toml(an)), {"no_phys_alias": False})
+        (an / "physalias.json").write_text('{"status": "derived", "data": {"compares": 0, "needed": false}}')
+        self.assertIsNone(stages._physalias_toml(an))
+
     def test_barrier_step_follows_the_build_codegen(self):
         step = compile_stage.barrier_step(Path("/g"), Path("/a"), False)
         self.assertIn('out/default/codegen.build.stamp" APPEND', step)

@@ -68,7 +68,8 @@ public enum M360CompressionError: LocalizedError, Equatable {
 /// RAM stays flat: one block (default 64 KiB) at a time, however large the archive.
 public enum M360NativeCompressor {
     public static let defaultBlockSize = 65536
-    /// Entries below this size and every `meta` entry stay uncompressed so they remain directly readable.
+    /// Entries below this size, every `meta` entry and every `.xex`/`.xexp` file stay uncompressed so they remain
+    /// directly readable (the XEX hash that matches title-update patches is taken from the stored bytes).
     public static let minCompressSize: UInt64 = 4096
 
     private static let rawFlag: UInt32 = 0x8000_0000
@@ -203,7 +204,9 @@ public enum M360NativeCompressor {
             pos = start
             dict["offset"] = start
 
-            let wantCompressed = codec != .none && e.mount.lowercased() != "meta" && e.size >= minCompressSize
+            let lowerPath = e.path.lowercased()
+            let keepPlain = e.mount.lowercased() == "meta" || lowerPath.hasSuffix(".xex") || lowerPath.hasSuffix(".xexp")
+            let wantCompressed = codec != .none && !keepPlain && e.size >= minCompressSize
             if wantCompressed, e.codec == codec, e.blockSize == blockSize {
                 // Same codec and block size: copy stored bytes verbatim.
                 try src.handle.seek(toOffset: e.offset)

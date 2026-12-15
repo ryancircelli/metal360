@@ -380,6 +380,16 @@
         }
       ],
       "titleId": "58410889"
+    },
+    "584111F7": {
+      "name": "Minecraft: Xbox 360 Edition",
+      "titleUpdate": {
+        "latestVersion": 1,
+        "recommendedVersion": 1,
+        "notes": "Title Update 1 (default.xexp) is applied on top of the base executable."
+      },
+      "dlcs": [],
+      "titleId": "584111F7"
     }
   }
 }

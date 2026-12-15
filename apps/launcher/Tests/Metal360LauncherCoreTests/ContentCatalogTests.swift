@@ -15,7 +15,7 @@ final class ContentCatalogTests: XCTestCase {
 
     func testBundledCatalogLoadsAllTitles() throws {
         let catalog = try XCTUnwrap(ContentCatalog.bundled)
-        XCTAssertEqual(catalog.titles.count, 12)
+        XCTAssertEqual(catalog.titles.count, 13)
         XCTAssertEqual(catalog.titles["415608C3"]?.dlcs.count, 8)
         XCTAssertEqual(catalog.titles["555307D4"]?.dlcs.count, 0)
     }

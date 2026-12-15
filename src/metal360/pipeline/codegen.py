@@ -116,6 +116,8 @@ def run(work: Path, game_id: str, executable: str, overrides: Path | None, rexgl
         includes.append("overrides.toml")
     if (gen / "gaps.toml").is_file():  # derived by stage 6b on the first pass
         includes.append("gaps.toml")
+    if (gen / "physalias.toml").is_file():  # derived by stage 6b; main executable only
+        includes.append("physalias.toml")
     if (gen / "setjmp.toml").is_file():  # derived by stage 6b on the first pass; main executable only
         includes.append("setjmp.toml")
     module_cfgs = []

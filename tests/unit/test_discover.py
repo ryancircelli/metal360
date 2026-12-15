@@ -27,6 +27,12 @@ class DiscoverTests(unittest.TestCase):
         self.game.mkdir(parents=True)
         self.root.mkdir()
 
+    def test_xexp_patch_is_not_an_executable(self):
+        (self.game / "default.xex").write_bytes(synth.make_xex(TID))
+        (self.game / "default.xexp").write_bytes(synth.make_xex(TID))   # a delta patch can start with an XEX2 header
+        found = discover.discover(self.root, self.game, "default.xex", "415608C3", "title415608c3")
+        self.assertEqual((found.launch_modules, found.modules), ([], []))
+
     def test_modules_and_companions_found_by_magic(self):
         (self.game / "default.xex").write_bytes(synth.make_xex(TID))
         (self.game / "default_mp.xex").write_bytes(synth.make_xex(TID, media_id=2))

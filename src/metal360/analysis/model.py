@@ -21,6 +21,8 @@ CALL_RE = re.compile(r"^\t(?:REX_MUSTTAIL return )?(__imp__)?([A-Za-z_][A-Za-z_0
 LR_RE = re.compile(r"^\tctx\.lr = (0x[0-9A-Fa-f]+);")
 LOAD_RE = re.compile(r"REX_LOAD_(U8|U16|U32|U64|MM_U32)\((ctx\.r(\d+)\.u32 \+ (-?\d+)|ea)\)")
 STORE_RE = re.compile(r"REX_STORE_(U8|U16|U32|U64|MM_U32)\((ctx\.r(\d+)\.u32 \+ (-?\d+)|ea),\s*(?:ctx\.)?r(\d+)\.")  # value: ctx.rN or a local rN
+CMPLW_RE = re.compile(r"\.compare<uint32_t>\((?:ctx\.)?r(\d+)\.u32, (?:ctx\.)?r(\d+)\.u32")
+PHYS_BASE = 0xE0000000   # guest base of the 64 KB-page physical range
 ASSIGN_RE = re.compile(r"^\tctx\.r(\d+)\.(?:s64|u64|s32|u32) = (.*);$")
 LOADDEST_RE = re.compile(r"^\t(?:ctx\.)?([rf])(\d+)\.[a-z0-9]+ = REX_LOAD_")
 STOREFP_RE = re.compile(r"REX_STORE_(?:U64|U32)\((?:ctx\.r(\d+)\.u32 \+ (-?\d+)|ea),\s*(?:ctx\.)?f(\d+)\.")
@@ -58,6 +60,7 @@ class Func:
     setjmp_sites: list[tuple[int, int]] = field(default_factory=list)  # (return address, len(nv_log)) at ppc_setjmp
     call_nvpos: list[int] = field(default_factory=list)      # len(nv_log) at each direct call
     read_first: list[int] = field(default_factory=list)      # registers read before any write (non-argument)
+    phys_compares: int = 0                                   # unsigned register compares against 0xE0000000
     lines: int = 0
 
 
@@ -166,6 +169,9 @@ def scan_text(text: str) -> list[Func]:
                         ls["closed"] = True
                         cur.loops.append({k: ls[k] for k in ("label", "barrier", "calls", "loads", "stores", "atomic")})
             continue
+        cm = CMPLW_RE.search(s)
+        if cm and PHYS_BASE in (consts.get(int(cm.group(1))), consts.get(int(cm.group(2)))):
+            cur.phys_compares += 1
         if "switch (" in s:
             cur.switch_count += 1
             continue

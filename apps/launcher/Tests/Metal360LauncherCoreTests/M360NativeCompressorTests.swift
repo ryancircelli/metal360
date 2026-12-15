@@ -38,6 +38,7 @@ final class M360NativeCompressorTests: XCTestCase {
 
     private static let items: [Item] = [
         Item(mount: "game", path: "default.xex", data: text(300_000)),
+        Item(mount: "game", path: "big.txt", data: text(300_000)),
         Item(mount: "game", path: "random.bin", data: lcg(200_000, seed: 1)),
         Item(mount: "game", path: "tiny.txt", data: text(100)),
         Item(mount: "game", path: "empty.bin", data: Data()),
@@ -119,7 +120,7 @@ final class M360NativeCompressorTests: XCTestCase {
                 let mount = e["mount"] as! String
                 let size = e["size"] as! Int
                 let compression = e["compression"] as? String ?? "none"
-                if mount == "meta" || size < 4096 {
+                if mount == "meta" || size < 4096 || path.hasSuffix(".xex") {
                     XCTAssertEqual(compression, "none", path)
                     XCTAssertNil(e["stored_size"], path)
                     continue
@@ -135,7 +136,7 @@ final class M360NativeCompressorTests: XCTestCase {
                 case "random.bin": // incompressible: every block raw
                     XCTAssertTrue(words.allSatisfy { $0 & 0x8000_0000 != 0 }, path)
                     XCTAssertEqual(stored, 4 + 4 * words.count + size)
-                case "default.xex":
+                case "big.txt":
                     XCTAssertTrue(words.allSatisfy { $0 & 0x8000_0000 == 0 }, path)
                     XCTAssertLessThan(stored, size / 2)
                 default: // mixed.ff has both packed and raw blocks
@@ -170,8 +171,8 @@ final class M360NativeCompressorTests: XCTestCase {
         XCTAssertEqual(meta.displayName, "Test Game")
         XCTAssertEqual(meta.entryCount, v1Meta.entryCount)
         XCTAssertEqual(meta.cover?.path, "cover.png")
-        XCTAssertEqual(M360HeaderReader.readCoverData(at: url), Self.items[5].data)
-        XCTAssertEqual(M360HeaderReader.readMetaFile(named: "shader_prebuild/test.bin", at: url), Self.items[6].data)
+        XCTAssertEqual(M360HeaderReader.readCoverData(at: url), Self.items[6].data)
+        XCTAssertEqual(M360HeaderReader.readMetaFile(named: "shader_prebuild/test.bin", at: url), Self.items[7].data)
         let summary = try M360HeaderReader.readSummary(at: url)
         XCTAssertEqual(summary.dlcs, v1Summary.dlcs)  // logical sizes, not stored sizes
         XCTAssertTrue(summary.hasCover)
@@ -194,7 +195,7 @@ final class M360NativeCompressorTests: XCTestCase {
         let url = try makeV1("hash.m360")
         XCTAssertEqual(GamePatchStore.executableSha256(dataURL: url), expected)
         _ = try M360NativeCompressor.run(url: url, codec: .lz4)
-        XCTAssertNil(GamePatchStore.executableSha256(dataURL: url))  // compressed entry: not hashed
+        XCTAssertEqual(GamePatchStore.executableSha256(dataURL: url), expected)  // .xex stays uncompressed, so it still hashes
         XCTAssertNil(GamePatchStore.executableSha256(dataURL: dir.appendingPathComponent("missing")))
     }
 

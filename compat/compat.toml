@@ -96,3 +96,9 @@ name = "Peggle"
 level = "untested"
 has_dlc = true
 notes = "Zero C++, zero TOML (generic auto-discovery). XBLA + Peggle Nights DLC. Playable on macOS and iOS (.m360 & standalone .ipa)."
+
+[[title]]
+title_id = "584111F7"
+name = "Minecraft: Xbox 360 Edition"
+level = "untested"
+notes = "Zero C++, zero TOML (generic auto-discovery). Title Update 1 (default.xexp). Supported on macOS and iOS (.m360)."

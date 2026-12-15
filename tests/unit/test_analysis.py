@@ -27,6 +27,19 @@ class Analysis(unittest.TestCase):
         self.assertEqual(funcs[0].loops[0]["loads"], 1)
         self.assertEqual(funcs[0].loops[0]["calls"], 0)
 
+    def test_physalias_detects_compare_against_e0000000(self):
+        def body(imm):
+            return (f"\t// lis r25,{imm}\n\tctx.r25.s64 = {imm * 65536};\n"
+                    "\t// cmplw cr6,r11,r25\n\tctx.cr6.compare<uint32_t>(ctx.r11.u32, ctx.r25.u32, ctx.xer);\n"
+                    "\t// blr\n\treturn;\n")
+        for imm, needed in ((-8192, True), (-32768, False)):
+            funcs = model.scan_text(synth.fn(0x82000100, body(imm)))
+            r = derive.derive_physalias(funcs, None)
+            self.assertEqual(r.data["needed"], needed, imm)
+        # a bare lis of 0xE0000000 with no compare does not count
+        funcs = model.scan_text(synth.fn(0x82000100, "\t// lis r25,-8192\n\tctx.r25.s64 = -536870912;\n\t// blr\n\treturn;\n"))
+        self.assertFalse(derive.derive_physalias(funcs, None).data["needed"])
+
     def test_call_regex_accepts_v011_tail_calls(self):
         for line in ("\t__imp__KeSetCurrentStackPointers(ctx, base);",
                      "\tREX_MUSTTAIL return __imp__KeSetCurrentStackPointers(ctx, base);"):

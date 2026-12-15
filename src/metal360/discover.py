@@ -63,8 +63,8 @@ def discover(root: Path, game_dir: Path, executable: str, title_id: str, game_id
     taken = {game_id}
     for path in sorted(p for p in game_dir.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = path.relative_to(game_dir).as_posix()
-        if rel.lower() == executable.lower():
-            continue
+        if rel.lower() == executable.lower() or path.suffix.lower() == ".xexp":
+            continue   # .xexp is a title-update delta patch, not an executable
         with open(path, "rb") as f:
             head = f.read(HEADER_READ)
         if head[:4] not in MAGICS:

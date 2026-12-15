@@ -223,6 +223,14 @@ def _setjmp_toml(analysis_dir: Path) -> str | None:
     return f"# derived by metal360 stage 6b\nsetjmp_address = {data['setjmp']}\nlongjmp_address = {data['longjmp']}\n"
 
 
+def _physalias_toml(analysis_dir: Path) -> str | None:
+    """Root key keeping physical pages at 0xE0000000, or None when no code compares pointers against it."""
+    d = json.loads((analysis_dir / "physalias.json").read_text())
+    if d.get("status") != "derived" or not (d.get("data") or {}).get("needed"):
+        return None
+    return "# derived by metal360 stage 6b: the code compares pointers against 0xE0000000\nno_phys_alias = false\n"
+
+
 def _build_binary(args, work: Path, game_id: str, executable: str, overrides, modules, rexglue: Path, sdk_dir: Path,
                   log: Path, title: str, unopt: bool, native, manifest_text: str, game_api: int, jobs) -> Path:
     """Stages 6a-7 for one executable of the title: recompile, derive, apply, compile. Returns the built binary."""
@@ -240,6 +248,7 @@ def _build_binary(args, work: Path, game_id: str, executable: str, overrides, mo
     from ..analysis import gaps as gaps_mod
     known: dict[str, dict] = {}   # address -> region, accumulated over rounds; registering one can expose the next
     (work / "codegen" / "setjmp.toml").unlink(missing_ok=True)
+    (work / "codegen" / "physalias.toml").unlink(missing_ok=True)
     for rnd in range(12):
         gj = json.loads((analysis_dir / "gaps.json").read_text())
         if gj["status"] != "derived":
@@ -258,7 +267,14 @@ def _build_binary(args, work: Path, game_id: str, executable: str, overrides, mo
             # this a longjmp returns into its caller with a restored stack (BO2 died at boot writing into its code).
             (work / "codegen" / "setjmp.toml").write_text(jmp)
             print(f"stage 6a: setjmp/longjmp derived; recompiling with their call sites routed through the runtime")
-        if not new and not jmp_new:
+        phys = _physalias_toml(analysis_dir)
+        if phys and overrides and re.search(r"(?m)^\s*no_phys_alias\s*=", Path(overrides).read_text()):
+            phys = None   # the title's own overrides already decide it; one source only
+        phys_new = phys is not None and not (work / "codegen" / "physalias.toml").is_file()
+        if phys_new:
+            (work / "codegen" / "physalias.toml").write_text(phys)
+            print("stage 6a: code compares pointers against 0xE0000000; recompiling with no_phys_alias = false")
+        if not new and not jmp_new and not phys_new:
             break
         known.update(new)
         if new:

@@ -43,12 +43,12 @@ You supply your own legally dumped Xbox 360 retail disc image, GOD (SVOD) dump, 
 - **Multiplayer ("Play With Friends" & Metal360 Live):** System Link over Bonjour Wi-Fi, Tailscale/Direct IP, or zero-port-forwarding Room Codes — plus clean-room `XSession*` matchmaking via a self-hostable Cloudflare Worker (`tools/relay/`).
 - **Storage & Single-File `.m360` v2 Container:** Packs base discs, multi-disc slices, STFS Title Updates (`000B0000`), DLC (`00000002`), cover art (`meta/cover.png`), and precompiled Metal shader seeds (`meta/shader_seed/`) into one 4096-byte-aligned, `pread()`-seekable archive with optional **M360 v2** seekable LZ4/zlib block compression (`pack-m360 --compress` & `compress-m360`), millisecond crash-safe tail-append merges (`merge-m360`), and iOS dylib slimming (`-27%` size, `-98%` `__LINKEDIT`).
 - **Daily-Driver Console Launcher (`apps/launcher/`):** Native 2008 NXE-inspired SwiftUI/UIKit launcher for **macOS 14+** and **iOS 17+** featuring 120 Hz GPU-layer touch controls + layout editor + CoreMotion gyro aiming, Xbox 360 Achievements persistence & live HUD toast, iCloud Drive / folder save sync, Save States (Quick Save / Load), offline TU/DLC missing-content catalog, Live FPS + Device Headroom HUD, opt-in Wi-Fi diagnostics dashboard, and macOS split-screen (2–4 copies).
-- **Zero per-game C++ (12/12) & Universal Title ID:** None of the 12 supported games carries per-game C++ code, `[functions]` overrides, or `[shim]` overrides. A game is its 8-hex title id (`415608C3`) everywhere, and any Xbox 360 title can be built or launched with no manifest at all.
+- **Zero per-game C++ (13/13) & Universal Title ID:** None of the 13 supported games carries per-game C++ code, `[functions]` overrides, or `[shim]` overrides. A game is its 8-hex title id (`415608C3`) everywhere, and any Xbox 360 title can be built or launched with no manifest at all.
 - **Clean-Room `0BSD`:** All original Metal360 code and in-repo packages are licensed under [0BSD](LICENSE), enforced by an automated content-safety and SPDX scanner (`tools/safety/scan.py`).
 
 ---
 
-## Supported Game Catalog (12 Supported Games)
+## Supported Game Catalog (13 Supported Games)
 
 Any Xbox 360 title can be attempted with no package at all: modules and optional overrides are discovered from the game itself (`--generic` skips a matching package on purpose). See [docs/compat.md](docs/compat.md) for the generated compatibility table and [docs/adding-a-game.md](docs/adding-a-game.md) to bring up new titles.
 
@@ -66,6 +66,7 @@ Any Xbox 360 title can be attempted with no package at all: modules and optional
 | **Mass Effect 2** | `454108CE` | `packages/454108CE` | Pure TOML (zero C++) | Multi-disc (2 discs sharing one code image), zero C++ | macOS, iOS |
 | **Assassin's Creed** | `555307D4` | `packages/555307D4` | Pure TOML (zero C++) | Zero overrides, zero C++ | macOS, iOS |
 | **Peggle** | `58410889` | *(generic — zero TOML)* | Zero C++, zero TOML | XBLA + Peggle Nights DLC, standalone iOS `.ipa` | macOS, iOS |
+| **Minecraft: Xbox 360 Edition** | `584111F7` | *(generic — zero TOML)* | Zero C++, zero TOML | Title Update 1 (`default.xexp`) | macOS, iOS |
 
 ---
 

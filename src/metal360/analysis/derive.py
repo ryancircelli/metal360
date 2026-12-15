@@ -144,6 +144,13 @@ def derive_lto(funcs: list[Func], img: Image | None, parts: int = 8) -> Derivati
                                               "hot_functions": len(hot), "groups": groups})
 
 
+def derive_physalias(funcs: list[Func], img: Image | None) -> Derivation:
+    """Code that tells physical from heap pointers by comparing against 0xE0000000 (`lis rX,-0x2000; cmplw`) needs
+    physical pages at that address, so the 4 KB-page physical alias (`no_phys_alias`) must stay off."""
+    n = sum(f.phys_compares for f in funcs)
+    return Derivation("physalias", "derived", data={"compares": n, "needed": n > 0})
+
+
 DERIVATIONS = {
     "barriers": (derive_barriers, False),
     "hooks": (derive_hooks, False),
@@ -152,6 +159,7 @@ DERIVATIONS = {
     "memaccess": (derive_memaccess, False),
     "readfirst": (derive_readfirst, False),
     "lto": (derive_lto, False),
+    "physalias": (derive_physalias, False),
     "gaps": (None, False),  # computed by analysis.gaps (needs the generated sources, not the scan)
 }
 # second value: required. A required derivation that is underivable fails the build (exit 9); the others
