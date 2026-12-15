@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: 0BSD
+
+import Metal360LauncherCore
+import SwiftUI
+
+/// "Play With Friends (System Link)": internet room code, nearby Wi-Fi (Bonjour), or direct / Tailscale IPs.
+public struct MultiplayerView: View {
+    private enum Tab: String, CaseIterable, Identifiable {
+        case internet = "Internet Room", nearby = "Nearby Wi-Fi", direct = "Direct / Tailscale"
+        var id: String { rawValue }
+    }
+
+    @StateObject private var discovery = BonjourPeerDiscovery()
+    @ObservedObject private var client = MultiplayerRoomClient.shared
+    @ObservedObject private var session = MultiplayerSessionState.shared
+    @State private var tab: Tab = .internet
+    @State private var joinCode = ""
+    @Environment(\.dismiss) private var dismiss
+    private let accent = BladesTheme.accent(for: .settings)
+
+    public init() {}
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Label("Play With Friends (System Link)", systemImage: "person.2.wave.2.fill")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Spacer()
+                    BladeActionButton("Done", systemImage: "checkmark", accent: accent, isPrimary: false) { dismiss() }
+                }
+                Text("Start the game, then open its System Link menu. Works in BO2 Zombies/MP, BO1, Halo 3, Gears of War and Forza Horizon 1. Settings apply the next time a game launches.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BladesTheme.textSecondary)
+                Picker("Mode", selection: $tab) {
+                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                switch tab {
+                case .internet: internetCard
+                case .nearby: nearbyCard
+                case .direct: directCard
+                }
+                liveCard
+                envCard
+            }
+            .padding(16)
+        }
+        .background(Color.black.opacity(0.9))
+        .onChange(of: tab) { _, new in
+            if new == .nearby { discovery.start() } else { discovery.stop() }
+        }
+        .onDisappear { discovery.stop() }
+    }
+
+    private var internetCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Relay URL (your own Cloudflare Worker, see tools/relay)")
+                    .font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                TextField("wss://your-relay.example.workers.dev", text: $client.relayURL)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                #endif
+                if let room = client.roomCode {
+                    Text(room)
+                        .font(.system(size: 28, weight: .bold, design: .monospaced))
+                        .foregroundStyle(accent)
+                        .textSelection(.enabled)
+                    Text(statusLine).font(.system(size: 12, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
+                    BladeActionButton("Leave Room", systemImage: "xmark.circle", accent: accent, isPrimary: false) { client.disconnect() }
+                } else {
+                    BladeActionButton("Create Room", systemImage: "plus.circle.fill", accent: accent) {
+                        client.connect(code: RoomCode.generate())
+                    }
+                    HStack {
+                        TextField("XXXX-XXXX", text: $joinCode).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                        BladeActionButton("Join Room", systemImage: "arrow.right.circle", accent: accent, isDisabled: RoomCode.normalize(joinCode) == nil) {
+                            client.connect(code: joinCode)
+                        }
+                    }
+                    if case .failed(let message) = client.state {
+                        Text(message).font(.system(size: 12)).foregroundStyle(.red)
+                    }
+                }
+                Text("Share the code; friends enter it on their device. Works over cellular and behind CGNAT.")
+                    .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+            }
+        }
+    }
+
+    private var liveCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Metal360 Live (Xbox Live Matchmaking)", isOn: $client.liveEnabled)
+                    .foregroundStyle(BladesTheme.textPrimary)
+                TextField("Gamertag (letters and digits, 15 max)", text: $client.gamertag)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                #endif
+                Text("Unlocks the Xbox Live menus (Peggle Peg Party/Duel, BO1/BO2 Custom Games & Zombies, Halo 3, Gears, Forza Horizon 1, NFS) using the same Worker URL as the Internet Room.")
+                    .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+                if client.liveEnabled && session.liveAPIURL == nil {
+                    Text("Enter your Worker URL on the Internet Room tab first.").font(.system(size: 11)).foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    private var statusLine: String {
+        switch client.state {
+        case .idle: return "Idle"
+        case .connecting: return "Connecting…"
+        case .connected: return "Connected • \(client.peerCount) player\(client.peerCount == 1 ? "" : "s")" + (client.pingMs.map { " • \($0) ms" } ?? "")
+        case .failed(let m): return m
+        }
+    }
+
+    private var nearbyCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Devices on this Wi-Fi running Metal360").font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                if discovery.peers.isEmpty {
+                    Text("Searching… (allow Local Network access if prompted)")
+                        .font(.system(size: 12)).foregroundStyle(BladesTheme.textSecondary)
+                }
+                ForEach(discovery.peers) { peer in
+                    Toggle(isOn: Binding(
+                        get: { session.nearbyPeers.contains(peer.ip) },
+                        set: { on in
+                            session.nearbyPeers.removeAll { $0 == peer.ip }
+                            if on { session.nearbyPeers.append(peer.ip) }
+                        }
+                    )) {
+                        Text("\(peer.id)  \(peer.ip)").font(.system(size: 13, design: .monospaced))
+                    }
+                    .foregroundStyle(BladesTheme.textPrimary)
+                }
+            }
+        }
+    }
+
+    private var directCard: some View {
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Peer IPs, comma or space separated (LAN or Tailscale 100.x)").font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                TextField("192.168.1.20, 100.64.0.7", text: $session.directPeersText)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+            }
+        }
+    }
+
+    private var envCard: some View {
+        let env = session.launchEnvironmentOverrides()
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(env.keys.sorted(), id: \.self) { key in
+                Text("\(key)=\(env[key] ?? "")").font(.system(size: 11, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
+            }
+            if env.isEmpty {
+                Text("No System Link overrides active").font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+            }
+        }
+    }
+}

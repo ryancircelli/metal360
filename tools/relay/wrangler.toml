@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: 0BSD
+name = "metal360-relay"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDurableObject"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "SessionBrokerDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDurableObject"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SessionBrokerDurableObject"]
