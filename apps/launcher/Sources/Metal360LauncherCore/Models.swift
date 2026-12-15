@@ -497,6 +497,25 @@ public struct IOSGameModuleManifest: Equatable, Codable, Sendable {
     }
 }
 
+/// MetalFX upscaling mode (`REX_METAL_UPSCALE_MODE`).
+public enum UpscaleMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off
+    case metalFX = "metalfx"
+
+    public var id: String { rawValue }
+    public var label: String { self == .off ? "Off" : "MetalFX" }
+}
+
+/// Internal render-scale preset for the Metal backend (`REX_METAL_RENDER_SCALE`).
+public enum RenderScalePreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case s075 = "0.75"
+    case s100 = "1.0"
+    case s150 = "1.5"
+
+    public var id: String { rawValue }
+    public var label: String { rawValue + "x" }
+}
+
 /// Per-game settings overrides stored inside `LauncherSettings.gameOverrides`.
 /// Every field is optional (`nil` = inherit global `LauncherSettings` value).
 public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
@@ -512,6 +531,10 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     public var hapticsEnabled: Bool?
     /// GPU frame generation (2x) override: `nil` = inherit global `LauncherSettings.frameGeneration`.
     public var frameGeneration: Bool?
+    /// MetalFX upscaling override: `nil` = inherit global `LauncherSettings.upscaleMode`.
+    public var upscaleMode: UpscaleMode?
+    /// Metal render-scale override: `nil` = inherit global `LauncherSettings.metalRenderScale`.
+    public var metalRenderScale: RenderScalePreset?
 
     public init(
         showFPS: Bool? = nil,
@@ -519,8 +542,12 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         renderScale: Double? = nil,
         touchControlsOverride: String? = nil,
         hapticsEnabled: Bool? = nil,
-        frameGeneration: Bool? = nil
+        frameGeneration: Bool? = nil,
+        upscaleMode: UpscaleMode? = nil,
+        metalRenderScale: RenderScalePreset? = nil
     ) {
+        self.upscaleMode = upscaleMode
+        self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
         self.frameGeneration = frameGeneration
         self.showFPS = showFPS
@@ -530,7 +557,7 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration
+        case showFPS, precompileShadersBeforePlay, renderScale, touchControlsOverride, hapticsEnabled, frameGeneration, upscaleMode, metalRenderScale
     }
 
     public init(from decoder: Decoder) throws {
@@ -546,6 +573,9 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
         self.touchControlsOverride = Self.normalizedTouchControlsOverride(rawTouch)
         self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)
         self.frameGeneration = try container.decodeIfPresent(Bool.self, forKey: .frameGeneration)
+        // Unknown raw values (older/newer builds) fall back to inherit rather than failing the whole file.
+        self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? nil
+        self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? nil
     }
 
     public var isEmpty: Bool {
@@ -555,6 +585,8 @@ public struct PerGameSettingsOverride: Equatable, Codable, Sendable {
             && touchControlsOverride == nil
             && hapticsEnabled == nil
             && frameGeneration == nil
+            && upscaleMode == nil
+            && metalRenderScale == nil
     }
 
     /// Maps `touchControlsOverride` (`"always"` / `"hidden"` / `nil`) to an optional in-game visibility override.
@@ -595,6 +627,10 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
     public var hapticsEnabled: Bool
     /// GPU frame generation (2x, e.g. 30 to 60 FPS). Opt-in.
     public var frameGeneration: Bool
+    /// MetalFX spatial upscaling. Default off.
+    public var upscaleMode: UpscaleMode
+    /// Metal internal render scale. Default 1.0x.
+    public var metalRenderScale: RenderScalePreset
 
     public init(
         launchersDirectoryPath: String = LauncherSettings.defaultLaunchersDirectoryPath(),
@@ -605,8 +641,12 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         touchPad: TouchPadLayout = TouchPadLayout(),
         gameOverrides: [String: PerGameSettingsOverride] = [:],
         hapticsEnabled: Bool = true,
-        frameGeneration: Bool = false
+        frameGeneration: Bool = false,
+        upscaleMode: UpscaleMode = .off,
+        metalRenderScale: RenderScalePreset = .s100
     ) {
+        self.upscaleMode = upscaleMode
+        self.metalRenderScale = metalRenderScale
         self.hapticsEnabled = hapticsEnabled
         self.frameGeneration = frameGeneration
         self.launchersDirectoryPath = launchersDirectoryPath
@@ -628,6 +668,8 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
         case gameOverrides
         case hapticsEnabled
         case frameGeneration
+        case upscaleMode
+        case metalRenderScale
     }
 
     public init(from decoder: Decoder) throws {
@@ -649,11 +691,29 @@ public struct LauncherSettings: Equatable, Codable, Sendable {
                 try container.decodeIfPresent([String: PerGameSettingsOverride].self, forKey: .gameOverrides) ?? [:])
         self.hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         self.frameGeneration = try container.decodeIfPresent(Bool.self, forKey: .frameGeneration) ?? false
+        self.upscaleMode = (try? container.decodeIfPresent(UpscaleMode.self, forKey: .upscaleMode)) ?? .off
+        self.metalRenderScale = (try? container.decodeIfPresent(RenderScalePreset.self, forKey: .metalRenderScale)) ?? .s100
     }
 
     /// Effective frame-generation setting for the game keyed by `titleKey` (per-game override, else global).
     public func effectiveFrameGeneration(for titleKey: String) -> Bool {
         gameOverrides[titleKey]?.frameGeneration ?? frameGeneration
+    }
+
+    public func effectiveUpscaleMode(for titleKey: String) -> UpscaleMode {
+        gameOverrides[titleKey]?.upscaleMode ?? upscaleMode
+    }
+
+    public func effectiveMetalRenderScale(for titleKey: String) -> RenderScalePreset {
+        gameOverrides[titleKey]?.metalRenderScale ?? metalRenderScale
+    }
+
+    /// Engine env for MetalFX upscaling + Metal render scale (always set so per-game switches take effect).
+    public func upscaleEnvironment(for titleKey: String) -> [String: String] {
+        [
+            "REX_METAL_UPSCALE_MODE": effectiveUpscaleMode(for: titleKey).rawValue,
+            "REX_METAL_RENDER_SCALE": effectiveMetalRenderScale(for: titleKey).rawValue,
+        ]
     }
 
     /// Effective rumble-haptics setting for `game` (per-game override, else global).
