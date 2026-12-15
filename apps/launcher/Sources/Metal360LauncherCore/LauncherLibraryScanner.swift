@@ -94,14 +94,15 @@ public struct LauncherLibraryScanner: Sendable {
 
         let buildStamp = parseBuildStamp(rawPlist["Metal360Build"])
         let iconURL = resolveBundleIcon(bundleURL: bundleURL, iconField: rawPlist["CFBundleIconFile"] as? String, fileManager: fm)
-        let saveStates = scanSaveStates(
+        let saveStates = (scanSaveStates(
             gameID: gameID,
             titleKey: titleKey,
             savepointsDirectory: applicationSupportDirectory
                 .appendingPathComponent(titleKey, isDirectory: true)
                 .appendingPathComponent("savepoints", isDirectory: true),
             fileManager: fm
-        )
+        ) + SavepointStore(supportRoot: applicationSupportDirectory).list(gameID: gameID, titleKey: titleKey))
+            .sorted { $0.modifiedAt > $1.modifiedAt }
 
         return GameEntry(
             gameID: gameID,
@@ -248,7 +249,8 @@ public struct LauncherLibraryScanner: Sendable {
                     titleKey: manifest.titleId,
                     savepointsDirectory: engineSavepointsDir,
                     fileManager: fm
-                )
+                ) + SavepointStore(supportRoot: metal360Root.appendingPathComponent("Support", isDirectory: true))
+                    .list(gameID: manifest.id, titleKey: manifest.titleId)
             ).sorted { $0.modifiedAt > $1.modifiedAt }
 
             entries.append(GameEntry(
@@ -304,13 +306,15 @@ public struct LauncherLibraryScanner: Sendable {
             guard let meta = try? M360HeaderReader.readMetadata(at: file),
                   let titleID = TitleID.parse(meta.titleID),
                   seen.insert(titleID).inserted else { continue }
-            let saveStates = scanSaveStates(
+            let supportRoot = assetsDirectory.deletingLastPathComponent()
+                .appendingPathComponent("Support", isDirectory: true)
+            let saveStates = (scanSaveStates(
                 gameID: titleID, titleKey: titleID,
-                savepointsDirectory: assetsDirectory.deletingLastPathComponent()
-                    .appendingPathComponent("Support", isDirectory: true)
+                savepointsDirectory: supportRoot
                     .appendingPathComponent(titleID, isDirectory: true)
                     .appendingPathComponent("savepoints", isDirectory: true),
-                fileManager: fm)
+                fileManager: fm) + SavepointStore(supportRoot: supportRoot).list(gameID: titleID, titleKey: titleID))
+                .sorted { $0.modifiedAt > $1.modifiedAt }
             let name = meta.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             out.append(GameEntry(
                 gameID: titleID,

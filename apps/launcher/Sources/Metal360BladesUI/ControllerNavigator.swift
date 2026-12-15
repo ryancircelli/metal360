@@ -741,7 +741,8 @@ public final class BladesLauncherViewModel: ObservableObject {
                 game: game,
                 mode: .solo(saveState: saveState),
                 settings: settings,
-                forcePrecompileShaders: forcePrecompileShaders
+                forcePrecompileShaders: forcePrecompileShaders,
+                loadSavepointURL: saveState?.fileURL
             )
             try gameLauncher.launch(spec)
             lastLaunchSpec = spec
@@ -812,7 +813,8 @@ public final class BladesLauncherViewModel: ObservableObject {
                 saveState: saveState,
                 settings: settings,
                 forcePrecompileShaders: forcePrecompileShaders,
-                universalVMAvailable: runtimeBridge.bindUniversalVM()
+                universalVMAvailable: runtimeBridge.bindUniversalVM(),
+                loadSavepointURL: saveState?.fileURL
             )
             touchOverlayOverride = settings.effectiveTouchControlsOverride(for: game)
             hasLoggedFirstTouchInput = false

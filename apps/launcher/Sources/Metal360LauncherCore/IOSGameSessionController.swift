@@ -102,6 +102,18 @@ public final class IOSGameSessionController: ObservableObject {
         @Published public fileprivate(set) var vmHeadroom: Double?
         /// Latest `rex_runtime_get_fps` reading (nil when the engine does not export it); polled on the same 1 Hz tick.
         @Published public fileprivate(set) var fpsTelemetry: LiveFpsTelemetry?
+        /// Short status line (e.g. "State Saved"); clears itself after 2 seconds.
+        @Published public private(set) var toast: String?
+        private var toastTask: Task<Void, Never>?
+
+        public func showToast(_ text: String) {
+            toast = text
+            toastTask?.cancel()
+            toastTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if !Task.isCancelled { self?.toast = nil }
+            }
+        }
     }
 
     @Published public private(set) var state: State = .idle

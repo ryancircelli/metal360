@@ -133,7 +133,7 @@ public struct SaveStatesBladeView: View {
 
                 Spacer()
 
-                BladeActionButton("Resume", systemImage: "play.fill", accent: accent, isPrimary: isSelected) {
+                BladeActionButton("Load State", systemImage: "play.fill", accent: accent, isPrimary: isSelected) {
                     viewModel.launchSelectedSolo(saveState: save)
                 }
 

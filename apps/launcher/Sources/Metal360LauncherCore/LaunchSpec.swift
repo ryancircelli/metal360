@@ -59,12 +59,16 @@ public struct LaunchSpec: Equatable, Sendable {
 public struct LaunchSpecBuilder: Sendable {
     public init() {}
 
+    /// CLI flag that makes the engine restore a `.rexsp` on boot.
+    public static func loadSavepointArgument(_ url: URL) -> String { "--kernel.load_savepoint=\(url.path)" }
+
     public func build(
         game: GameEntry,
         mode: LaunchMode,
         settings: LauncherSettings,
         forcePrecompileShaders: Bool = false,
-        baseEnvironment: [String: String] = [:]
+        baseEnvironment: [String: String] = [:],
+        loadSavepointURL: URL? = nil
     ) throws -> LaunchSpec {
         let effectiveVideo = settings.effectiveVideo(for: game, forcePrecompileShaders: forcePrecompileShaders)
         var env = baseEnvironment
@@ -114,6 +118,9 @@ public struct LaunchSpecBuilder: Sendable {
         switch game.source {
         case .macOSBundle(_, let executableURL, _):
             var args: [String] = []
+            if let loadSavepointURL, case .solo = mode {
+                args.append(Self.loadSavepointArgument(loadSavepointURL))
+            }
             if effectiveVideo.showFPS {
                 args.append("--ui.show_fps=true")
             }

@@ -29,6 +29,9 @@ public enum Metal360RuntimeSymbol {
     public static let iosRunTitleVM = "rex_ios_run_title_vm"
     /// `bool rex_runtime_get_fps(RexFpsTelemetry*)` from `librexbase.dylib`.
     public static let runtimeGetFps = "rex_runtime_get_fps"
+    /// `int rex_savepoint_is_available(void)` / `int rex_savepoint_capture(path, err_buf, err_cap)` (optional; newer engines only).
+    public static let savepointIsAvailable = "rex_savepoint_is_available"
+    public static let savepointCapture = "rex_savepoint_capture"
     public static let setAchievementCallback = "rex_set_achievement_callback"
     /// Headless shader precompile + cancel (`rex/ui/shader_progress_c.h`, exported by `librexgpu-xenos-metal.dylib`).
     public static let metalPrecompileM360Shaders = "rex_metal_precompile_m360_shaders"
@@ -207,6 +210,11 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     /// `bool rex_runtime_get_fps(RexFpsTelemetry* out)`.
     public typealias RuntimeGetFpsFunction = @convention(c) (UnsafeMutableRawPointer?) -> UInt8
 
+    /// `int rex_savepoint_is_available(void)`.
+    public typealias SavepointIsAvailableFunction = @convention(c) () -> Int32
+    /// `int rex_savepoint_capture(const char* path_utf8, char* err_buf, size_t err_cap)`; 0 on success.
+    public typealias SavepointCaptureFunction = @convention(c) (UnsafePointer<CChar>?, UnsafeMutablePointer<CChar>?, Int) -> Int32
+
     /// Process-wide bridge used by the app UI.
     public static let shared = Metal360RuntimeBridge()
 
@@ -245,6 +253,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
     private var precompileCancelFn: ShaderPrecompileCancelFunction?
     private var runTitleVMFn: RexIOSRunTitleFunction?
     private var runtimeGetFpsFn: RuntimeGetFpsFunction?
+    private var savepointIsAvailableFn: SavepointIsAvailableFunction?
+    private var savepointCaptureFn: SavepointCaptureFunction?
     private var cachedHostSurface: CachedHostSurface?
     private var desiredTouchConnected: Bool?
     private var lastSent: EncodedTouchState?
@@ -485,6 +495,8 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         let relaunchPtr = resolver.resolve(Metal360RuntimeSymbol.iosTakePendingRelaunch)
         let setGameRegistrarPtr = resolver.resolve(Metal360RuntimeSymbol.iosSetGameRegistrar)
         let fpsPtr = resolver.resolve(Metal360RuntimeSymbol.runtimeGetFps)
+        let savepointAvailablePtr = resolver.resolve(Metal360RuntimeSymbol.savepointIsAvailable)
+        let savepointCapturePtr = resolver.resolve(Metal360RuntimeSymbol.savepointCapture)
 
         var replaySurface: CachedHostSurface?
         var replaySetFn: IOSSetHostMetalLayerFunction?
@@ -522,6 +534,10 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         }
         if let fpsPtr {
             runtimeGetFpsFn = unsafeBitCast(fpsPtr, to: RuntimeGetFpsFunction.self)
+        }
+        if let savepointAvailablePtr, let savepointCapturePtr {
+            savepointIsAvailableFn = unsafeBitCast(savepointAvailablePtr, to: SavepointIsAvailableFunction.self)
+            savepointCaptureFn = unsafeBitCast(savepointCapturePtr, to: SavepointCaptureFunction.self)
         }
         if let cached = cachedHostSurface, let setFn = hostLayerSet {
             replaySurface = cached
@@ -568,6 +584,33 @@ public final class Metal360RuntimeBridge: @unchecked Sendable {
         var raw = RexFpsTelemetry()
         guard withUnsafeMutablePointer(to: &raw, { fn(UnsafeMutableRawPointer($0)) }) != 0 else { return nil }
         return LiveFpsTelemetry(raw: raw)
+    }
+
+    /// `true` when the engine exports the savepoint ABI and reports a title able to capture right now.
+    public var isSavepointCaptureAvailable: Bool {
+        lock.lock()
+        let fn = savepointIsAvailableFn
+        lock.unlock()
+        return (fn?() ?? 0) != 0
+    }
+
+    /// Captures a `.rexsp` to `url` (parent folder created). Blocks while the engine snapshots: call off the main thread.
+    public func captureSavepoint(to url: URL) -> Result<Void, SavepointError> {
+        lock.lock()
+        let fn = savepointCaptureFn
+        lock.unlock()
+        guard let fn else { return .failure(.unavailable) }
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        } catch {
+            return .failure(.io(error.localizedDescription))
+        }
+        var err = [CChar](repeating: 0, count: 256)
+        let code = url.path.withCString { fn($0, &err, err.count) }
+        guard code != 0 else { return .success(()) }
+        let message = String(cString: err)
+        return .failure(.engine(message.isEmpty ? "Engine returned \(code)" : message))
     }
 
     /// `true` once `rex_ios_run_title_vm` is bound (Universal Zero-JIT VM can boot any `.m360`).

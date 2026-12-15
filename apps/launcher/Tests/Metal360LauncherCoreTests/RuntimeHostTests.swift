@@ -539,6 +539,19 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(Set(game.saveStates.map(\.name)), ["imported", "engine"])
     }
 
+    func testScannerIncludesQuickSaveFolderAndPlannerPassesLoadSavepointArg() throws {
+        let layout = try makeLayout()
+        try write("x", to: layout.bundledDataURL(for: "nfsmw").appendingPathComponent("GAME.DAT"))
+        let quick = SavepointStore(supportRoot: layout.supportRootURL).url(titleKey: "454107D9", slot: "quick")
+        try write("q", to: quick)
+        let game = try XCTUnwrap(scan(layout).first)
+        XCTAssertEqual(game.saveStates.map(\.name), ["quick"])
+        let plain = try IOSGameLaunchPlanner(layout: layout).plan(for: game)
+        XCTAssertFalse(plain.arguments.contains { $0.hasPrefix("--kernel.load_savepoint") })
+        let plan = try IOSGameLaunchPlanner(layout: layout).plan(for: game, loadSavepointURL: quick)
+        XCTAssertTrue(plan.arguments.contains("--kernel.load_savepoint=\(quick.path)"))
+    }
+
     func testLaunchPlannerBuildsRexArgvAndEnvironment() throws {
         let layout = try makeLayout()
         try write("x", to: layout.bundledDataURL(for: "nfsmw").appendingPathComponent("GAME.DAT"))

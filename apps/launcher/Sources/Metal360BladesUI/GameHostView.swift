@@ -328,6 +328,21 @@ public struct GameHostView: View {
                     .accessibilityLabel("Controller connected")
             }
 
+            if isRunning && viewModel.runtimeBridge.isSavepointCaptureAvailable {
+                Button {
+                    quickSave()
+                    resetAutoCollapseIfExpanded()
+                } label: {
+                    Label("Quick Save", systemImage: "square.and.arrow.down")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+            }
+
             pillButton(systemImage: "circle.grid.cross.fill", label: "Guide", highlighted: false) {
                 viewModel.pulseGuideButton()
                 resetAutoCollapseIfExpanded()
@@ -391,6 +406,27 @@ public struct GameHostView: View {
         }
     }
 
+    /// Snapshots to `quick.rexsp` on a background task: the engine blocks while it writes the file.
+    private func quickSave() {
+        guard let plan else { return }
+        let bridge = viewModel.runtimeBridge
+        let store = SavepointStore(supportRoot: plan.supportURL.deletingLastPathComponent())
+        let titleKey = plan.titleKey
+        let hud = session.hud
+        Task.detached {
+            let result = store.quickSave(titleKey: titleKey) { bridge.captureSavepoint(to: $0) }
+            await MainActor.run {
+                switch result {
+                case .success:
+                    hud.showToast("State Saved")
+                    viewModel.refreshLibrary()
+                case .failure(let error):
+                    hud.showToast(error.localizedDescription)
+                }
+            }
+        }
+    }
+
     private func pillButton(systemImage: String, label: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
@@ -442,12 +478,22 @@ private struct GameHUDPills: View {
                 shaderCompilePill
                     .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
             }
+            if let toast = hud.toast {
+                Text(toast)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .transition(.opacity)
+            }
             if isRunning && showHeadroom,
                let text = LiveFpsTelemetry.pillText(fps: hud.fpsTelemetry, headroom: hud.vmHeadroom) {
                 fpsPill(text, headroom: hud.vmHeadroom, upscale: hud.fpsTelemetry?.upscaleActive == true)
             }
         }
         .animation(.easeInOut(duration: 0.24), value: hud.isCompilingShaders)
+        .animation(.easeInOut(duration: 0.24), value: hud.toast)
     }
 
     /// One pill: live FPS and VM headroom (`30→60 FPS · 4.6×`), tinted by headroom (green >=3.5x, yellow 2-3.5x, orange <2x).

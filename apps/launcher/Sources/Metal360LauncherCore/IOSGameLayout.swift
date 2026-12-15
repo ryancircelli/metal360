@@ -842,6 +842,7 @@ public struct IOSGameLaunchPlanner: Sendable {
         settings: LauncherSettings = LauncherSettings(),
         forcePrecompileShaders: Bool = false,
         universalVMAvailable: Bool = false,
+        loadSavepointURL: URL? = nil,
         fileManager fm: FileManager = .default
     ) throws -> IOSGameLaunchPlan {
         guard case .iOSModule(let manifestURL, let aotDylibURL, let scannedAssetsURL, _) = game.source else {
@@ -946,6 +947,9 @@ public struct IOSGameLaunchPlanner: Sendable {
             args.append("--game_data_root=\(assets.path)")
         }
         args.append("--user_data_root=\(supportURL.path)")
+        if let loadSavepointURL {
+            args.append(LaunchSpecBuilder.loadSavepointArgument(loadSavepointURL))
+        }
         if !extra.contains(where: { $0.hasPrefix("--cache_root") || $0.hasPrefix("--app.cache_root") }) {
             let cacheURL = supportURL.appendingPathComponent("cache", isDirectory: true)
             args.append("--cache_root=\(cacheURL.path)")
