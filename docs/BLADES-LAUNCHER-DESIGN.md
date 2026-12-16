@@ -9,8 +9,8 @@ The dashboard presents four hubs — **Games**, **Saves**, **Connect**, and **Sy
 
 1. **Portrait & Narrow Windows (`height > width || width < 600`) — Full-Width Panorama Hub:**
    - Uses 100% of screen width with no vertical side strips.
-   - Oversized lowercase `Avenir Next` hub titles (`games`, `saves`, `connect`, `system`) sit on a single shared baseline; upcoming hubs wrap circularly and peek in from the right edge at smaller sizes and lower opacity.
-   - Horizontal swiping (with velocity-aware flick detection and live finger follow) and hardware controller `LB`/`RB` loop circularly in both directions (`games ↔ saves ↔ connect ↔ system ↔ games`).
+   - Oversized lowercase `Avenir Next` hub titles (`games`, `saves`, `connect`, `system`) sit on a single shared baseline; the titles run in one fixed line, so the next hubs peek in from the right edge at smaller sizes and lower opacity, passed hubs slide off the left, and nothing follows `system`.
+   - On iOS the hubs sit side by side in a native paging `UIScrollView` (`AeroHorizontalPager`): 1:1 finger tracking, system flick momentum, catch mid-flight, and a rubber-band bounce at both ends. The titles, sky colours and parallax follow its live position every frame. Swipes and controller `LB`/`RB` both stop at the ends (`games → saves → connect → system`); nothing loops.
    - Hardware controller legends appear only when a controller is connected.
 
 2. **Widescreen (`width >= height && width >= 600` — Landscape iPhone, iPad, macOS, TV) — Full-Screen Stepped Folder-Tab Blades:**

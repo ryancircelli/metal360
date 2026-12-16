@@ -499,14 +499,14 @@ public final class BladesLauncherViewModel: ObservableObject {
         guard !isGameHostPresented else { return }
         let order = BladeTab.dashboardBlades
         let current = order.firstIndex(of: selectedBlade.dashboardBlade) ?? 0
-        selectBlade(order[(current - 1 + order.count) % order.count])
+        selectBlade(order[BladeTab.clampedIndex(current, by: -1, count: order.count)])
     }
 
     public func nextBlade() {
         guard !isGameHostPresented else { return }
         let order = BladeTab.dashboardBlades
         let current = order.firstIndex(of: selectedBlade.dashboardBlade) ?? 0
-        selectBlade(order[(current + 1) % order.count])
+        selectBlade(order[BladeTab.clampedIndex(current, by: 1, count: order.count)])
     }
 
     public func selectCard(at index: Int) {

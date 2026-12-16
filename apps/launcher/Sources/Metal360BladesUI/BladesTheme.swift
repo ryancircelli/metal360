@@ -228,10 +228,9 @@ extension BladeTab {
     /// Panorama hub title: set lowercase and light, like a phone hub header.
     public var hubTitle: String { dashboardTitle.lowercased() }
 
-    /// The hub `delta` steps on from `index` among `count` hubs. The hubs loop both ways, as the panorama titles do.
-    static func wrappedIndex(_ index: Int, by delta: Int, count: Int) -> Int {
-        guard count > 0 else { return 0 }
-        return ((index + delta) % count + count) % count
+    /// The hub `delta` steps on from `index` among `count` hubs. The hubs run in a line and stop at both ends.
+    static func clampedIndex(_ index: Int, by delta: Int, count: Int) -> Int {
+        min(max(index + delta, 0), max(count - 1, 0))
     }
 
     public var dashboardSymbol: String {
@@ -279,28 +278,32 @@ extension BladesTheme {
     static let groove = Gradient(colors: [Color(hex: 0x3A4046).opacity(0), Color(hex: 0x3A4046), Color(hex: 0x14181C)])
 }
 
-/// The live sideways swipe on the dashboard. Only the layers that slide with it read `x`, so a drag moves cached
-/// layers by GPU offset without re-running the dashboard, its cards or the backdrop drawing.
+/// The live position of the dashboard's hub pager, in hubs: 0 is games and 3 is system, fractional mid-swipe,
+/// and past either end while the pager rubber-bands. Only the layers that slide with it read `progress`, so a
+/// swipe moves cached layers by GPU offset without re-running the dashboard, its cards or the backdrop drawing.
 @MainActor @Observable
-final class SwipeDrag {
-    var x: CGFloat = 0
+final class HubScroll {
+    var progress: CGFloat = 0
 }
 
-/// `content` slid sideways by `factor` of the live swipe, at most `limit` points either way.
-struct DragShifted<Content: View>: View {
-    let drag: SwipeDrag?
+/// `content` slid sideways by `factor` of the pager's travel away from hub `rest`, at most `limit` points either way.
+struct ScrollShifted<Content: View>: View {
+    let scroll: HubScroll?
+    let rest: Int
+    let width: CGFloat
     let factor: CGFloat
     let limit: CGFloat
     let content: Content
 
     var body: some View {
-        content.offset(x: min(max((drag?.x ?? 0) * factor, -limit), limit))
+        let travel = ((scroll?.progress ?? CGFloat(rest)) - CGFloat(rest)) * width
+        content.offset(x: min(max(-travel * factor, -limit), limit))
     }
 }
 
 extension View {
-    func dragShifted(_ drag: SwipeDrag?, by factor: CGFloat, limit: CGFloat = .infinity) -> some View {
-        DragShifted(drag: drag, factor: factor, limit: limit, content: self)
+    func scrollShifted(_ scroll: HubScroll?, rest: Int, width: CGFloat, by factor: CGFloat, limit: CGFloat = .infinity) -> some View {
+        ScrollShifted(scroll: scroll, rest: rest, width: width, factor: factor, limit: limit, content: self)
     }
 }
 
@@ -650,32 +653,27 @@ private struct AeroBubble {
 /// a curved horizon, and a glossy silver floor etched with concentric ripple rings.
 ///
 /// Everything is drawn once per hub and size into cached GPU layers; a live swipe only slides the orb layers and
-/// the ripple rings sideways, so dragging never redraws the backdrop.
+/// the ripple rings sideways and crossfades the sky, so dragging never redraws the backdrop.
 struct AeroBackdrop: View {
     let blade: BladeTab
     /// Height of the floor's crest, as a fraction of the view's height.
     let horizon: CGFloat
     /// Resting sideways shift (points) of the parallax layers for the open hub.
     let parallax: CGFloat
-    /// The live swipe; it moves the parallax by 0.3 of the finger's travel.
-    var drag: SwipeDrag?
+    /// The live hub pager, if any; the parallax follows it at 0.18 of a screen per hub, matching the dashboard's rest shift.
+    var scroll: HubScroll?
+
+    /// Index of `blade` in the dashboard order, the hub the pager travels away from.
+    private var rest: Int { BladeTab.dashboardBlades.firstIndex(of: blade.dashboardBlade) ?? 0 }
 
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
             let crest = size.height * horizon
-            let sky = BladesTheme.sky(for: blade)
             let glow = BladesTheme.secondaryAccent(for: blade)
             ZStack(alignment: .topLeading) {
-                LinearGradient(stops: [
-                    .init(color: sky[0], location: 0),
-                    .init(color: sky[1], location: horizon * 0.42),
-                    .init(color: sky[2], location: horizon * 0.82),
-                    .init(color: sky[3], location: horizon),
-                ], startPoint: .top, endPoint: .bottom)
-                // Sun low on the right of the horizon, and a pale haze on the left.
-                RadialGradient(colors: [sky[3].opacity(0.95), sky[3].opacity(0.35), .clear],
-                               center: UnitPoint(x: 0.92, y: horizon * 0.95), startRadius: 0, endRadius: size.width * 0.75)
+                AeroSky(blade: blade, horizon: horizon, width: size.width)
+                SkyCrossfade(scroll: scroll, rest: rest, horizon: horizon, width: size.width)
                 RadialGradient(colors: [Color.white.opacity(0.28), .clear],
                                center: UnitPoint(x: 0.0, y: horizon * 0.55), startRadius: 0, endRadius: size.width * 0.6)
 
@@ -685,14 +683,60 @@ struct AeroBackdrop: View {
                         .overlay(alignment: .leading) {
                             AeroBubbleLayer(bubbles: AeroBubble.layers[i].bubbles, glow: glow, crest: crest, size: size, parallax: parallax)
                         }
-                        .dragShifted(drag, by: 0.3 * AeroBubble.layers[i].depth, limit: size.width * AeroBubbleLayer.margin)
+                        .scrollShifted(scroll, rest: rest, width: size.width, by: 0.18 * AeroBubble.layers[i].depth,
+                                       limit: size.width * AeroBubbleLayer.margin)
                 }
 
-                AeroFloor(crest: crest, size: size, parallax: parallax, drag: drag)
+                AeroFloor(crest: crest, size: size, parallax: parallax, scroll: scroll, rest: rest)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A hub's sky: its gradient from the top down to the horizon, and the sun low on the right of the horizon.
+private struct AeroSky: View {
+    let blade: BladeTab
+    let horizon: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        let sky = BladesTheme.sky(for: blade)
+        ZStack {
+            LinearGradient(stops: [
+                .init(color: sky[0], location: 0),
+                .init(color: sky[1], location: horizon * 0.42),
+                .init(color: sky[2], location: horizon * 0.82),
+                .init(color: sky[3], location: horizon),
+            ], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [sky[3].opacity(0.95), sky[3].opacity(0.35), .clear],
+                           center: UnitPoint(x: 0.92, y: horizon * 0.95), startRadius: 0, endRadius: width * 0.75)
+        }
+    }
+}
+
+/// While the pager is between hubs, the skies of the hubs either side of it, blended by how far along it is.
+/// At rest it draws nothing, leaving the open hub's sky beneath.
+private struct SkyCrossfade: View {
+    let scroll: HubScroll?
+    let rest: Int
+    let horizon: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        let order = BladeTab.dashboardBlades
+        let p = min(max(scroll?.progress ?? CGFloat(rest), 0), CGFloat(order.count - 1))
+        if abs(p - CGFloat(rest)) > 0.001 {
+            let low = Int(p.rounded(.down))
+            ZStack {
+                AeroSky(blade: order[low], horizon: horizon, width: width)
+                if low + 1 < order.count {
+                    AeroSky(blade: order[low + 1], horizon: horizon, width: width)
+                        .opacity(p - CGFloat(low))
+                }
+            }
+        }
     }
 }
 
@@ -752,7 +796,8 @@ private struct AeroFloor: View {
     let crest: CGFloat
     let size: CGSize
     let parallax: CGFloat
-    let drag: SwipeDrag?
+    let scroll: HubScroll?
+    let rest: Int
 
     /// Off-screen margin (points) each side of the ripple layer, the furthest a swipe slides it.
     private let rippleMargin: CGFloat = 32
@@ -802,7 +847,7 @@ private struct AeroFloor: View {
                     .frame(width: size.width + 2 * m, height: size.height)
                     .drawingGroup()
                     .offset(x: -m)
-                    .dragShifted(drag, by: 0.3 * 0.15, limit: m)
+                    .scrollShifted(scroll, rest: rest, width: size.width, by: 0.18 * 0.15, limit: m)
                 }
                 .mask { floor }
             // Shadow just under the crest, then the lit rim of the horizon.
