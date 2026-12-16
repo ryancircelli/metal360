@@ -120,14 +120,14 @@ struct GameCoverView: View {
 
 /// The Metal360 home screen, with four hubs (Games, Saves, Connect, System) in two shapes:
 /// - Portrait or narrow: a full-width panorama hub. A large hub title sits on the left with the next hubs
-///   peeking in from the right edge; tap a title, swipe sideways, or press LB/RB to move.
+///   peeking in from the right edge; tap a title, swipe sideways, or press LB/RB to move. Swiping loops round.
 /// - Widescreen: curved metal blades. The open blade fills the middle; closed blades stand as spines at the sides.
 public struct BladesDashboardView: View {
     @ObservedObject public var viewModel: BladesLauncherViewModel
     @State private var forward = true
-    /// Live sideways drag, so the hub header and backdrop follow the finger before the page changes.
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.85)))
-    private var dragX: CGFloat = 0
+    /// The live sideways drag, so the hub, its titles and the backdrop follow the finger before the page changes.
+    /// It lives outside this view's state: a drag never re-runs this body, only the `dragShifted` offsets.
+    @State private var drag = SwipeDrag()
 
     public init(viewModel: BladesLauncherViewModel) {
         self.viewModel = viewModel
@@ -151,33 +151,18 @@ public struct BladesDashboardView: View {
             }
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: active)
         }
-        .simultaneousGesture(swipe)
+        .modifier(HubSwipe(drag: drag, onSwipe: step))
     }
 
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .updating($dragX) { value, state, _ in
-                let dx = value.translation.width
-                guard abs(dx) > abs(value.translation.height) * 1.6 else { return }
-                state = dx
-            }
-            .onEnded { value in
-                let dx = value.translation.width
-                guard abs(dx) > 70, abs(dx) > abs(value.translation.height) * 1.6 else { return }
-                step(dx < 0 ? 1 : -1)
-            }
-    }
-
+    /// Moves `delta` hubs along, looping round both ends; the new hub slides in from the side the swipe came from.
     private func step(_ delta: Int) {
         let order = BladeTab.dashboardBlades
-        let target = min(max(activeIndex + delta, 0), order.count - 1)
-        open(order[target])
+        open(order[BladeTab.wrappedIndex(activeIndex, by: delta, count: order.count)], forward: delta > 0)
     }
 
-    private func open(_ blade: BladeTab) {
+    private func open(_ blade: BladeTab, forward: Bool) {
         guard blade != active else { return }
-        let order = BladeTab.dashboardBlades
-        forward = (order.firstIndex(of: blade) ?? 0) > activeIndex
+        self.forward = forward
         viewModel.selectBlade(blade)
     }
 
@@ -186,7 +171,7 @@ public struct BladesDashboardView: View {
     /// Sunlit sky in the open hub's colours over the silver floor; its orbs and rings glide with the hub position (parallax).
     private func backdrop(size: CGSize, panorama: Bool) -> some View {
         AeroBackdrop(blade: active, horizon: panorama ? 0.6 : 0.64,
-                     parallax: -CGFloat(activeIndex) * size.width * 0.18 + dragX * 0.3)
+                     parallax: -CGFloat(activeIndex) * size.width * 0.18, drag: drag)
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.45), value: active)
     }
@@ -230,6 +215,7 @@ public struct BladesDashboardView: View {
                     .padding(.top, 16)
                     .padding(.bottom, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .dragShifted(drag, by: 0.45)
             }
             .scrollIndicators(.hidden)
             .id(active)
@@ -258,7 +244,7 @@ public struct BladesDashboardView: View {
                     }
                 }
                 .padding(.leading, margin - 2)
-                .offset(x: dragX * 0.5)
+                .dragShifted(drag, by: 0.5)
                 .id(active)
                 .transition(.push(from: forward ? .trailing : .leading))
             }
@@ -270,7 +256,8 @@ public struct BladesDashboardView: View {
         let isActive = blade == active
         let d = CGFloat(distance)
         return Button {
-            open(blade)
+            // Every other title peeks in from the right, so the tapped hub always slides in from there.
+            open(blade, forward: true)
         } label: {
             Text(blade.hubTitle)
                 .font(BladesTheme.font(isActive ? 48 : 48 - 5 * d, .light))
@@ -306,6 +293,7 @@ public struct BladesDashboardView: View {
             let labelSize: CGFloat = roomy ? 19 : 15
             ZStack(alignment: .topLeading) {
                 BladeRigChrome(rig: rig, active: active)
+                    .equatable()
 
                 // Closed blades: depth counts outwards from the open blade on each side.
                 ForEach(Array(before.reversed().enumerated()), id: \.element) { index, blade in
@@ -328,6 +316,7 @@ public struct BladesDashboardView: View {
                             .padding(.bottom, 20)
                             .padding(.horizontal, rig.bow)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .dragShifted(drag, by: 0.45)
                     }
                     .scrollIndicators(.hidden)
                     .id(active)
@@ -349,7 +338,7 @@ public struct BladesDashboardView: View {
         let spot = rig.label(side, depth: depth)
         let shape = BladeStripShape(rig: rig, side: side, depth: depth)
         return Button {
-            open(blade)
+            open(blade, forward: side == .right)
         } label: {
             bladeLabel(blade.hubTitle, size: labelSize, color: Color(hex: 0x30363C), catchLight: Color.white.opacity(0.8),
                        x: spot.x, top: spot.top, angle: spot.angle)
@@ -509,5 +498,43 @@ public struct BladesDashboardView: View {
         case .settings:
             SettingsBladeView(viewModel: viewModel, isWide: wide)
         }
+    }
+}
+
+/// The dashboard's sideways swipe. The hub follows the finger; a long drag or a quick flick moves one hub.
+/// Its gesture state lives here, so each drag tick re-runs only this modifier and the views reading `drag.x`.
+private struct HubSwipe: ViewModifier {
+    let drag: SwipeDrag
+    let onSwipe: (Int) -> Void
+    @GestureState private var tracking: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14)
+                    .updating($tracking) { value, state, _ in
+                        if let dx = Self.sideways(value) { state = dx }
+                    }
+                    .onChanged { value in
+                        if let dx = Self.sideways(value) { drag.x = dx }
+                    }
+                    .onEnded { value in
+                        guard let dx = Self.sideways(value) else { return }
+                        let flick = value.predictedEndTranslation.width
+                        if abs(dx) > 60 || (abs(flick) > 140 && (flick < 0) == (dx < 0)) {
+                            onSwipe(dx < 0 ? 1 : -1)
+                        }
+                    }
+            )
+            // Spring back when the drag ends, or is cancelled when a scroll view takes the touch.
+            .onChange(of: tracking) { _, x in
+                if x == 0 { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { drag.x = 0 } }
+            }
+    }
+
+    /// The drag's sideways travel, when it is clearly sideways rather than a scroll.
+    private static func sideways(_ value: DragGesture.Value) -> CGFloat? {
+        let dx = value.translation.width
+        return abs(dx) > abs(value.translation.height) * 1.6 ? dx : nil
     }
 }

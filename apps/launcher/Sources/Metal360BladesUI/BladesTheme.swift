@@ -185,6 +185,12 @@ extension BladeTab {
     /// Panorama hub title: set lowercase and light, like a phone hub header.
     public var hubTitle: String { dashboardTitle.lowercased() }
 
+    /// The hub `delta` steps on from `index` among `count` hubs. The hubs loop both ways, as the panorama titles do.
+    static func wrappedIndex(_ index: Int, by delta: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return ((index + delta) % count + count) % count
+    }
+
     public var dashboardSymbol: String {
         switch self {
         case .home, .games: return "opticaldisc.fill"
@@ -230,12 +236,37 @@ extension BladesTheme {
     static let groove = Gradient(colors: [Color(hex: 0x3A4046).opacity(0), Color(hex: 0x3A4046), Color(hex: 0x14181C)])
 }
 
+/// The live sideways swipe on the dashboard. Only the layers that slide with it read `x`, so a drag moves cached
+/// layers by GPU offset without re-running the dashboard, its cards or the backdrop drawing.
+@MainActor @Observable
+final class SwipeDrag {
+    var x: CGFloat = 0
+}
+
+/// `content` slid sideways by `factor` of the live swipe, at most `limit` points either way.
+struct DragShifted<Content: View>: View {
+    let drag: SwipeDrag?
+    let factor: CGFloat
+    let limit: CGFloat
+    let content: Content
+
+    var body: some View {
+        content.offset(x: min(max((drag?.x ?? 0) * factor, -limit), limit))
+    }
+}
+
+extension View {
+    func dragShifted(_ drag: SwipeDrag?, by factor: CGFloat, limit: CGFloat = .infinity) -> some View {
+        DragShifted(drag: drag, factor: factor, limit: limit, content: self)
+    }
+}
+
 /// The geometry of the widescreen blades, in full-screen points.
 ///
 /// The open blade is a well between two bowed inner edges. Every blade, open or closed, is a sheet whose
 /// outer edge sits `lip + depth × strip` out from the well, and steps out by `tab` into a folder tab over a
 /// band of rows. Blades further from the open one have their tab lower down, so the tabs fall in a waterfall.
-struct BladeRig {
+struct BladeRig: Equatable {
     enum Side { case left, right }
 
     let size: CGSize
@@ -308,6 +339,20 @@ struct BladeRig {
 
     /// Rows from the top to the bottom of the screen, for tracing edges.
     var rows: StrideThrough<CGFloat> { stride(from: 0, through: size.height, by: 3) }
+
+    /// Shading bands from the top to the bottom of the screen. They abut exactly, so translucent shading never
+    /// doubles up; 4 pt tall where both `edges` move under half a point, 1 pt across the tab shoulders where they turn.
+    func bands(_ edges: (CGFloat) -> ClosedRange<CGFloat>) -> [(y: CGFloat, height: CGFloat)] {
+        var out: [(y: CGFloat, height: CGFloat)] = []
+        var y: CGFloat = 0
+        while y <= size.height {
+            let a = edges(y), b = edges(y + 4)
+            let height: CGFloat = abs(b.lowerBound - a.lowerBound) < 0.5 && abs(b.upperBound - a.upperBound) < 0.5 ? 4 : 1
+            out.append((y, height))
+            y += height
+        }
+        return out
+    }
 }
 
 /// The tappable visible strip of one closed blade.
@@ -328,7 +373,8 @@ struct BladeStripShape: Shape {
 
 /// Draws the blades: pearl closed blades with recessed grooves, and the open blade as one continuous coloured
 /// sheet (folder tab, side lips, header hood and bottom shelf) around a clear well.
-struct BladeRigChrome: View {
+/// Equatable and drawn into one GPU texture, so it renders only when the open blade or the screen size changes.
+struct BladeRigChrome: View, Equatable {
     let rig: BladeRig
     let active: BladeTab
 
@@ -336,13 +382,11 @@ struct BladeRigChrome: View {
         Canvas { ctx, size in
             let colors = BladesTheme.sheet(for: active)
             let rows = Array(rig.rows)
-            // Shading rows abut exactly (1 pt), so translucent grooves never double up into bands.
-            let shadeRows = Array(stride(from: CGFloat(0), through: size.height, by: 1))
             let sides: [(BladeRig.Side, Int)] = [(.left, rig.leftCount), (.right, rig.rightCount)]
 
-            func row(_ c: GraphicsContext, _ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat, _ shading: GraphicsContext.Shading) {
+            func row(_ c: GraphicsContext, _ x0: CGFloat, _ x1: CGFloat, _ band: (y: CGFloat, height: CGFloat), _ shading: GraphicsContext.Shading) {
                 guard x1 > x0 else { return }
-                c.fill(Path(CGRect(x: x0, y: y, width: x1 - x0, height: 1)), with: shading)
+                c.fill(Path(CGRect(x: x0, y: band.y, width: x1 - x0, height: band.height)), with: shading)
             }
             func across(_ g: Gradient, _ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat) -> GraphicsContext.Shading {
                 .linearGradient(g, startPoint: CGPoint(x: x0, y: y), endPoint: CGPoint(x: x1, y: y))
@@ -367,14 +411,16 @@ struct BladeRigChrome: View {
                 for depth in stride(from: count, through: 1, by: -1) {
                     var face = ctx
                     face.clip(to: BladeStripShape(rig: rig, side: side, depth: depth).path(in: .zero))
-                    for y in shadeRows {
+                    // Each band shades as its middle row; the 4 pt overhang and the strip clip keep its ends crisp.
+                    for band in rig.bands({ rig.span(side, depth: depth, y: $0) }) {
+                        let y = band.y + band.height / 2
                         let s = rig.span(side, depth: depth, y: y)
                         let (from, to) = side == .left ? (s.lowerBound, s.upperBound) : (s.upperBound, s.lowerBound)
-                        row(face, s.lowerBound - 4, s.upperBound + 4, y, across(BladesTheme.pearl, from, to, y))
+                        row(face, s.lowerBound - 4, s.upperBound + 4, band, across(BladesTheme.pearl, from, to, y))
                         let g = min(rig.groove, s.upperBound - s.lowerBound)
                         side == .left
-                            ? row(face, to - g, to + 4, y, across(BladesTheme.groove, to - g, to, y))
-                            : row(face, to - 4, to + g, y, across(BladesTheme.groove, to + g, to, y))
+                            ? row(face, to - g, to + 4, band, across(BladesTheme.groove, to - g, to, y))
+                            : row(face, to - 4, to + g, band, across(BladesTheme.groove, to + g, to, y))
                     }
                     // Glossy catch-light hugging the outer edge and its tab shoulders.
                     ctx.stroke(trace { rig.outer(side, depth: depth, y: $0) + (side == .left ? 1 : -1) },
@@ -408,14 +454,14 @@ struct BladeRigChrome: View {
             // The folder tab glows lighter where the sheet steps out.
             var tabFace = ctx
             tabFace.clip(to: sheet)
-            for y in shadeRows {
+            for band in rig.bands({ rig.outer(.left, depth: 0, y: $0)...rig.edge(.left, $0) }) {
+                let y = band.y + band.height / 2
                 let amount = rig.tabAmount(depth: 0, y: y)
                 guard amount > 0.01 else { continue }
                 let x0 = rig.outer(.left, depth: 0, y: y), x1 = rig.edge(.left, y) - 1
                 var tabRow = tabFace
                 tabRow.opacity = Double(amount)
-                tabRow.fill(Path(CGRect(x: x0 - 4, y: y, width: x1 - x0 + 4, height: 1)),
-                            with: across(Gradient(colors: colors.tab), x0, x1, y))
+                row(tabRow, x0 - 4, x1, band, across(Gradient(colors: colors.tab), x0, x1, y))
             }
 
             // Gloss over the hood, a soft one over the shelf, catch-lights on the sheet's outer edges, and a recessed rim round the well.
@@ -434,6 +480,7 @@ struct BladeRigChrome: View {
             rim.stroke(well, with: .color(.black.opacity(0.35)), lineWidth: 3)
             ctx.stroke(well, with: .color(.white.opacity(0.55)), lineWidth: 1)
         }
+        .drawingGroup()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -507,6 +554,8 @@ extension View {
                         .init(color: Color.white.opacity(opacity), location: 0),
                         .init(color: .clear, location: depth),
                     ], startPoint: .top, endPoint: .bottom))
+                    // One cached GPU texture: the mirror, blur and fade cost nothing until the card itself changes.
+                    .drawingGroup()
                     .offset(y: geo.size.height + 2)
             }
             .allowsHitTesting(false)
@@ -529,16 +578,25 @@ private struct AeroBubble {
             AeroBubble(x: next() * 1.6 - 0.1, y: next() * 0.95, r: 0.015 + pow(next(), 2) * 0.11, kind: Int(next() * 4), depth: 0.3 + next() * 0.9)
         }
     }()
+
+    /// The field as a far and a near layer, each with the mean depth a live swipe slides it by.
+    static let layers: [(bubbles: [AeroBubble], depth: CGFloat)] = [field.filter { $0.depth < 0.75 }, field.filter { $0.depth >= 0.75 }]
+        .map { layer in (layer, layer.reduce(0) { $0 + $1.depth } / CGFloat(max(layer.count, 1))) }
 }
 
 /// The dashboard world: a sunlit sky in the hub's colours with glowing orbs and thin rings drifting with parallax,
 /// a curved horizon, and a glossy silver floor etched with concentric ripple rings.
+///
+/// Everything is drawn once per hub and size into cached GPU layers; a live swipe only slides the orb layers and
+/// the ripple rings sideways, so dragging never redraws the backdrop.
 struct AeroBackdrop: View {
     let blade: BladeTab
     /// Height of the floor's crest, as a fraction of the view's height.
     let horizon: CGFloat
-    /// Sideways shift (points) for the parallax layers.
+    /// Resting sideways shift (points) of the parallax layers for the open hub.
     let parallax: CGFloat
+    /// The live swipe; it moves the parallax by 0.3 of the finger's travel.
+    var drag: SwipeDrag?
 
     var body: some View {
         GeometryReader { geo in
@@ -559,34 +617,16 @@ struct AeroBackdrop: View {
                 RadialGradient(colors: [Color.white.opacity(0.28), .clear],
                                center: UnitPoint(x: 0.0, y: horizon * 0.55), startRadius: 0, endRadius: size.width * 0.6)
 
-                Canvas { ctx, canvas in
-                    for b in AeroBubble.field {
-                        let r = b.r * max(canvas.width, canvas.height)
-                        let span = canvas.width * 1.6
-                        var x = (b.x * canvas.width + parallax * b.depth).truncatingRemainder(dividingBy: span)
-                        if x < -canvas.width * 0.3 { x += span }
-                        let c = CGPoint(x: x, y: b.y * crest)
-                        let disc = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
-                        switch b.kind {
-                        case 0:  // soft light orb
-                            ctx.fill(disc, with: .radialGradient(Gradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.06), .clear]),
-                                                                 center: c, startRadius: 0, endRadius: r))
-                        case 1:  // translucent bubble with a rim
-                            ctx.fill(disc, with: .color(glow.opacity(0.10)))
-                            ctx.stroke(disc, with: .color(Color.white.opacity(0.22)), lineWidth: 1.2)
-                        case 2:  // concentric rings
-                            for k in 0..<3 {
-                                let rr = r * (1 - CGFloat(k) * 0.28)
-                                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
-                                           with: .color(Color.white.opacity(0.16 - Double(k) * 0.03)), lineWidth: k == 0 ? 2 : 1)
-                            }
-                        default:  // faint filled disc
-                            ctx.fill(disc, with: .color(Color.white.opacity(0.07)))
+                ForEach(AeroBubble.layers.indices, id: \.self) { i in
+                    // An overlay, so the layer's off-screen margins never widen the layout.
+                    Color.clear
+                        .overlay(alignment: .leading) {
+                            AeroBubbleLayer(bubbles: AeroBubble.layers[i].bubbles, glow: glow, crest: crest, size: size, parallax: parallax)
                         }
-                    }
+                        .dragShifted(drag, by: 0.3 * AeroBubble.layers[i].depth, limit: size.width * AeroBubbleLayer.margin)
                 }
 
-                AeroFloor(crest: crest, size: size, parallax: parallax)
+                AeroFloor(crest: crest, size: size, parallax: parallax, drag: drag)
             }
         }
         .allowsHitTesting(false)
@@ -594,11 +634,66 @@ struct AeroBackdrop: View {
     }
 }
 
+/// One depth layer of the sky's orbs and rings, drawn into a GPU texture wider than the screen so a swipe can
+/// slide it sideways. Its margins repeat the wrapping field, so what slides in is what the sky holds there.
+private struct AeroBubbleLayer: View {
+    /// Off-screen margin on each side, as a fraction of the width.
+    static let margin: CGFloat = 0.2
+
+    let bubbles: [AeroBubble]
+    let glow: Color
+    let crest: CGFloat
+    let size: CGSize
+    let parallax: CGFloat
+
+    var body: some View {
+        let m = size.width * Self.margin
+        Canvas { ctx, _ in
+            let span = size.width * 1.6
+            for b in bubbles {
+                let r = b.r * max(size.width, size.height)
+                var x = (b.x * size.width + parallax * b.depth).truncatingRemainder(dividingBy: span)
+                if x < -size.width * 0.3 { x += span }
+                // Wrapped copies only fill the margins; the screen itself shows the field exactly as before.
+                for cx in [x - span, x, x + span] where cx == x || cx + r < 0 || cx - r > size.width {
+                    guard cx + r > -m, cx - r < size.width + m else { continue }
+                    let c = CGPoint(x: cx + m, y: b.y * crest)
+                    let disc = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+                    switch b.kind {
+                    case 0:  // soft light orb
+                        ctx.fill(disc, with: .radialGradient(Gradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.06), .clear]),
+                                                             center: c, startRadius: 0, endRadius: r))
+                    case 1:  // translucent bubble with a rim
+                        ctx.fill(disc, with: .color(glow.opacity(0.10)))
+                        ctx.stroke(disc, with: .color(Color.white.opacity(0.22)), lineWidth: 1.2)
+                    case 2:  // concentric rings
+                        for k in 0..<3 {
+                            let rr = r * (1 - CGFloat(k) * 0.28)
+                            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
+                                       with: .color(Color.white.opacity(0.16 - Double(k) * 0.03)), lineWidth: k == 0 ? 2 : 1)
+                        }
+                    default:  // faint filled disc
+                        ctx.fill(disc, with: .color(Color.white.opacity(0.07)))
+                    }
+                }
+            }
+        }
+        .frame(width: size.width + 2 * m, height: size.height)
+        .drawingGroup()
+        .offset(x: -m)
+    }
+}
+
 /// Glossy silver floor below a gently curved horizon, with etched ripple rings and a lit crest.
+/// The floor and crest are cached GPU layers; only the ripple rings slide with a swipe.
 private struct AeroFloor: View {
     let crest: CGFloat
     let size: CGSize
     let parallax: CGFloat
+    let drag: SwipeDrag?
+
+    /// Off-screen margin (points) each side of the ripple layer, the furthest a swipe slides it.
+    private let rippleMargin: CGFloat = 32
 
     var body: some View {
         let sag = max(size.height * 0.035, 14)
@@ -614,35 +709,49 @@ private struct AeroFloor: View {
             p.addQuadCurve(to: CGPoint(x: size.width, y: crest + sag), control: CGPoint(x: size.width * 0.5, y: crest - sag))
         }
         let depth = size.height - crest
+        let m = rippleMargin
         return ZStack(alignment: .topLeading) {
-            floor.fill(LinearGradient(stops: [
-                .init(color: Color(hex: 0x63666B), location: 0),
-                .init(color: Color(hex: 0xB3BCC3), location: 0.34),
-                .init(color: Color(hex: 0xA7AEB8), location: 0.68),
-                .init(color: Color(hex: 0x8B949E), location: 1),
-            ], startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)), endPoint: .bottom))
-            // Mirror sheen across the left of the floor.
-            floor.fill(RadialGradient(colors: [Color.white.opacity(0.35), .clear],
-                                      center: UnitPoint(x: 0.18, y: (crest + depth * 0.55) / max(size.height, 1)),
-                                      startRadius: 0, endRadius: size.width * 0.55))
-            // Ripple rings in the lower right, flattened by perspective.
-            Canvas { ctx, _ in
-                ctx.clip(to: floor)
-                let center = CGPoint(x: size.width * 0.8 + parallax * 0.15, y: crest + depth * 0.82)
-                for k in 1...7 {
-                    let rx = CGFloat(k) * max(size.width, 320) * 0.07
-                    let ry = rx * 0.3
-                    let ring = Path(ellipseIn: CGRect(x: center.x - rx, y: center.y - ry, width: 2 * rx, height: 2 * ry))
-                    ctx.stroke(ring, with: .color(Color.white.opacity(0.34 - Double(k) * 0.03)), lineWidth: 1.4)
-                    ctx.stroke(ring.offsetBy(dx: 0, dy: 1.4), with: .color(Color.black.opacity(0.08)), lineWidth: 1)
-                }
+            ZStack {
+                floor.fill(LinearGradient(stops: [
+                    .init(color: Color(hex: 0x63666B), location: 0),
+                    .init(color: Color(hex: 0xB3BCC3), location: 0.34),
+                    .init(color: Color(hex: 0xA7AEB8), location: 0.68),
+                    .init(color: Color(hex: 0x8B949E), location: 1),
+                ], startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)), endPoint: .bottom))
+                // Mirror sheen across the left of the floor.
+                floor.fill(RadialGradient(colors: [Color.white.opacity(0.35), .clear],
+                                          center: UnitPoint(x: 0.18, y: (crest + depth * 0.55) / max(size.height, 1)),
+                                          startRadius: 0, endRadius: size.width * 0.55))
             }
+            .drawingGroup()
+            // Ripple rings in the lower right, flattened by perspective; the floor clips them where they slide to.
+            Color.clear
+                .overlay(alignment: .leading) {
+                    Canvas { ctx, _ in
+                        let center = CGPoint(x: m + size.width * 0.8 + parallax * 0.15, y: crest + depth * 0.82)
+                        for k in 1...7 {
+                            let rx = CGFloat(k) * max(size.width, 320) * 0.07
+                            let ry = rx * 0.3
+                            let ring = Path(ellipseIn: CGRect(x: center.x - rx, y: center.y - ry, width: 2 * rx, height: 2 * ry))
+                            ctx.stroke(ring, with: .color(Color.white.opacity(0.34 - Double(k) * 0.03)), lineWidth: 1.4)
+                            ctx.stroke(ring.offsetBy(dx: 0, dy: 1.4), with: .color(Color.black.opacity(0.08)), lineWidth: 1)
+                        }
+                    }
+                    .frame(width: size.width + 2 * m, height: size.height)
+                    .drawingGroup()
+                    .offset(x: -m)
+                    .dragShifted(drag, by: 0.3 * 0.15, limit: m)
+                }
+                .mask { floor }
             // Shadow just under the crest, then the lit rim of the horizon.
-            floor.fill(LinearGradient(colors: [Color.black.opacity(0.22), .clear],
-                                      startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)),
-                                      endPoint: UnitPoint(x: 0.5, y: (crest + sag + 30) / max(size.height, 1))))
-            rim.stroke(Color.white.opacity(0.75), lineWidth: 1.5)
-                .shadow(color: Color.white.opacity(0.8), radius: 6)
+            ZStack {
+                floor.fill(LinearGradient(colors: [Color.black.opacity(0.22), .clear],
+                                          startPoint: UnitPoint(x: 0.5, y: (crest - sag) / max(size.height, 1)),
+                                          endPoint: UnitPoint(x: 0.5, y: (crest + sag + 30) / max(size.height, 1))))
+                rim.stroke(Color.white.opacity(0.75), lineWidth: 1.5)
+                    .shadow(color: Color.white.opacity(0.8), radius: 6)
+            }
+            .drawingGroup()
         }
     }
 }
@@ -697,6 +806,7 @@ struct CardBokeh: View {
                 }
             }
         }
+        .drawingGroup()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
