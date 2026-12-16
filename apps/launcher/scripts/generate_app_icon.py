@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: 0BSD
-"""Generate the Metal360 1024x1024 anodized-chrome AppIcon PNG.
+"""Generate the Metal360 1024x1024 Frutiger Aero AppIcon PNG (Variant 20E).
 
-Uses a true 3D perspective silver orbit torus (wide 93% span, 74 deg pitch,
-+10 deg roll) woven around a true 3D ray-traced sphere-wrapped green chrome X
-whose 4 bowed spherical-circle arms lock cleanly to all 4 iOS squircle corner
-apexes. Both elements are shaded with continuous Poisson-inflated height fields
-reflecting the CC0 Poly Haven ``photo_studio_loft_hall`` HDR environment map
-(``icon-studio.hdr``).
+Uses a sunlit 2008 Frutiger Aero emerald-lime sky with Y2K bokeh bubbles,
+concentric sky arcs, curved top glass sheen, and a curved reflective silver
+AeroFloor studio stage (matching Metal360's BladesTheme / AeroBackdrop design
+system) behind a true 3D ray-traced sphere-wrapped Aero-emerald chrome X and
+wide 93% tilted mirror-silver 3D orbit torus with grounded floor shadow,
+perspective mirror reflection, and sunlit emerald floor caustic.
+
+Shaded with continuous Poisson-inflated height fields reflecting the CC0
+Poly Haven ``photo_studio_loft_hall`` HDR environment map (``icon-studio.hdr``).
 
 Requires Pillow (e.g. ``/usr/bin/python3`` on macOS).
 """
@@ -18,7 +21,7 @@ import argparse
 import colorsys
 import math
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageFilter
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_HDR = SCRIPT_DIR / "icon-studio.hdr"
@@ -32,12 +35,25 @@ DEFAULT_OUTPUT = (
 
 YAW = 0.25
 EXPOSURE = 24.0
-GROUND = 0.35
-GREEN = (128, 94, 46)
-SILVER = (210, 6, 78)
 
 SQUIRCLE_N = 5.0
 SQUIRCLE_CORNER = 0.5 ** (1.0 / SQUIRCLE_N)
+
+SKY_STOPS = [
+    (0.00, "#274913"),
+    (0.38, "#4E8221"),
+    (0.78, "#ACD66E"),
+    (1.00, "#C8DFA3"),
+]
+BLOOM_HEX = "#E4FC9A"
+BLOOM_STRENGTH = 0.43
+FLOOR_HORIZON = 0.67
+GLOSS_STRENGTH = 0.24
+
+X_COLOR = (117.0, 95.0, 41.0, 0.07)       # Vibrant sunlit Aero emerald
+RING_COLOR = (210.0, 6.0, 85.0, 0.10)     # Mirror pearl-silver chrome
+SHADOW_RGB = (12, 30, 9)
+CAUSTIC_RGB = (120, 240, 62)
 
 
 def _dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
@@ -67,6 +83,35 @@ def _cross(
 def _norm(a: tuple[float, float, float]) -> tuple[float, float, float]:
     l = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) or 1.0
     return (a[0] / l, a[1] / l, a[2] / l)
+
+
+def hex_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def lerp_rgb(
+    c0: tuple[float, float, float], c1: tuple[float, float, float], t: float
+) -> tuple[float, float, float]:
+    t = max(0.0, min(1.0, t))
+    return (
+        c0[0] + (c1[0] - c0[0]) * t,
+        c0[1] + (c1[1] - c0[1]) * t,
+        c0[2] + (c1[2] - c0[2]) * t,
+    )
+
+
+def sample_stops(
+    stops: list[tuple[float, tuple[int, int, int]]], t: float
+) -> tuple[float, float, float]:
+    if t <= stops[0][0]:
+        return stops[0][1]
+    for i in range(len(stops) - 1):
+        t0, c0 = stops[i]
+        t1, c1 = stops[i + 1]
+        if t <= t1:
+            return lerp_rgb(c0, c1, (t - t0) / max(1e-6, t1 - t0))
+    return stops[-1][1]
 
 
 def build_bowed_segment(
@@ -264,52 +309,32 @@ def chrome_lum(
     return g_img
 
 
-def colorize(g_img: Image.Image, h_deg: float, s_pct: float, l_pct: float) -> Image.Image:
+def aero_colorize(
+    g_img: Image.Image,
+    h_deg: float,
+    s_pct: float,
+    l_pct: float,
+    rim_boost: float = 0.0,
+) -> Image.Image:
     r, gr, b = colorsys.hls_to_rgb(h_deg / 360.0, l_pct / 100.0, s_pct / 100.0)
     hh, ss, vv = colorsys.rgb_to_hsv(r, gr, b)
     sat = g_img.point(
-        lambda q: round(255 * ss * (1 - 0.45 * max(0.0, (q / 255 - 0.82) / 0.18)))
+        lambda q: round(255 * ss * (1.0 - 0.55 * max(0.0, (q / 255 - 0.78) / 0.22)))
     )
     val = g_img.point(
         lambda q: round(
             255
             * min(
                 1.0,
-                0.02
-                + q / 255 * (0.10 + 1.15 * vv)
-                + 0.25 * max(0.0, (q / 255 - 0.86) / 0.14),
+                0.06
+                + q / 255 * (0.12 + 1.12 * vv)
+                + (0.30 + rim_boost) * max(0.0, (q / 255 - 0.82) / 0.18),
             )
         )
     )
     return Image.merge(
         "HSV", (Image.new("L", g_img.size, round(255 * hh)), sat, val)
     ).convert("RGB")
-
-
-def make_bg(n: int) -> Image.Image:
-    cx = cy = n / 2.0
-    inset = 81.0 * n / 1024.0
-    pill_h = 345.0 * n / 1024.0
-    rad = 175.0 * n / 1024.0
-    bx = (n / 2.0 - inset) - rad
-    by = (pill_h / 2.0) - rad
-    data: list[tuple[int, int, int]] = []
-    for y in range(n):
-        py = y - (inset + pill_h / 2.0)
-        ty = max(0.0, min(1.0, (y - inset) / pill_h))
-        glare = 185.0 * ((1.0 - ty) ** 1.35) + 18.0
-        for x in range(n):
-            dist = math.hypot((x - cx) / (n * 0.65), (y - cy) / (n * 0.65))
-            bg = max(26.0, min(48.0, 46.0 - 14.0 * min(1.3, dist)))
-            qx = abs(x - cx) - bx
-            qy = abs(py) - by
-            sdf = math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - rad
-            pa = max(0.0, min(1.0, 0.5 - sdf))
-            v = round((bg * (1.0 - pa * 0.85) + glare * (pa * 0.85)) * GROUND)
-            data.append((v, v, v))
-    im = Image.new("RGB", (n, n))
-    im.putdata(data)
-    return im
 
 
 def smin(a: float, b: float, k: float) -> float:
@@ -323,36 +348,165 @@ def to_l(arr: list[float], n: int) -> Image.Image:
     return im
 
 
-def composite_with_glow(
-    bg_im: Image.Image,
-    fg_im: Image.Image,
-    mask_arr: list[float],
-    glow_rgb: tuple[int, int, int],
-    n: int,
-    glow_r: int,
-) -> Image.Image:
-    gl = blur(mask_arr, n, glow_r, 2)
-    bd = list(bg_im.getdata())
-    gr, gg, gb = glow_rgb
-    out = [
-        (
-            min(255, round(p[0] + gr * w)),
-            min(255, round(p[1] + gg * w)),
-            min(255, round(p[2] + gb * w)),
-        )
-        for p, w in zip(bd, gl)
+def make_aero_bg(n: int) -> tuple[Image.Image, Image.Image]:
+    """Render sunlit Frutiger Aero sky + Y2K bubbles/arcs + curved silver AeroFloor + floor mask."""
+    stops_rgb = [(p, hex_rgb(hx)) for p, hx in SKY_STOPS]
+    bloom_rgb = hex_rgb(BLOOM_HEX)
+    crest_dark = hex_rgb("#63666B")
+    floor_hi = hex_rgb("#D2DAE1")
+    floor_mid = hex_rgb("#B3BCC3")
+    floor_lo = hex_rgb("#96A0AC")
+
+    orbs = [
+        (0.18, 0.20, 0.14, 0.14, 0.28),
+        (0.84, 0.17, 0.16, 0.12, 0.26),
+        (0.74, 0.34, 0.085, 0.16, 0.34),
+        (0.28, 0.40, 0.065, 0.15, 0.32),
+        (0.56, 0.12, 0.11, 0.13, 0.22),
+        (0.11, 0.48, 0.050, 0.16, 0.30),
+        (0.90, 0.46, 0.060, 0.14, 0.28),
+        (0.41, 0.23, 0.042, 0.18, 0.35),
+        (0.64, 0.22, 0.032, 0.20, 0.38),
     ]
-    base = Image.new("RGB", (n, n))
-    base.putdata(out)
-    return Image.composite(fg_im, base, to_l(mask_arr, n))
+    sky_rings = [
+        (0.86, 0.16, 0.34, 0.0045, 0.22),
+        (0.86, 0.16, 0.46, 0.0035, 0.14),
+        (0.14, 0.22, 0.28, 0.0040, 0.18),
+        (0.14, 0.22, 0.40, 0.0030, 0.11),
+    ]
+
+    inv_n = 1.0 / n
+    aa = 1.5 * inv_n
+    pixels: list[tuple[int, int, int]] = []
+    floor_vals = [0] * (n * n)
+
+    for y in range(n):
+        ny = (y + 0.5) * inv_n
+        yn = y * n
+        for x in range(n):
+            nx = (x + 0.5) * inv_n
+            dx_c = nx - 0.5
+            h_y = FLOOR_HORIZON + 0.065 * (dx_c * dx_c * 4.0)
+
+            fa_floor = max(0.0, min(1.0, (ny - h_y) / aa + 0.5))
+            floor_vals[yn + x] = round(255 * fa_floor)
+
+            if ny < h_y:
+                sky_t = ny / max(0.01, h_y)
+                r, gr, b = sample_stops(stops_rgb, sky_t)
+
+                d_sun = math.hypot((nx - 0.50) * 1.05, (ny - 0.24) * 1.35)
+                sun_w = BLOOM_STRENGTH * math.exp(-(d_sun * d_sun) / (2.0 * 0.36 * 0.36))
+                r += (bloom_rgb[0] - r) * sun_w
+                gr += (bloom_rgb[1] - gr) * sun_w
+                b += (bloom_rgb[2] - b) * sun_w
+
+                for ocx, ocy, orad, fa, ra in orbs:
+                    d = math.hypot(nx - ocx, ny - ocy)
+                    if d < orad + 0.012:
+                        inside = max(0.0, min(1.0, (orad - d) / 0.008))
+                        if inside > 0.0:
+                            u = d / max(1e-5, orad)
+                            w_fill = fa * (0.45 + 0.55 * (u * u)) * inside
+                            d_hi = math.hypot(
+                                nx - (ocx - 0.32 * orad), ny - (ocy - 0.32 * orad)
+                            )
+                            w_hi = (
+                                0.26
+                                * max(0.0, 1.0 - d_hi / (0.42 * orad)) ** 2
+                                * inside
+                            )
+                            w = min(0.75, w_fill + w_hi)
+                            r += (255.0 - r) * w
+                            gr += (255.0 - gr) * w
+                            b += (255.0 - b) * w
+                        rim_d = abs(d - orad)
+                        if rim_d < 0.006:
+                            rw = ra * (1.0 - rim_d / 0.006)
+                            r += (255.0 - r) * rw
+                            gr += (255.0 - gr) * rw
+                            b += (255.0 - b) * rw
+
+                for rcx, rcy, rrad, rth, ralp in sky_rings:
+                    rd = abs(math.hypot(nx - rcx, ny - rcy) - rrad)
+                    if rd < rth:
+                        w = ralp * (1.0 - rd / rth)
+                        r += (255.0 - r) * w
+                        gr += (255.0 - gr) * w
+                        b += (255.0 - b) * w
+
+                mist = math.exp(-((h_y - ny) / 0.075) ** 2) * 0.28
+                r += (255.0 - r) * mist
+                gr += (255.0 - gr) * mist
+                b += (255.0 - b) * mist
+            else:
+                ft = min(1.0, (ny - h_y) / max(0.01, 1.0 - h_y))
+                if ft < 0.06:
+                    r, gr, b = lerp_rgb(crest_dark, floor_hi, ft / 0.06)
+                elif ft < 0.45:
+                    r, gr, b = lerp_rgb(floor_hi, floor_mid, (ft - 0.06) / 0.39)
+                else:
+                    r, gr, b = lerp_rgb(floor_mid, floor_lo, (ft - 0.45) / 0.55)
+
+                spot = (
+                    0.24
+                    * math.exp(-(dx_c * dx_c) / (2.0 * 0.28 * 0.28))
+                    * (1.0 - 0.5 * ft)
+                )
+                r += (255.0 - r) * spot
+                gr += (255.0 - gr) * spot
+                b += (255.0 - b) * spot
+
+                ry_e = (ny - (FLOOR_HORIZON + 0.15)) * 3.8
+                re = math.hypot(dx_c, ry_e)
+                for ring_r in (0.18, 0.32, 0.47, 0.64):
+                    dr = abs(re - ring_r)
+                    if dr < 0.008:
+                        w = 0.22 * (1.0 - dr / 0.008) * min(1.0, ft * 6.0)
+                        r += (255.0 - r) * w
+                        gr += (255.0 - gr) * w
+                        b += (255.0 - b) * w
+                    elif abs(re - (ring_r + 0.007)) < 0.006:
+                        w = (
+                            0.10
+                            * (1.0 - abs(re - (ring_r + 0.007)) / 0.006)
+                            * min(1.0, ft * 6.0)
+                        )
+                        r *= 1.0 - w
+                        gr *= 1.0 - w
+                        b *= 1.0 - w
+
+            dome_y = 0.44 - 0.13 * (dx_c * dx_c * 4.0)
+            if ny < dome_y + 0.015:
+                g_mask = max(0.0, min(1.0, (dome_y - ny) / 0.015))
+                g_grad = (1.0 - ny / max(0.01, dome_y)) * 0.65 + 0.35
+                gw = GLOSS_STRENGTH * g_grad * g_mask
+                r += (255.0 - r) * gw
+                gr += (255.0 - gr) * gw
+                b += (255.0 - b) * gw
+
+            pixels.append(
+                (
+                    max(0, min(255, round(r))),
+                    max(0, min(255, round(gr))),
+                    max(0, min(255, round(b))),
+                )
+            )
+
+    bg = Image.new("RGB", (n, n))
+    bg.putdata(pixels)
+    floor_mask = Image.new("L", (n, n))
+    floor_mask.putdata(floor_vals)
+    return bg, floor_mask
 
 
 def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     ew, eh, env = read_hdr(hdr_path)
     env = blur_env(env, ew, eh, 2)
     inflate_px = 120.0 * size / 1024.0
+    s = size / 1024.0
 
-    # Wide flat Saturn silver orbit torus (Variant 11D)
+    # Wide flat Saturn silver orbit torus (Variant 11D geometry, sunlit tight occlusion)
     cam_d = 2.05
     focal = 1.34
     torus_r_maj = 1.00
@@ -361,9 +515,9 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     torus_target_width = 0.93
     pitch_deg = 74.0
     roll_deg = +10.0
-    gap_px = 0.025
+    gap_px = 0.006
 
-    # True 3D ray-traced sphere-wrapped green X locking all 4 tips to squircle corners
+    # True 3D ray-traced sphere-wrapped X locking all 4 tips to squircle corners
     c_y_target = -0.07
     bow = 0.034
     d_over_r = 2.5
@@ -412,14 +566,10 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
             qx * e[0] + qy * e[1] + qz * e[2],
         )
         if th < 0.0:
-            du = -th * r_c
-            return math.hypot(du, v_geo) - w_center
+            return math.hypot(-th * r_c, v_geo) - w_center
         if th >= th_end:
-            du = (th - th_end) * r_c
-            return math.hypot(du, v_geo)
-        t = th / th_end
-        hw = w_center * ((1.0 - t) ** taper_p)
-        return abs(v_geo) - hw
+            return math.hypot((th - th_end) * r_c, v_geo)
+        return abs(v_geo) - w_center * ((1.0 - th / th_end) ** taper_p)
 
     cp, sp = math.cos(math.radians(pitch_deg)), math.sin(math.radians(pitch_deg))
     cr, sr = math.cos(math.radians(roll_deg)), math.sin(math.radians(roll_deg))
@@ -463,8 +613,7 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
         rx_, ry_, rz_ = t_c * dlx - vx, t_c * dly - vy, t_c * dlz - vz
         dist_3d = math.sqrt(rx_ * rx_ + ry_ * ry_ + rz_ * rz_)
         r_loc = torus_r_min + torus_r_crescent * st
-        sc_ring = focal / max(0.15, t_c)
-        return (dist_3d - r_loc) * sc_ring, cz_l * sp
+        return (dist_3d - r_loc) * (focal / max(0.15, t_c)), cz_l * sp
 
     bxmin = bymin = 1e9
     bxmax = bymax = -1e9
@@ -492,7 +641,6 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
     aa_px = 1.6 * inv
     aa_u = aa_px / zoom
 
-    mx = [0.0] * (size * size)
     mx_uncut = [0.0] * (size * size)
     mr_uncut = [0.0] * (size * size)
     mr_front = [0.0] * (size * size)
@@ -508,14 +656,12 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
 
             p_sph, t_s = ray_unit_sphere(px, py)
             if p_sph is not None:
-                d_tl = eval_seg(p_sph, seg_tl)
-                d_tr = eval_seg(p_sph, seg_tr)
-                d_bl = eval_seg(p_sph, seg_bl)
-                d_br = eval_seg(p_sph, seg_br)
-                d_sph = smin(min(d_tl, d_br), min(d_tr, d_bl), k_smin)
-                sc_x = focal_s / max(0.15, t_s)
-                foreshort = max(0.28, p_sph[2])
-                dx_p = d_sph * sc_x * foreshort
+                d_sph = smin(
+                    min(eval_seg(p_sph, seg_tl), eval_seg(p_sph, seg_br)),
+                    min(eval_seg(p_sph, seg_tr), eval_seg(p_sph, seg_bl)),
+                    k_smin,
+                )
+                dx_p = d_sph * (focal_s / max(0.15, t_s)) * max(0.28, p_sph[2])
             else:
                 dx_p = 10.0
 
@@ -527,30 +673,139 @@ def render_icon(size: int = 1024, hdr_path: Path = DEFAULT_HDR) -> Image.Image:
             mr_uncut[yn + x] = ar
 
             if z_ring > 0.02:
-                cut_x = max(0.0, min(1.0, 0.5 - (dr_2d - gap_px / zoom) / aa_u))
-                mx[yn + x] = ax * (1.0 - cut_x)
                 mr_front[yn + x] = ar
             else:
                 cut_r = max(0.0, min(1.0, 0.5 - (dx_p - gap_px) / aa_px))
-                mx[yn + x] = ax
                 mr_back[yn + x] = ar * (1.0 - cut_r)
 
-    bg = make_bg(size)
-    # Continuous chrome inflation on both X and ring so reflections flow cleanly behind overlaps
-    img_x = colorize(
-        chrome_lum(mx_uncut, size, inflate_px * 1.12, ew, eh, env), *GREEN
+    bg, floor_mask = make_aero_bg(size)
+    img_x = aero_colorize(
+        chrome_lum(mx_uncut, size, inflate_px * 1.12, ew, eh, env), *X_COLOR
     )
-    img_r = colorize(
-        chrome_lum(mr_uncut, size, inflate_px * 0.90, ew, eh, env), *SILVER
+    img_r = aero_colorize(
+        chrome_lum(mr_uncut, size, inflate_px * 0.90, ew, eh, env), *RING_COLOR
     )
-    out = composite_with_glow(
-        bg, img_r, mr_back, (16, 66, 24), size, glow_r=round(48 * size / 1024)
+
+    m_x_l = to_l(mx_uncut, size)
+    m_rb_l = to_l(mr_back, size)
+    m_rf_l = to_l(mr_front, size)
+
+    # Layered 3D emblem with internal contact shadows
+    emblem = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    rb_rgba = img_r.convert("RGBA")
+    rb_rgba.putalpha(m_rb_l)
+    emblem = Image.alpha_composite(emblem, rb_rgba)
+
+    sh_x_on_rb = Image.new("RGBA", (size, size), (*SHADOW_RGB, 0))
+    sh_x_a = m_x_l.filter(ImageFilter.GaussianBlur(radius=max(2, round(10 * s))))
+    sh_x_on_rb.putalpha(sh_x_a.point(lambda v: round(v * 0.50)))
+    emblem = Image.alpha_composite(
+        emblem,
+        Image.composite(sh_x_on_rb, Image.new("RGBA", (size, size), (0, 0, 0, 0)), m_rb_l),
     )
-    out = composite_with_glow(
-        out, img_x, mx, (14, 58, 22), size, glow_r=round(52 * size / 1024)
+
+    x_rgba = img_x.convert("RGBA")
+    x_rgba.putalpha(m_x_l)
+    emblem = Image.alpha_composite(emblem, x_rgba)
+
+    sh_rf_on_x = Image.new("RGBA", (size, size), (*SHADOW_RGB, 0))
+    sh_rf_a = m_rf_l.filter(ImageFilter.GaussianBlur(radius=max(2, round(12 * s))))
+    sh_rf_shifted = Image.new("L", (size, size), 0)
+    sh_rf_shifted.paste(sh_rf_a, (0, max(1, round(6 * s))))
+    sh_rf_on_x.putalpha(sh_rf_shifted.point(lambda v: round(v * 0.60)))
+    emblem = Image.alpha_composite(
+        emblem,
+        Image.composite(sh_rf_on_x, Image.new("RGBA", (size, size), (0, 0, 0, 0)), m_x_l),
     )
-    out = Image.composite(img_r, out, to_l(mr_front, size))
-    return out
+
+    rf_rgba = img_r.convert("RGBA")
+    rf_rgba.putalpha(m_rf_l)
+    emblem = Image.alpha_composite(emblem, rf_rgba)
+
+    canvas = bg.convert("RGBA")
+    fm_data = list(floor_mask.getdata())
+
+    # 1) Glossy perspective mirror reflection strictly ON the curved silver AeroFloor
+    flipped = emblem.transpose(Image.FLIP_TOP_BOTTOM)
+    squashed = flipped.resize((size, max(16, round(size * 0.52))), Image.LANCZOS).filter(
+        ImageFilter.GaussianBlur(radius=max(1.0, 3.6 * s))
+    )
+    refl_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    refl_layer.paste(squashed, (0, round(size * (FLOOR_HORIZON - 0.06))), squashed)
+    ra = list(refl_layer.getchannel("A").getdata())
+    hy_px = size * FLOOR_HORIZON
+    new_a = [0] * (size * size)
+    for y in range(size):
+        ft = max(0.0, (y - hy_px) / max(1.0, size - hy_px))
+        fade = 0.51 * max(0.0, 1.0 - 0.82 * ft) * min(1.0, ft * 7.0 + 0.35)
+        yn = y * size
+        for x in range(size):
+            i = yn + x
+            if fm_data[i] > 0 and ra[i] > 0:
+                new_a[i] = min(255, round(ra[i] * (fm_data[i] / 255.0) * fade))
+    a_img = Image.new("L", (size, size))
+    a_img.putdata(new_a)
+    refl_layer.putalpha(a_img)
+    canvas = Image.alpha_composite(canvas, refl_layer)
+
+    # 2) Subtle sunlit emerald glass caustic on the reflective silver floor
+    caustic_vals = [0] * (size * size)
+    cy_c = FLOOR_HORIZON + 0.14
+    for y in range(size):
+        ny = (y + 0.5) / size
+        dy = (ny - cy_c) / 0.11
+        yn = y * size
+        for x in range(size):
+            i = yn + x
+            if fm_data[i] > 0:
+                nx = (x + 0.5) / size
+                dx = (nx - 0.5) / 0.36
+                g_val = math.exp(-0.5 * (dx * dx + dy * dy))
+                caustic_vals[i] = min(
+                    255, round(255 * 0.23 * g_val * (fm_data[i] / 255.0))
+                )
+    ca_img = Image.new("L", (size, size))
+    ca_img.putdata(caustic_vals)
+    ca_layer = Image.new("RGBA", (size, size), (*CAUSTIC_RGB, 255))
+    ca_layer.putalpha(ca_img)
+    canvas = Image.alpha_composite(canvas, ca_layer)
+
+    # 3) Grounded elliptical studio cast shadow strictly ON the silver AeroFloor
+    sh_vals = [0] * (size * size)
+    cy_s = FLOOR_HORIZON + 0.145
+    for y in range(size):
+        ny = (y + 0.5) / size
+        dy_u = (ny - cy_s) / 0.055
+        dy_p = (ny - cy_s) / 0.115
+        yn = y * size
+        for x in range(size):
+            i = yn + x
+            if fm_data[i] > 0:
+                nx = (x + 0.5) / size
+                dx_u = (nx - 0.5) / 0.27
+                dx_p = (nx - 0.5) / 0.42
+                umbra = math.exp(-0.5 * (dx_u * dx_u + dy_u * dy_u))
+                penumbra = math.exp(-0.5 * (dx_p * dx_p + dy_p * dy_p))
+                w = 0.40 * (0.62 * umbra + 0.38 * penumbra)
+                sh_vals[i] = min(255, round(255 * w * (fm_data[i] / 255.0)))
+    sh_img = Image.new("L", (size, size))
+    sh_img.putdata(sh_vals)
+    sh_layer = Image.new("RGBA", (size, size), (14, 20, 26, 255))
+    sh_layer.putalpha(sh_img)
+    canvas = Image.alpha_composite(canvas, sh_layer)
+
+    # 4) Soft floating ambient drop shadow behind the entire emblem
+    emb_a = emblem.getchannel("A")
+    drop_a = emb_a.filter(ImageFilter.GaussianBlur(radius=max(2.0, 21.0 * s)))
+    drop = Image.new("RGBA", (size, size), (*SHADOW_RGB, 255))
+    drop.putalpha(drop_a.point(lambda v: round(v * 0.54)))
+    drop_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    drop_layer.paste(drop, (0, max(1, round(16.0 * s))), drop)
+    canvas = Image.alpha_composite(canvas, drop_layer)
+
+    # 5) Floating 3D emblem on top
+    canvas = Image.alpha_composite(canvas, emblem)
+    return canvas.convert("RGB")
 
 
 def main() -> None:

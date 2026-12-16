@@ -61,7 +61,13 @@ reason = "Build-5 full-squircle version of Metal360's app icon (still in branch 
 path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 rule = "S009"
 sha256 = "8a2ceb99a471511688d47f10263d66f0cb3059ff3d8adaf7a9533dfa2e725f86"
-reason = "Metal360's own app icon, rendered by apps/launcher/scripts/generate_app_icon.py (output is bit-identical); no game art."
+reason = "v1.0.0 early dark-tile version of Metal360's app icon (still in branch history); no game art."
+
+[[allow]]
+path = "apps/launcher/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+rule = "S009"
+sha256 = "c1954bcf0c9389a04efa4a0317a7e27d09f48c89f786d60020ad0e6eded41eee"
+reason = "Metal360's own sunlit Aero app icon, rendered by apps/launcher/scripts/generate_app_icon.py (output is bit-identical); no game art."
 
 [[allow]]
 path = "apps/launcher/scripts/icon-studio.hdr"
