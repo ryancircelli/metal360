@@ -27,10 +27,10 @@ public struct SplitScreenBladeView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(viewModel.selectedGame?.displayName ?? "No Game Selected")
-                                .font(.system(size: 20, weight: .bold, design: .rounded))
+                                .font(BladesTheme.font(20, .bold))
                                 .foregroundStyle(BladesTheme.textPrimary)
                             Text("Launches local multi-instance copies with isolated controller claims and LAN port offsets.")
-                                .font(.system(size: 12))
+                                .font(BladesTheme.font(12))
                                 .foregroundStyle(BladesTheme.textSecondary)
                         }
                         Spacer()
@@ -41,7 +41,7 @@ public struct SplitScreenBladeView: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Copy Count (2–4 Players)")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
 
                         HStack(spacing: 10) {
@@ -51,7 +51,7 @@ public struct SplitScreenBladeView: View {
                                     viewModel.settings.splitScreen.copies = count
                                 } label: {
                                     Text("\(count) Copies")
-                                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                                        .font(BladesTheme.font(13, .bold))
                                         .foregroundStyle(active ? Color.black : BladesTheme.textPrimary)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
@@ -67,7 +67,7 @@ public struct SplitScreenBladeView: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Audio Routing")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
 
                         HStack(spacing: 10) {
@@ -78,9 +78,9 @@ public struct SplitScreenBladeView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(mode.displayName)
-                                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                                            .font(BladesTheme.font(13, .bold))
                                         Text(mode.detail)
-                                            .font(.system(size: 11))
+                                            .font(BladesTheme.font(11))
                                             .opacity(0.82)
                                     }
                                     .foregroundStyle(active ? Color.black : BladesTheme.textPrimary)
@@ -164,10 +164,10 @@ public struct SplitScreenBladeView: View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Split Screen Is Available on macOS", systemImage: "macbook.and.iphone")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(18, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
                 Text("iOS runs one Metal360 title inside the active app process. Connect a Bluetooth controller or use the Virtual Touch Gamepad for Solo play on iPhone and iPad.")
-                    .font(.system(size: 13))
+                    .font(BladesTheme.font(13))
                     .foregroundStyle(BladesTheme.textSecondary)
                 BladeActionButton("Launch Selected Game Solo", systemImage: "play.fill", accent: BladesTheme.accent(for: .games), isDisabled: viewModel.selectedGame == nil) {
                     viewModel.launchSelectedSolo(saveState: nil)

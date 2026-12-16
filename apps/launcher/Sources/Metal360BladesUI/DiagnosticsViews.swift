@@ -59,7 +59,9 @@ public struct DiagnosticExportControls: View {
             if let shareURL {
                 ShareLink(item: shareURL) {
                     Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(BladesTheme.font(13, .bold))
+                        .foregroundStyle(Color.white)
+                        .aeroText()
                 }
             }
         }
@@ -112,7 +114,8 @@ struct DiagnosticTailView: View {
                 .padding(8)
             }
             .frame(maxHeight: maxHeight)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.4)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
             .onAppear { proxy.scrollTo(lines.count - 1, anchor: .bottom) }
         }
     }
@@ -133,7 +136,7 @@ public struct DiagnosticFailureCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label(report.title, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(15, .bold))
                         .foregroundStyle(Color.orange)
                         .lineLimit(2)
                     Spacer()
@@ -152,7 +155,7 @@ public struct DiagnosticFailureCard: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
                 Text("Last \(report.tailLines.count) log lines\(report.logURL.map { " — \($0.lastPathComponent)" } ?? ""):")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(BladesTheme.font(11, .semibold))
                     .foregroundStyle(BladesTheme.textSecondary)
                 DiagnosticTailView(lines: report.tailLines, maxHeight: 150)
                 DiagnosticExportControls(viewModel: viewModel, title: "Send / Save Log to iCloud")
@@ -175,27 +178,34 @@ public struct DiagnosticsSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Diagnostics", systemImage: "stethoscope")
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(18, .bold))
                         .foregroundStyle(BladesTheme.textPrimary)
+                        .aeroText()
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     BladeActionButton("Done", systemImage: "checkmark", accent: BladesTheme.accent(for: .settings), isPrimary: false) {
                         viewModel.showDiagnosticsSheet = false
                     }
                 }
-                if let store = viewModel.diagnostics {
-                    Text("Current log: \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName). Use Save or Share below to get a copy.")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(BladesTheme.textSecondary)
-                } else {
-                    Text("Diagnostic logging is not active in this build.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(BladesTheme.textSecondary)
-                }
-                if let snapshot = viewModel.diagnosticsSnapshot {
-                    Text(snapshot.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(snapshot.crashMarker != nil ? Color.orange : BladesTheme.textPrimary)
-                    DiagnosticTailView(lines: snapshot.tailLines, maxHeight: 320)
+                BladeCard(accent: BladesTheme.accent(for: .settings)) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let store = viewModel.diagnostics {
+                            Text("Current log: \(store.currentLogURL?.lastPathComponent ?? DiagnosticLogStore.latestLogName). Use Save or Share below to get a copy.")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(BladesTheme.textSecondary)
+                        } else {
+                            Text("Diagnostic logging is not active in this build.")
+                                .font(BladesTheme.font(12))
+                                .foregroundStyle(BladesTheme.textSecondary)
+                        }
+                        if let snapshot = viewModel.diagnosticsSnapshot {
+                            Text(snapshot.title)
+                                .font(BladesTheme.font(13, .semibold))
+                                .foregroundStyle(snapshot.crashMarker != nil ? Color.orange : BladesTheme.textPrimary)
+                            DiagnosticTailView(lines: snapshot.tailLines, maxHeight: 320)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DiagnosticExportControls(viewModel: viewModel)
                 if let store = viewModel.diagnostics {
@@ -208,6 +218,6 @@ public struct DiagnosticsSheet: View {
             }
             .padding(18)
         }
-        .background(BladesTheme.canvasBackground.ignoresSafeArea())
+        .aeroBackdrop(.settings)
     }
 }

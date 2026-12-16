@@ -44,7 +44,7 @@ public struct GameCoverImageView: View {
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.85))
                     Text("METAL360")
-                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .font(BladesTheme.font(9, .black))
                         .tracking(1.6)
                         .foregroundStyle(Color.white.opacity(0.65))
                 }
@@ -118,6 +118,16 @@ public struct CustomCoverPickerView: View {
     }
 
     public var body: some View {
+        VStack(spacing: 0) {
+            card
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .aeroBackdrop(.games)
+    }
+
+    private var card: some View {
         BladeCard(accent: accent, isHighlighted: false) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 14) {
@@ -128,33 +138,33 @@ public struct CustomCoverPickerView: View {
                             store: store
                         )
                         .frame(width: 124, height: 84)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
                         )
 
                         if hasCustomCover {
                             Text("CUSTOM")
-                                .font(.system(size: 8, weight: .black, design: .rounded))
-                                .foregroundStyle(Color.black)
+                                .font(BladesTheme.font(8, .black))
+                                .foregroundStyle(Color.white)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Capsule(style: .continuous).fill(accent))
+                                .background(Capsule(style: .continuous).fill(BladesTheme.jewelFill(accent)))
                                 .padding(5)
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Box Art")
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(15, .bold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Text(
                             hasCustomCover
                                 ? "Using custom cover art for \(gameDisplayName)."
                                 : "Using the default cover art from \(gameDisplayName)."
                         )
-                        .font(.system(size: 12))
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -183,13 +193,13 @@ public struct CustomCoverPickerView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color.orange)
                         Text(errorMessage)
-                            .font(.system(size: 12))
+                            .font(BladesTheme.font(12))
                             .foregroundStyle(BladesTheme.textPrimary)
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(Color.orange.opacity(0.14))
                     )
                 }
@@ -216,14 +226,26 @@ public struct CustomCoverPickerView: View {
         ) {
             HStack(spacing: 8) {
                 Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .bold))
                 Text(isSaving ? "Saving…" : "Choose Cover Art")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
             }
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Color.white)
+            .aeroText()
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Capsule(style: .continuous).fill(accent))
+            .frame(minHeight: 44)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                ZStack {
+                    shape.fill(BladesTheme.jewelFill(accent))
+                    shape.fill(LinearGradient(stops: [.init(color: Color.white.opacity(0.58), location: 0),
+                                                      .init(color: Color.white.opacity(0.08), location: 0.45),
+                                                      .init(color: .clear, location: 0.46)],
+                                              startPoint: .top, endPoint: .bottom))
+                    shape.strokeBorder(Color.white.opacity(0.5), lineWidth: 1)
+                }
+            }
             .opacity(isSaving ? 0.5 : 1.0)
         }
         .disabled(isSaving)

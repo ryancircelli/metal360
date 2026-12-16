@@ -153,18 +153,11 @@ public struct GameSettingsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
             }
-            .background(BladesTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle("Manage Game")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        viewModel.gameSettingsTarget = nil
-                        dismiss()
-                    }
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+            .aeroSheet(.games, title: "Manage Game") {
+            } trailing: {
+                AeroDoneButton {
+                    viewModel.gameSettingsTarget = nil
+                    dismiss()
                 }
             }
         }
@@ -256,15 +249,15 @@ public struct GameSettingsView: View {
             HStack(alignment: .top, spacing: 14) {
                 artworkThumbnail
                     .frame(width: 84, height: 84)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                     )
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(liveGame.displayName)
-                        .font(.system(size: 18, weight: .heavy, design: .rounded))
+                        .font(BladesTheme.font(18, .heavy))
                         .foregroundStyle(BladesTheme.textPrimary)
                         .lineLimit(2)
 
@@ -308,7 +301,7 @@ public struct GameSettingsView: View {
         case .macOSBundle(let bundleURL, _, _):
             VStack(alignment: .leading, spacing: 2) {
                 Label("macOS Bundle • v\(liveGame.version)", systemImage: "macstudio.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(BladesTheme.font(11, .semibold))
                     .foregroundStyle(accent)
                 Text(bundleURL.path)
                     .font(.system(size: 10, design: .monospaced))
@@ -341,7 +334,7 @@ public struct GameSettingsView: View {
                 }
             } else {
                 Label("Retail .m360 archive not yet imported", systemImage: "exclamationmark.circle.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(BladesTheme.font(11, .semibold))
                     .foregroundStyle(Color.orange)
             }
         }
@@ -353,14 +346,14 @@ public struct GameSettingsView: View {
         BladeCard(accent: Color(red: 0.24, green: 0.72, blue: 0.96)) {
             VStack(alignment: .leading, spacing: 14) {
                 Label("Overrides for This Game", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 // Show FPS Counter
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Show FPS Counter")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.showFPS != nil, defaultValue: viewModel.settings.video.showFPS ? "On" : "Off")
@@ -379,7 +372,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Frame Generation (2×)")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.frameGeneration != nil, defaultValue: viewModel.settings.frameGeneration ? "2×" : "Off")
@@ -391,7 +384,7 @@ public struct GameSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("Smooths 30→60 or 60→120 FPS on GPU (adds ~1 frame latency)")
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -401,7 +394,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Execution")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.executionMode != nil, defaultValue: nil)
@@ -413,7 +406,7 @@ public struct GameSettingsView: View {
                     Text(liveGame.isUniversalVMOnly
                          ? "No native build is bundled for this game, so Auto runs it on the Zero-JIT VM."
                          : "Auto uses the bundled native build; Zero-JIT VM runs the same archive on the interpreter.")
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -423,7 +416,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("MetalFX Upscaling")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.upscaleMode != nil, defaultValue: viewModel.settings.upscaleMode.label)
@@ -435,7 +428,7 @@ public struct GameSettingsView: View {
                     .pickerStyle(.segmented)
                     HStack {
                         Text("Metal Render Scale")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.metalRenderScale != nil, defaultValue: viewModel.settings.metalRenderScale.label)
@@ -446,7 +439,7 @@ public struct GameSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("Renders at a lower or higher internal scale; MetalFX upscales to the screen")
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -455,7 +448,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Refresh Rate")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.guestRefreshRate != nil, defaultValue: viewModel.settings.guestRefreshRate.shortLabel)
@@ -466,7 +459,7 @@ public struct GameSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("120 Hz unlocks 60 FPS in titles that pace to the display; 60 Hz is the console default")
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -476,7 +469,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Precompile Shaders Before Play")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.precompileShadersBeforePlay != nil, defaultValue: viewModel.settings.video.precompileShadersBeforePlay ? "On" : "Off")
@@ -495,7 +488,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Render Scale")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.renderScale != nil, defaultValue: String(format: "%.2g×", viewModel.settings.video.renderScale))
@@ -516,7 +509,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Label("Shader Cache", systemImage: "flame.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         Text(shaderCacheStatusText)
@@ -576,7 +569,7 @@ public struct GameSettingsView: View {
         BladeCard(accent: BladesTheme.accent(for: .settings)) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Storage, Cover & Patches", systemImage: "internaldrive.fill")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 if let summary = archiveSummary {
@@ -659,11 +652,11 @@ public struct GameSettingsView: View {
         let good = audit.status == .upToDate || audit.status == .notNeeded
         return VStack(alignment: .leading, spacing: 4) {
             Label(audit.badgeText, systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(BladesTheme.font(11, .semibold))
                 .foregroundStyle(good ? Color.green : Color.orange)
             if !audit.installed.isEmpty || !audit.missing.isEmpty {
                 Text(audit.dlcCountLine)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(BladesTheme.font(10, .semibold))
                     .foregroundStyle(BladesTheme.textSecondary)
             }
             ForEach(audit.installed, id: \.dlc.id) { item in
@@ -679,7 +672,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                         .lineLimit(1)
                     Text("Missing")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(BladesTheme.font(9, .semibold))
                         .padding(.horizontal, 5)
                         .background(Capsule().fill(Color.orange.opacity(0.25)))
                         .foregroundStyle(Color.orange)
@@ -687,7 +680,7 @@ public struct GameSettingsView: View {
             }
             if !audit.missing.isEmpty {
                 Text("Use Merge .m360 to add missing content.")
-                    .font(.system(size: 9))
+                    .font(BladesTheme.font(9))
                     .foregroundStyle(BladesTheme.textSecondary)
             }
         }
@@ -697,7 +690,7 @@ public struct GameSettingsView: View {
     private func storageRow(_ title: String, value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(BladesTheme.font(13, .semibold))
                 .foregroundStyle(BladesTheme.textPrimary)
             Spacer()
             Text(value)
@@ -733,13 +726,13 @@ public struct GameSettingsView: View {
         BladeCard(accent: Color(red: 0.20, green: 0.78, blue: 0.86)) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Controls", systemImage: "gamecontroller.fill")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Virtual Gamepad")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.touchControlsOverride != nil, defaultValue: nil)
@@ -755,7 +748,7 @@ public struct GameSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Rumble Haptics")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(BladesTheme.font(13, .semibold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Spacer()
                         OverrideBadge(isCustom: currentOverride.hapticsEnabled != nil, defaultValue: viewModel.settings.hapticsEnabled ? "On" : "Off")
@@ -790,7 +783,7 @@ public struct GameSettingsView: View {
         BladeCard(accent: BladesTheme.accent(for: .saveStates)) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Game Archive (.m360)", systemImage: "shippingbox.fill")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(15, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 if let m360 = liveGame.m360Metadata {
@@ -799,7 +792,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(accent)
                 } else {
                     Text("This game needs its .m360 archive before it can play.")
-                        .font(.system(size: 12))
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -829,11 +822,11 @@ public struct GameSettingsView: View {
                     // This sheet covers the launcher's status banner, so import results show here too.
                     if let error = viewModel.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(BladesTheme.font(12, .semibold))
                             .foregroundStyle(.orange)
                     } else if let status = viewModel.statusMessage {
                         Text(status)
-                            .font(.system(size: 12))
+                            .font(BladesTheme.font(12))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
 

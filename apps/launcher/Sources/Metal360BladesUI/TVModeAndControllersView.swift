@@ -31,10 +31,10 @@ public struct TVModeAndControllersView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.isConnected ? (state.displayName ?? "External display") : "No TV connected")
-                        .font(.headline)
+                        .font(BladesTheme.font(17, .semibold))
                         .foregroundStyle(BladesTheme.textPrimary)
                     Text(tvSubtitle(state))
-                        .font(.caption)
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
                 Spacer()
@@ -62,17 +62,17 @@ public struct TVModeAndControllersView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Players")
-                        .font(.headline)
+                        .font(BladesTheme.font(17, .semibold))
                         .foregroundStyle(BladesTheme.textPrimary)
                     Spacer()
                     Text("\(pads.connectedPhysicalCount) connected")
-                        .font(.caption)
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
                 ForEach(pads.slots) { slotRow($0) }
                 if !pads.overflow.isEmpty {
                     Text("\(pads.overflow.count) more waiting for a free slot")
-                        .font(.caption)
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
             }
@@ -82,19 +82,20 @@ public struct TVModeAndControllersView: View {
     private func slotRow(_ slot: ControllerSlotInfo) -> some View {
         HStack(spacing: 10) {
             Text(slot.label)
-                .font(.system(.subheadline, design: .rounded).weight(.bold))
-                .foregroundStyle(slot.isConnected ? .black : BladesTheme.textSecondary)
+                .font(BladesTheme.font(15, .bold))
+                .foregroundStyle(slot.isConnected ? Color.white : BladesTheme.textSecondary)
+                .shadow(color: .black.opacity(slot.isConnected ? 0.35 : 0), radius: 1, y: 1)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(slot.isConnected ? accent : BladesTheme.cardBorder))
+                .background(Circle().fill(slot.isConnected ? AnyShapeStyle(BladesTheme.jewelFill(accent)) : AnyShapeStyle(BladesTheme.cardBorder)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(slot.name ?? "Empty")
-                    .font(.subheadline)
+                    .font(BladesTheme.font(15))
                     .foregroundStyle(slot.isEmpty ? BladesTheme.textSecondary : BladesTheme.textPrimary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if let kind = slot.kind {
                         Text(kind.rawValue)
-                            .font(.caption2.weight(.semibold))
+                            .font(BladesTheme.font(11, .semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Capsule().fill(BladesTheme.cardBorder))
@@ -102,7 +103,7 @@ public struct TVModeAndControllersView: View {
                     }
                     if !slot.isEmpty && !slot.isConnected {
                         Text("Asleep · slot kept")
-                            .font(.caption2)
+                            .font(BladesTheme.font(11))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
                 }
@@ -115,7 +116,7 @@ public struct TVModeAndControllersView: View {
                 Button("Swap to P1") { pads.moveToP1(slot.slot) }
                     .buttonStyle(.bordered)
                     .tint(accent)
-                    .font(.caption)
+                    .font(BladesTheme.font(12))
             }
             if slot.slot < ControllerSlotAssigner.maxPlayers - 1 {
                 Button { pads.swap(slot.slot, slot.slot + 1) } label: {
@@ -148,7 +149,6 @@ public struct TVModeAndControllersView: View {
         content()
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BladesTheme.gunmetal))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BladesTheme.cardBorder, lineWidth: 1))
+            .aeroGlass()
     }
 }

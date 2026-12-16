@@ -99,75 +99,112 @@ public struct M360CompressionSheetView: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Archive", value: displayName)
-                    LabeledContent("Currently", value: Self.label(model.currentCodec))
-                }
-                switch model.phase {
-                case .choosing:
-                    chooser
-                case .running:
-                    runningSection
-                case .done(let result):
-                    Section("Done") {
-                        Label(Self.summary(result), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    BladeCard(accent: accent) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            infoRow("Archive", displayName)
+                            infoRow("Currently", Self.label(model.currentCodec))
+                        }
                     }
-                case .failed(let message):
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Button("Try Again") { model.start() }
+                    switch model.phase {
+                    case .choosing:
+                        chooser
+                    case .running:
+                        runningSection
+                    case .done(let result):
+                        BladeSectionHeader(title: "Done")
+                        BladeCard(accent: accent, isHighlighted: true) {
+                            Label(Self.summary(result), systemImage: "checkmark.circle.fill")
+                                .font(BladesTheme.font(15, .semibold))
+                                .foregroundStyle(Color.green)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    case .failed(let message):
+                        BladeCard(accent: .orange) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Label(message, systemImage: "exclamationmark.triangle.fill")
+                                    .font(BladesTheme.font(14, .semibold))
+                                    .foregroundStyle(Color.orange)
+                                BladeActionButton("Try Again", systemImage: "arrow.clockwise", accent: accent) { model.start() }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
+                .padding(16)
             }
-            .navigationTitle("Compress Game File")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(model.isRunning ? "Cancel" : "Close") {
-                        if model.isRunning { model.cancel() } else { onClose() }
-                    }
+            .aeroSheet(.games, title: "Compress Game File") {
+                AeroDoneButton(title: model.isRunning ? "Cancel" : "Close") {
+                    if model.isRunning { model.cancel() } else { onClose() }
                 }
+            } trailing: {
             }
         }
         .interactiveDismissDisabled(model.isRunning)
         .onDisappear { model.cancel() }
-        .preferredColorScheme(.dark)
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 360)
         #endif
     }
 
+    private let accent = BladesTheme.accent(for: .games)
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(BladesTheme.font(15, .semibold))
+                .foregroundStyle(BladesTheme.textPrimary)
+            Spacer()
+            Text(value)
+                .font(BladesTheme.font(14))
+                .foregroundStyle(BladesTheme.textSecondary)
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder
     private var chooser: some View {
-        Section {
-            Picker("Rewrite as", selection: $model.codec) {
-                ForEach(M360Codec.allCases, id: \.self) { Text(Self.label($0)).tag($0) }
+        BladeSectionHeader(title: "Rewrite as")
+        BladeGroup {
+            ForEach(M360Codec.allCases, id: \.self) { codec in
+                BladeRow(icon: codec == model.codec ? "checkmark.circle.fill" : "circle", tint: accent,
+                         title: Self.label(codec), isFocused: codec == model.codec, action: { model.codec = codec }) {
+                    EmptyView()
+                }
+                .accessibilityAddTraits(codec == model.codec ? .isSelected : [])
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Button("Start") { model.start() }
-                .disabled(model.codec == model.currentCodec)
-        } footer: {
+        }
+        BladeActionButton("Start", systemImage: "play.fill", accent: accent, isDisabled: model.codec == model.currentCodec, fillsWidth: true) {
+            model.start()
+        }
+        BladeCard {
             Text("LZ4 is fastest to load. ZLIB is smaller but slower to read. Uncompressed restores the original file. The file is rewritten in place only after the new copy checks out, and needs free space for the copy. Keep the app open until it finishes.")
+                .font(BladesTheme.font(12))
+                .foregroundStyle(BladesTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder
     private var runningSection: some View {
-        Section("Working…") {
-            let p = model.progress
-            ProgressView(value: p?.fraction ?? 0)
-            if let p {
-                Text("\(Self.bytes(Int64(p.bytesProcessed))) of \(Self.bytes(Int64(p.totalBytes))) • saved \(Self.bytes(p.estimatedSavedBytes))")
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                if !p.currentEntry.isEmpty {
-                    Text(p.currentEntry).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        BladeSectionHeader(title: "Working…")
+        BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 10) {
+                let p = model.progress
+                AeroProgressBar(value: p?.fraction ?? 0, accent: accent)
+                if let p {
+                    Text("\(Self.bytes(Int64(p.bytesProcessed))) of \(Self.bytes(Int64(p.totalBytes))) • saved \(Self.bytes(p.estimatedSavedBytes))")
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                    if !p.currentEntry.isEmpty {
+                        Text(p.currentEntry).font(BladesTheme.font(13)).foregroundStyle(BladesTheme.textSecondary).lineLimit(1).truncationMode(.middle)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

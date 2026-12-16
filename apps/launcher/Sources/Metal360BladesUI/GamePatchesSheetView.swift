@@ -88,8 +88,6 @@ public struct GamePatchesSheetView: View {
     public var body: some View {
         NavigationStack {
             ZStack {
-                BladesTheme.canvasBackground.ignoresSafeArea()
-
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         headerCard
@@ -111,23 +109,17 @@ public struct GamePatchesSheetView: View {
                     .padding(16)
                 }
             }
-            .navigationTitle("Game Patches")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        _ = store.reload(for: titleKey)
-                    } label: {
-                        Label("Rescan", systemImage: "arrow.clockwise")
-                    }
+            .aeroSheet(.games, title: "Game Patches") {
+                Button {
+                    _ = store.reload(for: titleKey)
+                } label: {
+                    Label("Rescan", systemImage: "arrow.clockwise")
+                        .font(BladesTheme.font(15, .bold))
+                        .foregroundStyle(Color.white)
+                        .aeroText()
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
+            } trailing: {
+                AeroDoneButton { dismiss() }
             }
             .onAppear {
                 _ = store.reload(for: titleKey)
@@ -188,7 +180,7 @@ public struct GamePatchesSheetView: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(gameName)
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(18, .bold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         HStack(spacing: 8) {
                             Text(canonicalTitleID)
@@ -206,10 +198,10 @@ public struct GamePatchesSheetView: View {
 
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("\(activeCount)")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(22, .bold))
                             .foregroundStyle(activeCount > 0 ? accent : BladesTheme.textSecondary)
                         Text("Active")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(BladesTheme.font(11, .semibold))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
                 }
@@ -220,7 +212,7 @@ public struct GamePatchesSheetView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 } else {
                     Text("Patches are only applied at launch when the title's XEX SHA-256 matches the patch header.")
-                        .font(.system(size: 12))
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
@@ -254,14 +246,14 @@ public struct GamePatchesSheetView: View {
     private var hashVerificationPill: some View {
         if activeXexSha256.flatMap(GamePatchValidator.canonicalSha256) != nil {
             Label("SHA-256 Verified", systemImage: "checkmark.shield.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(BladesTheme.font(11, .semibold))
                 .foregroundStyle(Color.green)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.green.opacity(0.16)))
         } else {
             Label("Hash Unverified", systemImage: "questionmark.circle")
-                .font(.system(size: 11, weight: .semibold))
+                .font(BladesTheme.font(11, .semibold))
                 .foregroundStyle(BladesTheme.textSecondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -275,7 +267,7 @@ public struct GamePatchesSheetView: View {
             Image(systemName: banner.isError ? "exclamationmark.octagon.fill" : "checkmark.circle.fill")
                 .foregroundStyle(tint)
             Text(banner.message)
-                .font(.system(size: 13))
+                .font(BladesTheme.font(13))
                 .foregroundStyle(BladesTheme.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -288,13 +280,10 @@ public struct GamePatchesSheetView: View {
             .buttonStyle(.plain)
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(tint.opacity(0.14))
-        )
+        .aeroGlass()
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(tint.opacity(0.40), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(tint.opacity(0.85), lineWidth: 1.5)
         )
     }
 
@@ -302,7 +291,7 @@ public struct GamePatchesSheetView: View {
         BladeCard(accent: Color.orange) {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Skipped Malformed Patch Files (\(loadIssues.count))", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(14, .bold))
                     .foregroundStyle(Color.orange)
                 ForEach(loadIssues) { issue in
                     VStack(alignment: .leading, spacing: 2) {
@@ -310,7 +299,7 @@ public struct GamePatchesSheetView: View {
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Text(issue.message)
-                            .font(.system(size: 12))
+                            .font(BladesTheme.font(12))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
                 }
@@ -323,13 +312,13 @@ public struct GamePatchesSheetView: View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 10) {
                 Label("No Patches Imported Yet", systemImage: "doc.text.magnifyingglass")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(16, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
                 Text("Import a clean-room .patch.toml file or place files in Patches/\(canonicalTitleID)/ to enable per-game Framerate, Visuals, or Quality of Life toggles.")
-                    .font(.system(size: 13))
+                    .font(BladesTheme.font(13))
                     .foregroundStyle(BladesTheme.textSecondary)
                 Text("Metal360 ships zero proprietary patches and checks each file's xex_sha256 before applying writes at launch.")
-                    .font(.system(size: 12))
+                    .font(BladesTheme.font(12))
                     .foregroundStyle(BladesTheme.textSecondary.opacity(0.85))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,8 +332,9 @@ public struct GamePatchesSheetView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(accent)
                 Text(category.displayTitle)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(14, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
+                    .aeroText()
                 Text("\(items.count)")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(BladesTheme.textSecondary)
@@ -381,21 +371,21 @@ public struct GamePatchesSheetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text(item.patch.name)
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(15, .bold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         hashBadge(for: item.hashStatus)
                     }
 
                     if !item.patch.description.isEmpty {
                         Text(item.patch.description)
-                            .font(.system(size: 13))
+                            .font(BladesTheme.font(13))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
 
                     HStack(spacing: 10) {
                         if !item.patch.author.isEmpty {
                             Label(item.patch.author, systemImage: "person.fill")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(BladesTheme.font(11, .medium))
                                 .foregroundStyle(BladesTheme.textSecondary)
                         }
                         Label(
@@ -427,21 +417,21 @@ public struct GamePatchesSheetView: View {
         switch status {
         case .matched:
             Label("SHA-256 Match", systemImage: "checkmark.shield.fill")
-                .font(.system(size: 10, weight: .bold))
+                .font(BladesTheme.font(10, .bold))
                 .foregroundStyle(Color.green)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.green.opacity(0.16)))
         case .mismatch:
             Label("TU / Hash Mismatch", systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 10, weight: .bold))
+                .font(BladesTheme.font(10, .bold))
                 .foregroundStyle(Color.orange)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(Color.orange.opacity(0.20)))
         case .unverified:
             Label("Hash Unverified", systemImage: "questionmark.circle")
-                .font(.system(size: 10, weight: .bold))
+                .font(BladesTheme.font(10, .bold))
                 .foregroundStyle(BladesTheme.textSecondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -453,7 +443,7 @@ public struct GamePatchesSheetView: View {
         BladeCard {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Installed Patch Files")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(BladesTheme.font(13, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
 
                 ForEach(importedFileNames, id: \.self) { fileName in

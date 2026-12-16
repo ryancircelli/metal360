@@ -21,10 +21,10 @@ struct CloudSaveSyncSection: View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle(iCloudAvailable ? "Sync saves with iCloud Drive" : "Sync saves to a folder", isOn: $enabled)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(14, .semibold))
                     .foregroundStyle(BladesTheme.textPrimary)
                 Text("Newest save wins; the older copy is kept in .sync-conflicts. Nothing is ever deleted.")
-                    .font(.system(size: 12))
+                    .font(BladesTheme.font(12))
                     .foregroundStyle(BladesTheme.textSecondary)
                 if enabled {
                     HStack(spacing: 10) {
@@ -42,7 +42,7 @@ struct CloudSaveSyncSection: View {
                     Text(customRoot != nil ? "Syncing to the folder you chose."
                          : iCloudAvailable ? "Syncing to iCloud Drive."
                          : "iCloud Drive isn't available here. Choose a Files folder to sync to.")
-                        .font(.system(size: 12))
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                     if let status {
                         Text(status).font(.system(size: 12, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)

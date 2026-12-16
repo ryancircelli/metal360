@@ -32,36 +32,39 @@ struct ShaderPrecompileSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Precompile Shaders", systemImage: "flame.fill")
-                .font(.system(size: 18, weight: .heavy, design: .rounded))
-                .foregroundStyle(BladesTheme.textPrimary)
-            Text(gameName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(BladesTheme.textSecondary)
+            BladeCard(accent: accent) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Label("Precompile Shaders", systemImage: "flame.fill")
+                        .font(BladesTheme.font(18, .heavy))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                    Text(gameName)
+                        .font(BladesTheme.font(13, .semibold))
+                        .foregroundStyle(BladesTheme.textSecondary)
 
-            if let fraction = session.fractionComplete {
-                ProgressView(value: fraction)
-                    .tint(accent)
-                    .animation(.easeOut(duration: 0.2), value: fraction)
-            } else if session.isWorking {
-                ProgressView().tint(accent)
+                    if let fraction = session.fractionComplete {
+                        AeroProgressBar(value: fraction, accent: accent)
+                            .animation(.easeOut(duration: 0.2), value: fraction)
+                    } else if session.isWorking {
+                        ProgressView().tint(accent)
+                    }
+
+                    Text(session.statusText)
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(statusColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Elapsed \(session.elapsedText)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(BladesTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            Text(session.statusText)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundStyle(statusColor)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Elapsed \(session.elapsedText)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(BladesTheme.textSecondary)
 
             buttons
             Spacer(minLength: 0)
         }
         .padding(20)
         .frame(minWidth: 320, maxWidth: .infinity, alignment: .leading)
-        .background(BladesTheme.canvasBackground.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .aeroBackdrop(.games)
         .interactiveDismissDisabled(session.isWorking)
         .onAppear {
             #if os(iOS)

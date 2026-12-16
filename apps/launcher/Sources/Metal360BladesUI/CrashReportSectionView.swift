@@ -27,7 +27,7 @@ public struct CrashReportSectionView: View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Crash & Memory")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .font(BladesTheme.font(17, .semibold))
                     .foregroundStyle(BladesTheme.textPrimary)
                 if let report {
                     Text(report.formatted)
@@ -45,11 +45,11 @@ public struct CrashReportSectionView: View {
                     }
                 } else {
                     Text("No crash recorded by the previous run.")
-                        .font(.system(size: 13, design: .rounded))
+                        .font(BladesTheme.font(13))
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
                 Text("Memory-pressure events this session: \(pressureCount)")
-                    .font(.system(size: 13, design: .rounded))
+                    .font(BladesTheme.font(13))
                     .foregroundStyle(BladesTheme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -227,7 +227,7 @@ public struct TouchGamepadOverlayView: View {
                             .opacity(activeProfile.opacity)
                     } else {
                         Label("Auto-hidden while physical controller is connected", systemImage: "gamecontroller.fill")
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .font(BladesTheme.font(13, .medium))
                             .foregroundStyle(BladesTheme.textSecondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -241,7 +241,7 @@ public struct TouchGamepadOverlayView: View {
             controlsFooter
         }
         .padding(isCompactWidth ? 12 : 18)
-        .background(BladesTheme.canvasBackground.ignoresSafeArea())
+        .aeroBackdrop(.splitScreen)
     }
 
     private var headerBar: some View {
@@ -249,11 +249,13 @@ public struct TouchGamepadOverlayView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Virtual Touch Gamepad")
-                        .font(.system(size: isCompactWidth ? 16 : 18, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(isCompactWidth ? 16 : 18, .bold))
                         .foregroundStyle(BladesTheme.textPrimary)
+                        .aeroText()
                     Text(isEditMode ? "Drag any control cluster to reposition it." : "Test thumbsticks, D-pad, triggers, and ABXY face buttons.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(BladesTheme.textSecondary)
+                        .font(BladesTheme.font(12))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                        .aeroText()
                         .lineLimit(1)
                 }
                 Spacer()
@@ -414,7 +416,7 @@ public struct TouchGamepadOverlayView: View {
                 .frame(width: 34, height: 34)
                 .overlay(
                     Text(label)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(12, .bold))
                         .foregroundStyle(Color.white)
                 )
                 .offset(drag.wrappedValue)
@@ -483,7 +485,7 @@ public struct TouchGamepadOverlayView: View {
     private func faceButton(_ title: String, tint: Color, button: VirtualGamepadSnapshot.Buttons) -> some View {
         let active = snapshot.buttons.contains(button)
         return Text(title)
-            .font(.system(size: 13, weight: .heavy, design: .rounded))
+            .font(BladesTheme.font(13, .heavy))
             .foregroundStyle(Color.white)
             .frame(width: 34, height: 34)
             .background(
@@ -502,7 +504,7 @@ public struct TouchGamepadOverlayView: View {
     private func shoulderPill(_ title: String, button: VirtualGamepadSnapshot.Buttons) -> some View {
         let active = snapshot.buttons.contains(button)
         return Text(title)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(BladesTheme.font(11, .bold))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -518,7 +520,7 @@ public struct TouchGamepadOverlayView: View {
 
     private func triggerPill(_ title: String, active: Bool, onPress: @escaping (Bool) -> Void) -> some View {
         Text(title)
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(BladesTheme.font(11, .bold))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -535,7 +537,7 @@ public struct TouchGamepadOverlayView: View {
     private func utilityPill(_ title: String, button: VirtualGamepadSnapshot.Buttons, highlighted: Bool = false) -> some View {
         let active = snapshot.buttons.contains(button)
         return Text(title)
-            .font(.system(size: 10, weight: .bold, design: .rounded))
+            .font(BladesTheme.font(10, .bold))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -558,7 +560,7 @@ public struct TouchGamepadOverlayView: View {
             HStack(spacing: 14) {
                 HStack(spacing: 6) {
                     Text("Opacity")
-                        .font(.caption)
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                     Slider(value: profileBinding.opacity, in: TouchLayoutProfile.opacityRange) { editing in
                         if !editing { store.save(activeProfile, titleKey: titleKey) }
@@ -567,7 +569,7 @@ public struct TouchGamepadOverlayView: View {
                 }
                 HStack(spacing: 6) {
                     Text("Scale")
-                        .font(.caption)
+                        .font(BladesTheme.font(12))
                         .foregroundStyle(BladesTheme.textSecondary)
                     Slider(value: profileBinding.scale, in: TouchLayoutProfile.scaleRange) { editing in
                         if !editing { store.save(activeProfile, titleKey: titleKey) }
@@ -583,7 +585,7 @@ public struct TouchGamepadOverlayView: View {
                 .frame(width: 150)
 
                 Toggle("Preview", isOn: $previewEvenWhenHidden)
-                    .font(.caption)
+                    .font(BladesTheme.font(12))
                     .foregroundStyle(BladesTheme.textSecondary)
                     .toggleStyle(.switch)
 

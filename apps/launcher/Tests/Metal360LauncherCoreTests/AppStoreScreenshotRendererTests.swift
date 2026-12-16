@@ -720,7 +720,7 @@ private enum AppStoreSlideRenderer {
         case 2:
             let vm = fixture.makePopulatedLibraryViewModel()
             let cubeDemo = fixture.games[0]
-            let navSafeInsets = UIEdgeInsets(top: isIPad ? 18 : 34, left: 0, bottom: isIPad ? 18 : 24, right: 0)
+            let navSafeInsets = UIEdgeInsets(top: 0, left: 0, bottom: isIPad ? 18 : 24, right: 0)
             return snapshotSwiftUIView(
                 GameSettingsView(viewModel: vm, game: cubeDemo)
                     .tint(BladesTheme.accent(for: .games)),

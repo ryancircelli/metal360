@@ -23,8 +23,9 @@ struct ImportSheetView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(targetName.map { "Choose how to add the game archive for \($0)." }
                          ?? "Add a .m360 game archive. Metal360 matches it to the right game automatically.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(BladesTheme.textSecondary)
+                        .font(BladesTheme.font(14))
+                        .foregroundStyle(BladesTheme.textPrimary)
+                        .aeroText()
                         .fixedSize(horizontal: false, vertical: true)
 
                     #if os(iOS)
@@ -63,15 +64,9 @@ struct ImportSheetView: View {
                 }
                 .padding(18)
             }
-            .background(BladesTheme.canvasBackground.ignoresSafeArea())
-            .navigationTitle(targetName == nil ? "Import a Game" : "Add Game Archive")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+            .aeroSheet(.games, title: targetName == nil ? "Import a Game" : "Add Game Archive") {
+            } trailing: {
+                AeroDoneButton { dismiss() }
             }
         }
         .tint(accent)
@@ -84,15 +79,15 @@ struct ImportSheetView: View {
                 ProgressView()
                 Text("Importing…")
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(BladesTheme.font(13, .semibold))
             .foregroundStyle(BladesTheme.textSecondary)
         } else if let error = viewModel.errorMessage {
             Label(error, systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(BladesTheme.font(13, .semibold))
                 .foregroundStyle(Color.orange)
         } else if let message = viewModel.statusMessage {
             Text(message)
-                .font(.system(size: 13))
+                .font(BladesTheme.font(13))
                 .foregroundStyle(BladesTheme.textSecondary)
         }
     }

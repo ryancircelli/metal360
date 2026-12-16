@@ -25,13 +25,15 @@ public struct MultiplayerView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("Play With Friends", systemImage: "person.2.wave.2.fill")
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .font(BladesTheme.font(17, .bold))
                         .foregroundStyle(BladesTheme.textPrimary)
+                        .aeroText()
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     BladeActionButton("Done", systemImage: "checkmark", accent: accent, isPrimary: false) { dismiss() }
                 }
                 Text("Start the game, then open its local network play menu. Settings apply the next time a game launches.")
-                    .font(.system(size: 12))
+                    .font(BladesTheme.font(12))
                     .foregroundStyle(BladesTheme.textSecondary)
                 Picker("Mode", selection: $tab) {
                     ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
@@ -47,7 +49,7 @@ public struct MultiplayerView: View {
             }
             .padding(16)
         }
-        .background(BladesTheme.canvasBackground.ignoresSafeArea())
+        .aeroBackdrop(.splitScreen)
         .onChange(of: tab) { _, new in
             if new == .nearby { discovery.start() } else { discovery.stop() }
         }
@@ -58,7 +60,7 @@ public struct MultiplayerView: View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Relay URL (your own Cloudflare Worker, see tools/relay)")
-                    .font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                    .font(BladesTheme.font(12)).foregroundStyle(BladesTheme.textSecondary)
                 TextField("wss://your-relay.example.workers.dev", text: $client.relayURL)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -84,11 +86,11 @@ public struct MultiplayerView: View {
                         }
                     }
                     if case .failed(let message) = client.state {
-                        Text(message).font(.system(size: 12)).foregroundStyle(.red)
+                        Text(message).font(BladesTheme.font(12)).foregroundStyle(Color.orange)
                     }
                 }
                 Text("Share the code; friends enter it on their device. Works over cellular and behind CGNAT.")
-                    .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+                    .font(BladesTheme.font(11)).foregroundStyle(BladesTheme.textSecondary)
             }
         }
     }
@@ -105,9 +107,9 @@ public struct MultiplayerView: View {
                     .textInputAutocapitalization(.never)
                 #endif
                 Text("Unlocks online menus in supported games, using the same relay URL as the Internet Room.")
-                    .font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
+                    .font(BladesTheme.font(11)).foregroundStyle(BladesTheme.textSecondary)
                 if client.liveEnabled && session.liveAPIURL == nil {
-                    Text("Enter your Worker URL on the Internet Room tab first.").font(.system(size: 11)).foregroundStyle(.red)
+                    Text("Enter your Worker URL on the Internet Room tab first.").font(BladesTheme.font(11)).foregroundStyle(Color.orange)
                 }
             }
         }
@@ -125,10 +127,10 @@ public struct MultiplayerView: View {
     private var nearbyCard: some View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Devices on this Wi-Fi running Metal360").font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                Text("Devices on this Wi-Fi running Metal360").font(BladesTheme.font(12)).foregroundStyle(BladesTheme.textSecondary)
                 if discovery.peers.isEmpty {
                     Text("Searching… (allow Local Network access if prompted)")
-                        .font(.system(size: 12)).foregroundStyle(BladesTheme.textSecondary)
+                        .font(BladesTheme.font(12)).foregroundStyle(BladesTheme.textSecondary)
                 }
                 ForEach(discovery.peers) { peer in
                     Toggle(isOn: Binding(
@@ -149,7 +151,7 @@ public struct MultiplayerView: View {
     private var directCard: some View {
         BladeCard(accent: accent) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Peer IPs, comma or space separated (LAN or Tailscale 100.x)").font(.caption).foregroundStyle(BladesTheme.textSecondary)
+                Text("Peer IPs, comma or space separated (LAN or Tailscale 100.x)").font(BladesTheme.font(12)).foregroundStyle(BladesTheme.textSecondary)
                 TextField("192.168.1.20, 100.64.0.7", text: $session.directPeersText)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -159,13 +161,16 @@ public struct MultiplayerView: View {
 
     private var envCard: some View {
         let env = session.launchEnvironmentOverrides()
-        return VStack(alignment: .leading, spacing: 2) {
-            ForEach(env.keys.sorted(), id: \.self) { key in
-                Text("\(key)=\(env[key] ?? "")").font(.system(size: 11, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
+        return BladeCard(accent: accent) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(env.keys.sorted(), id: \.self) { key in
+                    Text("\(key)=\(env[key] ?? "")").font(.system(size: 11, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
+                }
+                if env.isEmpty {
+                    Text("No network play settings active").font(BladesTheme.font(11)).foregroundStyle(BladesTheme.textSecondary)
+                }
             }
-            if env.isEmpty {
-                Text("No network play settings active").font(.system(size: 11)).foregroundStyle(BladesTheme.textSecondary)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

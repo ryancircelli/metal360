@@ -93,7 +93,7 @@ public struct TouchLayoutEditorView: View {
     private func handle(for cluster: TouchControlCluster, in size: CGSize) -> some View {
         let p = profile.placement(for: cluster)
         return Text(Self.shortName(cluster))
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(BladesTheme.font(11, .bold))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -121,10 +121,10 @@ public struct TouchLayoutEditorView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Edit Layout")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(16, .bold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Text(scopeSubtitle)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(BladesTheme.font(11, .medium))
                             .foregroundStyle(
                                 editorState.isUsingPerGameOverride(currentProfile: profile)
                                     ? BladesTheme.accent(for: .games)
@@ -133,8 +133,7 @@ public struct TouchLayoutEditorView: View {
                             .lineLimit(2)
                     }
                     Spacer()
-                    Button("Done") { save(); onDone() }
-                        .buttonStyle(.borderedProminent)
+                    BladeActionButton("Done", systemImage: "checkmark", accent: BladesTheme.accent(for: .games)) { save(); onDone() }
                 }
 
                 if hasTitleContext {
@@ -185,24 +184,18 @@ public struct TouchLayoutEditorView: View {
                                 ? "Clears per-game layout"
                                 : "Using Global Default"
                         )
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(BladesTheme.textSecondary)
                     }
                 }
             }
-            .font(.system(size: 13))
+            .font(BladesTheme.font(13))
+            .foregroundStyle(BladesTheme.textPrimary)
+            .tint(BladesTheme.accent(for: .games))
             .padding(14)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(BladesTheme.panelBackground.opacity(0.88))
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-        )
+        .aeroGlass()
         .padding(12)
     }
 

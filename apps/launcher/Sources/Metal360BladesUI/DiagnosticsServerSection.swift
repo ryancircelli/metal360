@@ -126,12 +126,12 @@ public struct DiagnosticsServerSection: View {
                         .shadow(color: controller.isRunning ? Color.green.opacity(0.75) : .clear, radius: 4)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Wi-Fi Local Diagnostics")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .font(BladesTheme.font(14, .bold))
                             .foregroundStyle(BladesTheme.textPrimary)
                         Text(controller.isRunning
                              ? "Dashboard and wireless game transfer active on local Wi-Fi"
                              : "Off by default • Live headroom & logs, and `metal360 push` game transfer from a Mac")
-                            .font(.system(size: 11))
+                            .font(BladesTheme.font(11))
                             .foregroundStyle(BladesTheme.textSecondary)
                     }
                     Spacer()
@@ -157,7 +157,8 @@ public struct DiagnosticsServerSection: View {
                             Spacer(minLength: 4)
                         }
                         .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.4)))
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.55)))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
 
                         HStack(spacing: 10) {
                             Label("PIN: \(controller.status.token)", systemImage: "lock.fill")
@@ -191,7 +192,7 @@ public struct DiagnosticsServerSection: View {
 
                 if let error = controller.errorMessage {
                     Text(error)
-                        .font(.system(size: 11))
+                        .font(BladesTheme.font(11))
                         .foregroundStyle(Color.orange)
                 }
             }
@@ -214,14 +215,14 @@ public struct DiagnosticsServerSection: View {
             switch t.phase {
             case .receiving:
                 Text("Receiving \(t.filename): \(mb(t.bytesReceived)) / \(mb(t.totalBytes)) MB")
-                ProgressView(value: Double(t.bytesReceived), total: Double(max(t.totalBytes, 1)))
+                AeroProgressBar(value: Double(t.bytesReceived) / Double(max(t.totalBytes, 1)))
             case .completed:
                 Text("Received \(t.filename) (\(mb(t.totalBytes)) MB)")
             case .failed(let reason):
                 Text("Transfer of \(t.filename) failed: \(reason)").foregroundStyle(Color.orange)
             }
         }
-        .font(.system(size: 11))
+        .font(BladesTheme.font(11))
         .foregroundStyle(BladesTheme.textSecondary)
     }
 

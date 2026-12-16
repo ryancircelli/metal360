@@ -126,74 +126,90 @@ final class M360URLDownloadModel: ObservableObject {
 
 struct M360URLDownloadSheet: View {
     @ObservedObject var model: M360URLDownloadModel
+    private let accent = BladesTheme.accent(for: .games)
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("http://192.168.1.10:8000/", text: $model.urlText)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .disabled(model.isBusy)
-                        .onSubmit { model.go() }
-                    Button(model.phase == .inspecting ? "Checking…" : "Continue") { model.go() }
-                        .disabled(model.isBusy || model.urlText.trimmingCharacters(in: .whitespaces).isEmpty)
-                } footer: {
-                    Text("Paste a link to a .m360 file, or to a server page that lists .m360 files. The file streams straight to On My iPhone › Metal360 › Games and is matched to its game automatically.")
-                }
-
-                switch model.phase {
-                case .choosing(let links):
-                    Section("Archives on this page") {
-                        ForEach(links, id: \.absoluteString) { link in
-                            Button {
-                                model.download(link)
-                            } label: {
-                                Label(M360RemoteImport.displayName(for: link), systemImage: "arrow.down.circle")
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    BladeCard(accent: accent) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            TextField("http://192.168.1.10:8000/", text: $model.urlText)
+                                .textFieldStyle(.roundedBorder)
+                                .keyboardType(.URL)
+                                .textContentType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .disabled(model.isBusy)
+                                .onSubmit { model.go() }
+                            BladeActionButton(
+                                model.phase == .inspecting ? "Checking…" : "Continue",
+                                systemImage: "arrow.right.circle.fill",
+                                accent: accent,
+                                isDisabled: model.isBusy || model.urlText.trimmingCharacters(in: .whitespaces).isEmpty,
+                                fillsWidth: true
+                            ) { model.go() }
+                            Text("Paste a link to a .m360 file, or to a server page that lists .m360 files. The file streams straight to On My iPhone › Metal360 › Games and is matched to its game automatically.")
+                                .font(BladesTheme.font(12))
+                                .foregroundStyle(BladesTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                case .downloading(let name):
-                    Section("Downloading \(name)") {
-                        progressView
-                        Button("Cancel Download", role: .destructive) { model.cancel() }
+
+                    switch model.phase {
+                    case .choosing(let links):
+                        BladeSectionHeader(title: "Archives on this page")
+                        BladeGroup {
+                            ForEach(links, id: \.absoluteString) { link in
+                                BladeRow(icon: "arrow.down.circle", tint: accent,
+                                         title: M360RemoteImport.displayName(for: link)) {
+                                    model.download(link)
+                                }
+                            }
+                        }
+                    case .downloading(let name):
+                        BladeSectionHeader(title: "Downloading \(name)")
+                        BladeCard(accent: accent, isHighlighted: true) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                progressView
+                                BladeActionButton("Cancel Download", systemImage: "xmark", accent: .red, isPrimary: false) { model.cancel() }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    case .failed(let message):
+                        BladeCard(accent: .orange) {
+                            Label(message, systemImage: "exclamationmark.triangle.fill")
+                                .font(BladesTheme.font(14, .semibold))
+                                .foregroundStyle(Color.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    case .idle, .inspecting:
+                        EmptyView()
                     }
-                case .failed(let message):
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                case .idle, .inspecting:
-                    EmptyView()
                 }
+                .padding(16)
             }
-            .navigationTitle("Download from URL")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        model.cancel()
-                        model.onClose()
-                    }
+            .aeroSheet(.games, title: "Download from URL") {
+                AeroDoneButton(title: "Close") {
+                    model.cancel()
+                    model.onClose()
                 }
+            } trailing: {
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
     private var progressView: some View {
         let progress = model.progress
         if let fraction = progress?.fraction {
-            ProgressView(value: fraction)
+            AeroProgressBar(value: fraction, accent: accent)
         } else {
-            ProgressView()
+            ProgressView().tint(accent)
         }
         Text(progressLabel(progress))
             .font(.system(size: 13, weight: .medium, design: .monospaced))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(BladesTheme.textSecondary)
     }
 
     private func progressLabel(_ progress: M360URLDownloader.Progress?) -> String {

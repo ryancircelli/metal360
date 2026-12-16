@@ -124,7 +124,7 @@ public struct SaveStatesBladeView: View {
             BladeGroup {
                 if all.isEmpty {
                     Text("Savepoints you make in a game appear here, newest first.")
-                        .font(.system(size: 13))
+                        .font(BladesTheme.font(13))
                         .foregroundStyle(BladesTheme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)

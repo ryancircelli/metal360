@@ -137,7 +137,7 @@ public struct MacPackerCompanionView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Pack & Send (.m360)").font(.title2.bold())
+            Text("Pack & Send (.m360)").font(BladesTheme.font(22, .bold))
             dropZone
             Toggle("Strip $SystemUpdate", isOn: $model.builder.stripSystemUpdate)
             Toggle("Include Shader Seed", isOn: $model.builder.includeShaderSeed)
@@ -161,7 +161,7 @@ public struct MacPackerCompanionView: View {
         VStack(spacing: 4) {
             Text(model.builder.source?.lastPathComponent ?? "Drop a disc folder or .iso here")
             if !model.builder.extraPackages.isEmpty {
-                Text("+ \(model.builder.extraPackages.count) update / DLC file(s)").font(.caption).foregroundStyle(.secondary)
+                Text("+ \(model.builder.extraPackages.count) update / DLC file(s)").font(BladesTheme.font(12)).foregroundStyle(BladesTheme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 90)
