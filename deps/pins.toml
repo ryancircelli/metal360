@@ -7,7 +7,7 @@ schema = 1
 repo = "https://github.com/ryancircelli/rexglue-sdk-ai.git"
 branch = "metal360"
 # Public engine build (v1.0.0): zero-JIT VM with PIC dispatch, millicode inlining, Wave 5/6 real-game fusions, and hash-verified native C runtime hooks; native VM savepoints with clean v10 format and swap-pacer reset; Metal 3.0 shader compilation with single-flight dedup, lazy utility PSO binary archive, all-title transfer prewarming, deferred cross-pass command buffer commits, triple-buffered iOS presentation with ProMotion 120 Hz pacing and 2x frame generation; ARM64 NEON XMA decoder and CoreAudio mixing with fair round-robin multi-client waits; allocation-free indexed VFS/M360 lookups; bitset guest heap allocator; lock-free POSIX and kernel sync fast paths; and low-overhead guest-to-host call trampolines.
-commit = "b4261ea1ca2ee2ecee7451b975651596fb2705a0"
+commit = "65d926fbb2322eca0f92d3cd21c49416e7a6b589"
 status = "ready"
 game_api = 2
 licence = "BSD-3-Clause"
