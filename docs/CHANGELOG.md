@@ -11,6 +11,7 @@ First public App Store release.
 
 - **iCloud Drive save sync:** The app now carries the iCloud Documents capability. Where iCloud is unavailable (a sideloaded build or a signed-out account) the toggle becomes "Sync saves to a folder" and Sync Now stays off until a folder is chosen.
 - **Clean-room wording:** The local network permission text and in-app labels no longer use console brand terms.
+- **`.m360` archives are always version 2:** Every writer now emits v2 (even with no compression), records an optional per-entry `crc32` that `verify-m360` checks, and offers Apple's LZFSE codec beside LZ4 (default) and Uncompressed. Archives or codecs from a future version now say they need a newer Metal360 instead of reporting corruption. See `docs/M360-FORMAT.md`.
 
 ---
 

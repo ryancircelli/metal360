@@ -49,7 +49,7 @@ class CleanRoomDemoM360Tests(unittest.TestCase):
             out_path = self.demo_module.write_cleanroom_demo_m360(Path(tmp) / "Metal360-Demo.m360")
             info = verify_m360(out_path)
             inspected = inspect_m360(out_path)
-            self.assertEqual(info.header.version, 1)
+            self.assertEqual(info.header.version, 2)
             self.assertEqual(info.header.payload_align, 4096)
             self.assertEqual(info.toc.title_id, "4D333630")
             self.assertEqual(info.toc.display_name, "Metal360 Demo")
@@ -67,6 +67,8 @@ class CleanRoomDemoM360Tests(unittest.TestCase):
                     ("meta", "title.json"),
                 },
             )
+
+            self.assertTrue(all(e.crc32 is not None for e in info.toc.entries))
 
             # default.xex MUST be stored uncompressed ("none")
             xex_entry = by_key[("game", "default.xex")]

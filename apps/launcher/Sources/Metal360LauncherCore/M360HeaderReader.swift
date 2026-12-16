@@ -183,6 +183,8 @@ public enum M360ReaderError: Error, Equatable, LocalizedError, Sendable {
     case invalidTocBounds
     case crcMismatch(expected: UInt32, actual: UInt32)
     case invalidTocJSON(String)
+    /// The archive uses a format version or codec newer than this build understands.
+    case requiresNewerVersion(version: Int, codec: String)
 
     public var errorDescription: String? {
         switch self {
@@ -198,6 +200,8 @@ public enum M360ReaderError: Error, Equatable, LocalizedError, Sendable {
         case .crcMismatch(let exp, let act):
             return ".m360 TOC CRC32 mismatch (expected 0x\(String(exp, radix: 16)), got 0x\(String(act, radix: 16)))."
         case .invalidTocJSON(let msg): return "Invalid .m360 TOC JSON: \(msg)"
+        case .requiresNewerVersion(let version, let codec):
+            return "This .m360 archive (version \(version) / codec '\(codec)') requires a newer version of Metal360"
         }
     }
 }
@@ -208,10 +212,10 @@ public enum M360HeaderReader {
     public static let maxTocSize: UInt64 = 64 * 1024 * 1024
     /// Safety cap for reading embedded `meta/` artwork files (8 MiB).
     public static let maxMetaFileSize: UInt64 = 8 * 1024 * 1024
-    /// Version the Swift merger writes; the reader also accepts v2 (block-compressed entries).
-    public static let supportedVersion: UInt16 = 1
+    /// Version every writer emits (even with no compressed entries); the reader still accepts legacy v1.
+    public static let supportedVersion: UInt16 = 2
     public static let supportedVersions: Set<UInt16> = [1, 2]
-    static let codecs: Set<String> = ["none", "lz4", "zlib"]
+    static let codecs: Set<String> = ["none", "lz4", "lzfse", "zlib"]
 
     private struct RawTOC: Decodable {
         struct RawEntry: Decodable {
@@ -221,6 +225,8 @@ public enum M360HeaderReader {
             let size: UInt64
             let compression: String?
             let stored_size: UInt64?
+            /// Optional IEEE CRC32 of the logical (decoded) bytes; absent in older archives.
+            let crc32: UInt32?
 
             var isCompressed: Bool { (compression ?? "none") != "none" }
             /// On-disk bytes at `offset` (v2 compressed entries store fewer bytes than `size`).
@@ -248,13 +254,15 @@ public enum M360HeaderReader {
         }
     }()
 
-    public static func crc32(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data {
-            let idx = Int((crc ^ UInt32(byte)) & 0xFF)
-            crc = crc32Table[idx] ^ (crc >> 8)
+    /// IEEE CRC32. Pass the previous result as `seed` to continue over the next chunk (`crc32(a + b) == crc32(b, seed: crc32(a))`).
+    public static func crc32(_ data: Data, seed: UInt32 = 0) -> UInt32 {
+        var crc = ~seed
+        crc32Table.withUnsafeBufferPointer { table in
+            data.withUnsafeBytes { bytes in
+                for byte in bytes { crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
+            }
         }
-        return crc ^ 0xFFFFFFFF
+        return ~crc
     }
 
     /// Reads and validates the 64-byte header + JSON TOC of `url` without scanning payload bytes.
@@ -449,6 +457,9 @@ public enum M360HeaderReader {
         }
         let version = loadLE16(headerData, at: 4)
         let flags = loadLE16(headerData, at: 6)
+        guard version <= supportedVersion else {
+            throw M360ReaderError.requiresNewerVersion(version: Int(version), codec: "unknown")
+        }
         guard supportedVersions.contains(version) else {
             throw M360ReaderError.unsupportedVersion(version)
         }
@@ -509,7 +520,7 @@ public enum M360HeaderReader {
         for entry in rawTOC.entries {
             let codec = entry.compression ?? "none"
             guard codecs.contains(codec) else {
-                throw M360ReaderError.invalidTocJSON("\(entry.mount)/\(entry.path): unknown compression \(codec)")
+                throw M360ReaderError.requiresNewerVersion(version: Int(version), codec: codec)
             }
             if entry.isCompressed {
                 guard version >= 2, entry.stored_size != nil else {
@@ -573,6 +584,13 @@ public enum M360ArchiveMerger {
         var offset: UInt64
         var size: UInt64
         var disc: Int?
+        var compression: String?
+        var stored_size: UInt64?
+        var block_size: Int?
+        var crc32: UInt32?
+
+        /// Bytes occupied at `offset` (compressed entries store fewer than `size`).
+        var storedBytes: UInt64 { (compression ?? "none") == "none" ? size : (stored_size ?? size) }
     }
 
     private struct FullTOC: Codable {
@@ -596,11 +614,7 @@ public enum M360ArchiveMerger {
 
         // Validate both archives first (throws M360ReaderError if truncated/corrupt).
         let baseMeta = try M360HeaderReader.readMetadata(at: baseURL)
-        let addonMeta = try M360HeaderReader.readMetadata(at: addonURL)
-        // shortcut: merging copies `size` bytes per entry, so v2 (compressed) archives are refused; use `metal360 merge-m360`.
-        for meta in [baseMeta, addonMeta] where meta.version != Int(M360HeaderReader.supportedVersion) {
-            throw M360ReaderError.unsupportedVersion(UInt16(clamping: meta.version))
-        }
+        _ = try M360HeaderReader.readMetadata(at: addonURL)
 
         let baseTOC = try readFullTOC(at: baseURL)
         let addonTOC = try readFullTOC(at: addonURL)
@@ -644,7 +658,7 @@ public enum M360ArchiveMerger {
                     newOffset = cursor
 
                     try srcHandle.seek(toOffset: entry.offset)
-                    var remaining = entry.size
+                    var remaining = entry.storedBytes // compressed entries are copied verbatim, block tables included
                     while remaining > 0 {
                         let toRead = Int(min(UInt64(chunkSize), remaining))
                         guard let chunk = try srcHandle.read(upToCount: toRead), !chunk.isEmpty else {
@@ -661,7 +675,11 @@ public enum M360ArchiveMerger {
                     path: entry.path,
                     offset: newOffset,
                     size: entry.size,
-                    disc: entry.disc
+                    disc: entry.disc,
+                    compression: entry.compression,
+                    stored_size: entry.stored_size,
+                    block_size: entry.block_size,
+                    crc32: entry.crc32
                 )
                 let key = "\(entry.mount.lowercased())::\(entry.path.lowercased())"
                 if let existingIdx = indexByKey[key] {

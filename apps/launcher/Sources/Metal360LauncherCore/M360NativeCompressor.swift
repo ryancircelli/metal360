@@ -3,16 +3,21 @@
 import Compression
 import Foundation
 
-/// Codec for `.m360` v2 entries. `.none` writes a plain v1 archive.
+/// Codec for `.m360` v2 entries. `.none` still writes a v2 archive, just with every entry stored plain.
+///
+/// `.lz4` is the default (fastest decode, so gameplay streaming costs almost no CPU), `.lzfse` is Apple's smaller
+/// built-in codec, and `.zlib` stays readable and writable for archives packed with it.
 public enum M360Codec: String, CaseIterable, Sendable, Equatable {
     case none
     case lz4
+    case lzfse
     case zlib
 
     fileprivate var algorithm: compression_algorithm? {
         switch self {
         case .none: return nil
         case .lz4: return COMPRESSION_LZ4_RAW
+        case .lzfse: return COMPRESSION_LZFSE
         case .zlib: return COMPRESSION_ZLIB
         }
     }
@@ -48,6 +53,8 @@ public enum M360CompressionError: LocalizedError, Equatable {
     case invalidBlockSize(Int)
     case codecFailure(String)
     case verificationFailed(String)
+    /// The archive uses a format version or codec newer than this build understands.
+    case requiresNewerVersion(version: Int, codec: String)
 
     public var errorDescription: String? {
         let fmt = { (n: UInt64) in ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
@@ -58,11 +65,13 @@ public enum M360CompressionError: LocalizedError, Equatable {
         case .invalidBlockSize(let n): return "Block size \(n) must be a power of two between 4 KiB and 16 MiB."
         case .codecFailure(let why): return "Compression failed: \(why)"
         case .verificationFailed(let why): return "The rewritten archive failed verification and was discarded: \(why)"
+        case .requiresNewerVersion(let version, let codec):
+            return "This .m360 archive (version \(version) / codec '\(codec)') requires a newer version of Metal360"
         }
     }
 }
 
-/// Streaming, cancel-safe rewriter for `.m360` archives (v1 <-> v2, lz4 <-> zlib) using Apple's `Compression`.
+/// Streaming, cancel-safe rewriter for `.m360` archives (none / lz4 / lzfse / zlib, always written as v2) using Apple's `Compression`.
 ///
 /// Wire-compatible with the Python `compress-m360`/`verify-m360` and the C++ reader (see `docs/M360-FORMAT.md`).
 /// RAM stays flat: one block (default 64 KiB) at a time, however large the archive.
@@ -195,9 +204,12 @@ public enum M360NativeCompressor {
             let name = "\(e.mount):\(e.path)"
             if e.size == 0 {
                 dict["offset"] = 0
+                dict["crc32"] = 0
                 newEntries.append(dict)
                 continue
             }
+            var crc: UInt32 = 0 // IEEE CRC32 of the logical bytes, recorded in the TOC and checked against the source's
+            func checked(_ chunk: Data) { crc = M360HeaderReader.crc32(chunk, seed: crc) }
             let start = (pos + align - 1) / align * align
             if start > pos { try out.write(contentsOf: Data(count: Int(start - pos))) }
             padding += start - pos
@@ -207,8 +219,8 @@ public enum M360NativeCompressor {
             let lowerPath = e.path.lowercased()
             let keepPlain = e.mount.lowercased() == "meta" || lowerPath.hasSuffix(".xex") || lowerPath.hasSuffix(".xexp")
             let wantCompressed = codec != .none && !keepPlain && e.size >= minCompressSize
-            if wantCompressed, e.codec == codec, e.blockSize == blockSize {
-                // Same codec and block size: copy stored bytes verbatim.
+            if wantCompressed, e.codec == codec, e.blockSize == blockSize, let knownCRC = e.crc32 {
+                // Same codec and block size (and a recorded checksum to carry over): copy stored bytes verbatim.
                 try src.handle.seek(toOffset: e.offset)
                 var left = e.stored
                 while left > 0 {
@@ -226,12 +238,14 @@ public enum M360NativeCompressor {
                 dict["compression"] = codec.rawValue
                 dict["stored_size"] = e.stored
                 dict["block_size"] = blockSize
+                dict["crc32"] = Int(knownCRC)
                 compressedCount += 1
             } else if wantCompressed {
                 let writer = BlockWriter(out: out, codec: codec, blockSize: blockSize, size: e.size)
                 try writer.begin()
                 try src.forEachChunk(of: e) { chunk, storedRead in
                     try Task.checkCancellation()
+                    checked(chunk)
                     try writer.append(chunk)
                     processed += UInt64(chunk.count)
                     consumed += storedRead
@@ -243,16 +257,21 @@ public enum M360NativeCompressor {
                 dict["compression"] = codec.rawValue
                 dict["stored_size"] = stored
                 dict["block_size"] = blockSize
+                try Self.requireMatching(crc, e)
+                dict["crc32"] = Int(crc)
                 compressedCount += 1
             } else {
                 try src.forEachChunk(of: e) { chunk, storedRead in
                     try Task.checkCancellation()
+                    checked(chunk)
                     try out.write(contentsOf: chunk)
                     pos += UInt64(chunk.count)
                     processed += UInt64(chunk.count)
                     consumed += storedRead
                     report(name)
                 }
+                try Self.requireMatching(crc, e)
+                dict["crc32"] = Int(crc)
             }
             newEntries.append(dict)
         }
@@ -260,7 +279,7 @@ public enum M360NativeCompressor {
         // Table of contents + header (header last, like the Python writer).
         let tocOffset = (pos + align - 1) / align * align
         if tocOffset > pos { try out.write(contentsOf: Data(count: Int(tocOffset - pos))) }
-        let version: UInt16 = compressedCount > 0 ? 2 : 1
+        let version = M360HeaderReader.supportedVersion
         var toc = src.rawTOC
         toc["version"] = Int(version)
         toc["entries"] = newEntries
@@ -287,7 +306,28 @@ public enum M360NativeCompressor {
             compressedEntryCount: compressedCount, entryCount: src.entries.count)
     }
 
+    /// Fails when the source entry recorded a crc32 and the bytes just read do not match it (corrupt source).
+    private static func requireMatching(_ computed: UInt32, _ e: Entry) throws {
+        if let recorded = e.crc32, recorded != computed {
+            throw M360CompressionError.invalidArchive("\(e.path): CRC32 mismatch (expected \(String(recorded, radix: 16)), got \(String(computed, radix: 16)))")
+        }
+    }
+
     // MARK: - Verification
+
+    /// Decodes every entry of `url` and checks each recorded `crc32` against its logical bytes (entries without one are skipped).
+    public static func verifyChecksums(at url: URL) throws {
+        let a = try Archive.open(url)
+        defer { a.close() }
+        for e in a.entries {
+            guard let recorded = e.crc32 else { continue }
+            var crc: UInt32 = 0
+            if e.size > 0 { try a.forEachChunk(of: e) { chunk, _ in crc = M360HeaderReader.crc32(chunk, seed: crc) } }
+            guard crc == recorded else {
+                throw M360CompressionError.verificationFailed("\(e.mount):\(e.path) CRC32 mismatch")
+            }
+        }
+    }
 
     /// Checks header, CRC32, TOC bounds/overlaps, every block table, and decodes first/middle/last block of each
     /// compressed entry. (`metal360 verify-m360` does the exhaustive decode.)
@@ -299,8 +339,7 @@ public enum M360NativeCompressor {
             throw e
         }
         defer { a.close() }
-        let anyCompressed = a.entries.contains { $0.codec != .none }
-        if a.version != (anyCompressed ? 2 : 1) { throw fail("version \(a.version) does not match entry codecs") }
+        if a.version != Int(M360HeaderReader.supportedVersion) { throw fail("version \(a.version) is not the current format version") }
         var ranges: [(UInt64, UInt64)] = []
         for e in a.entries where e.size > 0 {
             if e.offset % UInt64(a.payloadAlign) != 0 { throw fail("\(e.path) is not aligned") }
@@ -423,6 +462,7 @@ public enum M360NativeCompressor {
         var codec: M360Codec
         var stored: UInt64
         var blockSize: Int
+        var crc32: UInt32?
     }
 
     final class Archive {
@@ -452,7 +492,10 @@ public enum M360NativeCompressor {
                 let hd = try readExactly(h, headerSize)
                 guard hd.prefix(4) == Data("M360".utf8) else { throw bad("bad magic") }
                 let version = Int(hd.le16(4))
-                guard version == 1 || version == 2 else { throw bad("unsupported version \(version)") }
+                guard version <= Int(M360HeaderReader.supportedVersion) else {
+                    throw M360CompressionError.requiresNewerVersion(version: version, codec: "unknown")
+                }
+                guard version >= 1 else { throw bad("unsupported version \(version)") }
                 guard hd.le16(6) == 0 else { throw bad("unsupported flags") }
                 let tocOffset = hd.le64(8), tocSize = hd.le64(16)
                 let crc = hd.le32(24), align = hd.le32(28), totalSize = hd.le64(32)
@@ -472,7 +515,9 @@ public enum M360NativeCompressor {
                           let offset = (r["offset"] as? NSNumber)?.uint64Value,
                           let size = (r["size"] as? NSNumber)?.uint64Value else { throw bad("entry missing fields") }
                     let name = (r["compression"] as? String) ?? "none"
-                    guard let codec = M360Codec(rawValue: name) else { throw bad("unknown compression \(name)") }
+                    guard let codec = M360Codec(rawValue: name) else {
+                        throw M360CompressionError.requiresNewerVersion(version: version, codec: name)
+                    }
                     if codec != .none, version < 2 { throw bad("compressed entry in v1 archive") }
                     let bs = (r["block_size"] as? Int) ?? M360NativeCompressor.defaultBlockSize
                     var stored = size
@@ -483,7 +528,8 @@ public enum M360NativeCompressor {
                     }
                     guard offset <= tocOffset, stored <= tocOffset - offset else { throw bad("entry \(path) out of bounds") }
                     entries.append(Entry(raw: r, mount: mount, path: path, offset: offset, size: size,
-                                         codec: codec, stored: stored, blockSize: bs))
+                                         codec: codec, stored: stored, blockSize: bs,
+                                         crc32: (r["crc32"] as? NSNumber)?.uint32Value))
                 }
                 return Archive(handle: h, fileSize: fileSize, version: version, payloadAlign: align,
                                tocSize: tocSize, rawTOC: toc, entries: entries)

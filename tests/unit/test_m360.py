@@ -9,8 +9,10 @@ import random
 import struct
 import tempfile
 import unittest
+import zlib
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from metal360 import cli, m360
 
@@ -75,7 +77,7 @@ class M360Tests(unittest.TestCase):
                 update_label="TU2",
             )
 
-            self.assertEqual(info.header.version, 1)
+            self.assertEqual(info.header.version, 2)
             self.assertEqual(info.header.payload_align, 4096)
             self.assertEqual(info.toc.game_id, "bo2")
             self.assertEqual(info.toc.title_id, "415608C3")
@@ -210,8 +212,6 @@ class M360Tests(unittest.TestCase):
                     "entries": [{"mount": "game", "path": "a.bin", "offset": 4096, "size": 999999}],
                 }
             ).encode("utf-8")
-            import zlib
-
             crc = zlib.crc32(bad_toc) & 0xFFFFFFFF
             total = toc_off + len(bad_toc)
             hdr = m360.HEADER_STRUCT.pack(b"M360", 1, 0, toc_off, len(bad_toc), crc, 4096, total, b"\x00" * 24)
@@ -560,16 +560,87 @@ class M360CompressionTests(unittest.TestCase):
         (game / "tiny.txt").write_bytes(b"x" * 100)
         return game, payload
 
-    def test_default_is_v1(self) -> None:
+    def test_default_is_v2_uncompressed_with_crc32(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, payload = self._game(root)
+            info = m360.pack_m360(root / "a.m360", game_dir=game)
+            self.assertEqual(info.header.version, 2)
+            self.assertNotIn(b'"compression"', (root / "a.m360").read_bytes()[info.header.toc_offset :])
+            crcs = {e.path: e.crc32 for e in info.toc.entries}
+            self.assertEqual(crcs["big.ff"], zlib.crc32(payload) & 0xFFFFFFFF)
+            self.assertEqual(crcs["tiny.txt"], zlib.crc32(b"x" * 100) & 0xFFFFFFFF)
+            self.assertEqual(m360.verify_m360(root / "a.m360"), m360.inspect_m360(root / "a.m360"))
+
+    def _rewrite_toc(self, src: Path, dst: Path, edit, header_version: int | None = None) -> None:
+        """Copies `src` with its TOC edited by `edit(toc_dict)` (header CRC fixed up)."""
+        blob = src.read_bytes()
+        h = m360.inspect_m360(src).header
+        toc = json.loads(blob[h.toc_offset : h.toc_offset + h.toc_size])
+        edit(toc)
+        toc_bytes = json.dumps(toc, separators=(",", ":")).encode()
+        hdr = m360.HEADER_STRUCT.pack(
+            b"M360", header_version or toc["version"], 0, h.toc_offset, len(toc_bytes),
+            zlib.crc32(toc_bytes) & 0xFFFFFFFF, h.payload_align, h.toc_offset + len(toc_bytes), b"\x00" * 24)
+        dst.write_bytes(hdr + blob[64 : h.toc_offset] + toc_bytes)
+
+    def test_entry_crc32_is_verified_and_optional(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             game, _ = self._game(root)
-            info = m360.pack_m360(root / "a.m360", game_dir=game)
-            self.assertEqual(info.header.version, 1)
-            self.assertNotIn(b'"compression"', (root / "a.m360").read_bytes()[info.header.toc_offset :])
+            a = root / "a.m360"
+            info = m360.pack_m360(a, game_dir=game)
+            big = next(e for e in info.toc.entries if e.path == "big.ff")
+            # flipped payload byte: TOC CRC is intact, only the per-entry crc32 catches it
+            bad = bytearray(a.read_bytes())
+            bad[big.offset + 5] ^= 0xFF
+            (root / "bad.m360").write_bytes(bytes(bad))
+            with self.assertRaises(m360.M360Error) as ctx:
+                m360.verify_m360(root / "bad.m360")
+            self.assertIn("crc32 mismatch", ctx.exception.message.lower())
+            # archives without crc32 (older v2 writers) still verify
+            def strip(toc):
+                for e in toc["entries"]:
+                    e.pop("crc32", None)
+            self._rewrite_toc(root / "bad.m360", root / "nocrc.m360", strip)
+            self.assertTrue(all(e.crc32 is None for e in m360.verify_m360(root / "nocrc.m360").toc.entries))
+            # a legacy v1 archive (no compressed entries) still reads
+            self._rewrite_toc(root / "nocrc.m360", root / "legacy.m360", lambda t: t.__setitem__("version", 1))
+            self.assertEqual(m360.verify_m360(root / "legacy.m360").header.version, 1)
+            # out-of-range crc32 is a malformed TOC
+            self._rewrite_toc(a, root / "range.m360", lambda t: t["entries"][0].__setitem__("crc32", 1 << 32))
+            with self.assertRaises(m360.M360Error):
+                m360.inspect_m360(root / "range.m360")
+
+    def test_future_version_and_codec_give_forward_compat_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game, _ = self._game(root)
+            a = root / "a.m360"
+            m360.pack_m360(a, game_dir=game)
+            blob = bytearray(a.read_bytes())
+            struct.pack_into("<H", blob, 4, 3)
+            (root / "v3.m360").write_bytes(bytes(blob))
+            with self.assertRaises(m360.M360Error) as ctx:
+                m360.inspect_m360(root / "v3.m360")
+            self.assertEqual(ctx.exception.message, m360.forward_compat_message(3, "unknown"))
+            self.assertIn("requires a newer version of Metal360", ctx.exception.message)
+            self._rewrite_toc(a, root / "codec.m360", lambda t: t["entries"][0].__setitem__("compression", "zstd"))
+            with self.assertRaises(m360.M360Error) as ctx:
+                m360.verify_m360(root / "codec.m360")
+            self.assertEqual(
+                ctx.exception.message,
+                "This .m360 archive (version 2 / codec 'zstd') requires a newer version of Metal360")
+
+    def test_lzfse_unavailable_message(self) -> None:
+        with mock.patch.object(m360, "_libcompression", None):
+            self.assertFalse(m360.codec_available("lzfse"))
+            with self.assertRaises(m360.M360Error) as ctx:
+                m360._require_codec("lzfse")
+            self.assertIn("macOS", ctx.exception.message)
 
     def test_codecs_roundtrip_with_raw_fallback(self) -> None:
-        for codec in ("zlib", "lz4"):
+        for codec in ("zlib", "lz4", "lzfse"):
             if not m360.codec_available(codec):
                 continue
             with self.subTest(codec=codec), tempfile.TemporaryDirectory() as tmp:
@@ -659,7 +730,7 @@ class M360CompressionTests(unittest.TestCase):
             v1 = root / "v1.m360"
             m360.pack_m360(v1, game_dir=game, cover=root / "cover.png", shader_prebuild_dirs=[pre],
                            title_id="415608C3", display_name="T")
-            for codec in ("zlib", "lz4"):
+            for codec in ("zlib", "lz4", "lzfse"):
                 if not m360.codec_available(codec):
                     continue
                 with self.subTest(codec=codec):
@@ -674,7 +745,7 @@ class M360CompressionTests(unittest.TestCase):
                     self.assertEqual(ents["cover.png"].compression, "none")
                     self.assertEqual(ents["shader_prebuild/a.ios.metallib"].compression, "none")
                     m360.compress_m360(v2, back, compress="none")
-                    self.assertEqual(back.read_bytes(), v1.read_bytes())  # byte-for-byte v1 again
+                    self.assertEqual(back.read_bytes(), v1.read_bytes())  # byte-for-byte uncompressed again
             if m360.codec_available("lz4") and m360.codec_available("zlib"):
                 m360.compress_m360(root / "lz4.m360", root / "x.m360", compress="zlib")  # lz4 -> zlib
                 self.assertEqual({e.compression for e in m360.verify_m360(root / "x.m360").toc.entries} - {"none"}, {"zlib"})

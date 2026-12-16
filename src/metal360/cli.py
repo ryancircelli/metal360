@@ -213,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     cmo = cm.add_mutually_exclusive_group(required=True)
     cmo.add_argument("-o", "--out", type=Path, help="output .m360 path")
     cmo.add_argument("--in-place", action="store_true", help="replace the input atomically after verification")
-    cm.add_argument("--compress", choices=m360.CODECS, default="lz4", help="target codec (default lz4; none writes v1)")
+    cm.add_argument("--compress", choices=m360.CODECS, default="lz4", help="target codec (default lz4; lzfse is macOS-only; none still writes v2)")
     cm.add_argument("--block-size", type=int, default=m360.DEFAULT_BLOCK_SIZE, help="logical bytes per block (default 65536)")
     cm.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="threads for block compression")
 

@@ -1078,6 +1078,7 @@ final class RuntimeHostTests: XCTestCase {
         )
 
         let merged = try M360ArchiveMerger.merge(addonURL: addonURL, into: baseURL)
+        XCTAssertEqual(merged.version, 2, "every writer emits v2, even when merging legacy v1 inputs")
         XCTAssertEqual(merged.dlcCount, 1)
         XCTAssertEqual(merged.updateLabel, "TU2")
         XCTAssertEqual(merged.mounts, ["game", "update", "content"])

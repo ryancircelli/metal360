@@ -99,9 +99,9 @@ IMPORTS: list[tuple[str, int, str]] = [
     ("xam.xex", 0x0191, "XamInputGetState"),
 ]
 
-# M360 container constants (v1 uncompressed)
+# M360 container constants (v2; this demo stores every entry uncompressed)
 M360_MAGIC = b"M360"
-M360_VERSION = 1
+M360_VERSION = 2
 M360_FLAGS = 0
 M360_HEADER_SIZE = 64
 M360_ALIGN = 4096
@@ -1451,6 +1451,7 @@ def build_cleanroom_demo_m360_bytes() -> bytes:
                 "path": rel_path,
                 "offset": offset,
                 "size": len(data),
+                "crc32": zlib.crc32(data) & 0xFFFFFFFF,
             }
         )
 

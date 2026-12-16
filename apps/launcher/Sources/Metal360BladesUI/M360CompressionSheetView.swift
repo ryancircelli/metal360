@@ -29,7 +29,7 @@ public final class M360CompressionModel: ObservableObject {
         self.onFinished = onFinished
         if let current = try? M360NativeCompressor.currentCodec(at: archiveURL) {
             currentCodec = current
-            codec = current == .none ? .lz4 : .none
+            codec = current == .lz4 ? .none : .lz4
         }
     }
 
@@ -168,7 +168,7 @@ public struct M360CompressionSheetView: View {
     private var chooser: some View {
         BladeSectionHeader(title: "Rewrite as")
         BladeGroup {
-            ForEach(M360Codec.allCases, id: \.self) { codec in
+            ForEach(Self.choices(current: model.currentCodec), id: \.self) { codec in
                 BladeRow(icon: codec == model.codec ? "checkmark.circle.fill" : "circle", tint: accent,
                          title: Self.label(codec), isFocused: codec == model.codec, action: { model.codec = codec }) {
                     EmptyView()
@@ -180,7 +180,7 @@ public struct M360CompressionSheetView: View {
             model.start()
         }
         BladeCard {
-            Text("LZ4 is fastest to load. ZLIB is smaller but slower to read. Uncompressed restores the original file. The file is rewritten in place only after the new copy checks out, and needs free space for the copy. Keep the app open until it finishes.")
+            Text("LZ4 is fastest to load and is recommended. LZFSE is smaller and uses Apple's built-in compression. Uncompressed restores the original data. The file is rewritten in place only after the new copy checks out, and needs free space for the copy. Keep the app open until it finishes.")
                 .font(BladesTheme.font(12))
                 .foregroundStyle(BladesTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,11 +208,17 @@ public struct M360CompressionSheetView: View {
         }
     }
 
-    private static func label(_ codec: M360Codec) -> String {
+    /// LZ4 first (default), then LZFSE, then Uncompressed; ZLIB only shows up for archives already packed with it.
+    static func choices(current: M360Codec) -> [M360Codec] {
+        [.lz4, .lzfse, .none] + (current == .zlib ? [.zlib] : [])
+    }
+
+    static func label(_ codec: M360Codec) -> String {
         switch codec {
         case .none: return "Uncompressed"
-        case .lz4: return "LZ4 (fast)"
-        case .zlib: return "ZLIB (smaller)"
+        case .lz4: return "LZ4 (Recommended · Fastest)"
+        case .lzfse: return "LZFSE (Smaller · Apple Native)"
+        case .zlib: return "ZLIB (Legacy)"
         }
     }
 

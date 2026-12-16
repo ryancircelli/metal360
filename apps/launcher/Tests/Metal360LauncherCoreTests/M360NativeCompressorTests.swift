@@ -2,6 +2,7 @@
 
 import CryptoKit
 import Foundation
+@testable import Metal360BladesUI
 @testable import Metal360LauncherCore
 import XCTest
 
@@ -92,6 +93,33 @@ final class M360NativeCompressorTests: XCTestCase {
         return (headerVersion, obj["entries"] as! [[String: Any]], bytes)
     }
 
+    private static func crc(_ d: Data) -> Int { Int(M360HeaderReader.crc32(d)) }
+
+    /// Logical bytes of every uncompressed entry, keyed `mount:path`.
+    private func plainPayloads(_ url: URL) throws -> [String: Data] {
+        let (_, entries, bytes) = try readTOC(url)
+        var out: [String: Data] = [:]
+        for e in entries where e["compression"] == nil {
+            let off = e["offset"] as! Int, size = e["size"] as! Int
+            out["\(e["mount"] as! String):\(e["path"] as! String)"] = size == 0 ? Data() : bytes.subdata(in: off..<off + size)
+        }
+        return out
+    }
+
+    /// Rewrites `url`'s TOC through `edit` (and optionally the header version), fixing up size and CRC32.
+    private func rewriteTOC(_ url: URL, headerVersion: Int? = nil, edit: (inout [String: Any]) -> Void) throws {
+        let bytes = try Data(contentsOf: url)
+        let tocOffset = Int(bytes.subdata(in: 8..<16).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) })
+        var toc = try JSONSerialization.jsonObject(with: bytes.suffix(from: tocOffset)) as! [String: Any]
+        edit(&toc)
+        let tocData = try JSONSerialization.data(withJSONObject: toc, options: [.withoutEscapingSlashes, .sortedKeys])
+        var header = Data("M360".utf8) + le(UInt64(headerVersion ?? (toc["version"] as! Int)), 2) + le(0, 2)
+        header += le(UInt64(tocOffset), 8) + le(UInt64(tocData.count), 8)
+        header += le(UInt64(M360HeaderReader.crc32(tocData)), 4) + le(4096, 4) + le(UInt64(tocOffset + tocData.count), 8)
+        header += Data(count: 64 - header.count)
+        try (header + bytes.subdata(in: 64..<tocOffset) + tocData).write(to: url)
+    }
+
     private func blockWords(_ e: [String: Any], in bytes: Data) -> [UInt32] {
         let off = e["offset"] as! Int
         let n = bytes.subdata(in: off..<off + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
@@ -102,8 +130,8 @@ final class M360NativeCompressorTests: XCTestCase {
 
     // MARK: - Tests
 
-    func testCompressAndRoundTripBothCodecs() throws {
-        for codec in [M360Codec.lz4, .zlib] {
+    func testCompressAndRoundTripAllCodecs() throws {
+        for codec in [M360Codec.lz4, .lzfse, .zlib] {
             let url = try makeV1("\(codec.rawValue).m360")
             let original = try Data(contentsOf: url)
             let result = try M360NativeCompressor.run(url: url, codec: codec)
@@ -119,6 +147,8 @@ final class M360NativeCompressorTests: XCTestCase {
                 let path = e["path"] as! String
                 let mount = e["mount"] as! String
                 let size = e["size"] as! Int
+                let source = try XCTUnwrap(Self.items.first { $0.mount == mount && $0.path == path })
+                XCTAssertEqual(e["crc32"] as? Int, Self.crc(source.data), "\(path) crc32 of the logical bytes")
                 let compression = e["compression"] as? String ?? "none"
                 if mount == "meta" || size < 4096 || path.hasSuffix(".xex") {
                     XCTAssertEqual(compression, "none", path)
@@ -150,12 +180,85 @@ final class M360NativeCompressorTests: XCTestCase {
             try M360NativeCompressor.run(url: url, codec: codec)
             XCTAssertEqual(try Data(contentsOf: url), once)
 
-            // Back to v1: bit-for-bit identical to the original archive.
+            // Back to uncompressed: still v2, every payload restored byte for byte, checksums verify.
             let back = try M360NativeCompressor.run(url: url, codec: .none)
             XCTAssertEqual(back.compressedEntryCount, 0)
-            XCTAssertEqual(try Data(contentsOf: url), original, "\(codec) round trip must restore the exact v1 bytes")
-            XCTAssertEqual(try readTOC(url).version, 1)
+            XCTAssertEqual(try readTOC(url).version, 2)
+            XCTAssertEqual(try plainPayloads(url), Dictionary(uniqueKeysWithValues: Self.items.map { ("\($0.mount):\($0.path)", $0.data) }))
+            try M360NativeCompressor.verifyChecksums(at: url)
+            XCTAssertNotEqual(try Data(contentsOf: url), original, "the legacy v1 source is upgraded to v2 with crc32")
         }
+    }
+
+    func testUncompressedRewriteIsV2WithChecksumsAndIdempotent() throws {
+        let url = try makeV1()
+        XCTAssertEqual(try readTOC(url).version, 1) // the fixture is a legacy v1 archive without crc32
+        try M360NativeCompressor.verifyChecksums(at: url) // nothing recorded, nothing to fail
+        try M360NativeCompressor.run(url: url, codec: .none)
+        let (version, entries, _) = try readTOC(url)
+        XCTAssertEqual(version, 2)
+        XCTAssertTrue(entries.allSatisfy { $0["compression"] == nil && $0["crc32"] != nil })
+        let once = try Data(contentsOf: url)
+        try M360NativeCompressor.run(url: url, codec: .none)
+        XCTAssertEqual(try Data(contentsOf: url), once)
+    }
+
+    func testCorruptEntryIsCaughtByCRC32() throws {
+        let url = try makeV1()
+        try M360NativeCompressor.run(url: url, codec: .none)
+        var bytes = try Data(contentsOf: url)
+        let big = try XCTUnwrap(readTOC(url).entries.first { $0["path"] as? String == "big.txt" })
+        bytes[(big["offset"] as! Int) + 10] ^= 0xFF // payload only; the TOC checksum stays valid
+        try bytes.write(to: url)
+        XCTAssertThrowsError(try M360NativeCompressor.verifyChecksums(at: url)) {
+            guard case .verificationFailed(let why) = $0 as? M360CompressionError else { return XCTFail("\($0)") }
+            XCTAssertTrue(why.contains("big.txt"))
+        }
+        // Re-encoding refuses to copy a corrupt source forward.
+        XCTAssertThrowsError(try M360NativeCompressor.run(url: url, codec: .lz4)) {
+            guard case .invalidArchive(let why) = $0 as? M360CompressionError else { return XCTFail("\($0)") }
+            XCTAssertTrue(why.contains("CRC32 mismatch"))
+        }
+    }
+
+    func testFutureVersionAndCodecReportNewerVersionRequired() throws {
+        let url = try makeV1()
+        try M360NativeCompressor.run(url: url, codec: .none)
+
+        let future = dir.appendingPathComponent("future.m360")
+        try FileManager.default.copyItem(at: url, to: future)
+        try rewriteTOC(future) { $0["version"] = 3 }
+        let message = "This .m360 archive (version 3 / codec 'unknown') requires a newer version of Metal360"
+        XCTAssertThrowsError(try M360HeaderReader.readMetadata(at: future)) {
+            XCTAssertEqual($0 as? M360ReaderError, .requiresNewerVersion(version: 3, codec: "unknown"))
+            XCTAssertEqual($0.localizedDescription, message)
+        }
+        XCTAssertThrowsError(try M360NativeCompressor.run(url: future, codec: .lz4)) {
+            XCTAssertEqual($0 as? M360CompressionError, .requiresNewerVersion(version: 3, codec: "unknown"))
+            XCTAssertEqual($0.localizedDescription, message)
+        }
+
+        let codec = dir.appendingPathComponent("codec.m360")
+        try FileManager.default.copyItem(at: url, to: codec)
+        try rewriteTOC(codec) { toc in
+            var entries = toc["entries"] as! [[String: Any]]
+            entries[0]["compression"] = "zstd"
+            toc["entries"] = entries
+        }
+        let codecMessage = "This .m360 archive (version 2 / codec 'zstd') requires a newer version of Metal360"
+        XCTAssertThrowsError(try M360HeaderReader.readMetadata(at: codec)) {
+            XCTAssertEqual($0.localizedDescription, codecMessage)
+        }
+        XCTAssertThrowsError(try M360NativeCompressor.run(url: codec, codec: .lz4)) {
+            XCTAssertEqual($0.localizedDescription, codecMessage)
+        }
+    }
+
+    func testCRC32MatchesStandardVectorAndContinues() {
+        XCTAssertEqual(M360HeaderReader.crc32(Data("123456789".utf8)), 0xCBF4_3926)
+        let a = Data("hello ".utf8), b = Data("world".utf8)
+        XCTAssertEqual(M360HeaderReader.crc32(b, seed: M360HeaderReader.crc32(a)), M360HeaderReader.crc32(a + b))
+        XCTAssertEqual(M360HeaderReader.crc32(Data()), 0)
     }
 
     func testHeaderReaderReadsV2Archive() throws {
@@ -177,11 +280,33 @@ final class M360NativeCompressorTests: XCTestCase {
         XCTAssertEqual(summary.dlcs, v1Summary.dlcs)  // logical sizes, not stored sizes
         XCTAssertTrue(summary.hasCover)
 
-        // The Swift merger copies `size` bytes per entry, so it must refuse compressed archives.
+        // The merger carries compressed entries over verbatim, so merging into a compressed base keeps it valid.
         let addon = try makeV1("addon.m360")
-        XCTAssertThrowsError(try M360ArchiveMerger.merge(addonURL: addon, into: url)) {
-            XCTAssertEqual($0 as? M360ReaderError, .unsupportedVersion(2))
-        }
+        let merged = try M360ArchiveMerger.merge(addonURL: addon, into: url)
+        XCTAssertEqual(merged.version, 2)
+        try M360NativeCompressor.verify(url)
+        try M360NativeCompressor.verifyChecksums(at: url)
+    }
+
+    func testMergingCompressedAddonKeepsCompressionAndChecksums() throws {
+        let base = try makeV1("base.m360")
+        let addon = try makeV1("addon.m360")
+        try M360NativeCompressor.run(url: addon, codec: .lzfse)
+        try M360ArchiveMerger.merge(addonURL: addon, into: base)
+        let entries = try readTOC(base).entries
+        XCTAssertTrue(entries.contains { $0["compression"] as? String == "lzfse" && $0["crc32"] != nil })
+        try M360NativeCompressor.verify(base)
+        try M360NativeCompressor.verifyChecksums(at: base)
+        try M360NativeCompressor.run(url: base, codec: .none) // decodes the merged lzfse entries back to plain bytes
+        XCTAssertEqual(try plainPayloads(base)["game:big.txt"], Self.items[1].data)
+    }
+
+    func testCompressionSheetOffersLZ4FirstThenLZFSEThenUncompressed() {
+        XCTAssertEqual(M360CompressionSheetView.choices(current: .none), [.lz4, .lzfse, .none])
+        XCTAssertEqual(M360CompressionSheetView.choices(current: .zlib), [.lz4, .lzfse, .none, .zlib])
+        XCTAssertEqual(M360CompressionSheetView.label(.lz4), "LZ4 (Recommended · Fastest)")
+        XCTAssertEqual(M360CompressionSheetView.label(.lzfse), "LZFSE (Smaller · Apple Native)")
+        XCTAssertEqual(M360CompressionSheetView.label(.none), "Uncompressed")
     }
 
     func testExecutableSha256FromFolderAndArchive() throws {
@@ -210,7 +335,10 @@ final class M360NativeCompressorTests: XCTestCase {
         try M360NativeCompressor.run(url: url, codec: .lz4, blockSize: 16384)
         XCTAssertTrue(try readTOC(url).entries.contains { $0["block_size"] as? Int == 16384 })
         try M360NativeCompressor.run(url: url, codec: .none)
-        XCTAssertEqual(try Data(contentsOf: url), original)
+        XCTAssertEqual(try readTOC(url).version, 2)
+        XCTAssertFalse(try readTOC(url).entries.contains { $0["compression"] != nil })
+        XCTAssertEqual(try plainPayloads(url), Dictionary(uniqueKeysWithValues: Self.items.map { ("\($0.mount):\($0.path)", $0.data) }))
+        XCTAssertNotEqual(try Data(contentsOf: url), original) // v2 with crc32 now
     }
 
     func testProgressReportsTotalsAndSavings() throws {
@@ -291,7 +419,7 @@ final class M360NativeCompressorTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: root.appendingPathComponent("src/metal360/m360.py").path) else {
             throw XCTSkip("repository sources not found")
         }
-        for codec in [M360Codec.lz4, .zlib, .none] {
+        for codec in [M360Codec.lz4, .lzfse, .zlib, .none] {
             let url = try makeV1("py-\(codec.rawValue).m360")
             try M360NativeCompressor.run(url: url, codec: codec == .none ? .lz4 : codec)
             if codec == .none { try M360NativeCompressor.run(url: url, codec: .none) }
