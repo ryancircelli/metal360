@@ -44,6 +44,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Metal360 uses Bluetooth to detect and connect wireless game controllers during play.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_metal360link._udp</string>

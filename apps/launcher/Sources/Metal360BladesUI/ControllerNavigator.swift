@@ -497,13 +497,16 @@ public final class BladesLauncherViewModel: ObservableObject {
 
     public func previousBlade() {
         guard !isGameHostPresented else { return }
-        // Games is the first dashboard blade; `.home` folds into it.
-        selectBlade(selectedBlade.previous() == .home ? .games : selectedBlade.previous())
+        let order = BladeTab.dashboardBlades
+        let current = order.firstIndex(of: selectedBlade.dashboardBlade) ?? 0
+        selectBlade(order[(current - 1 + order.count) % order.count])
     }
 
     public func nextBlade() {
         guard !isGameHostPresented else { return }
-        selectBlade(selectedBlade.next())
+        let order = BladeTab.dashboardBlades
+        let current = order.firstIndex(of: selectedBlade.dashboardBlade) ?? 0
+        selectBlade(order[(current + 1) % order.count])
     }
 
     public func selectCard(at index: Int) {
