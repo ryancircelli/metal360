@@ -46,7 +46,7 @@ struct AchievementsSheetView: View {
                                     Spacer()
                                     Text("\(item.gamerscore) pts")
                                         .font(BladesTheme.font(15, .semibold))
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(BladesTheme.accentInk(accent))
                                 }
                                 if !item.detail.isEmpty {
                                     Text(item.detail)

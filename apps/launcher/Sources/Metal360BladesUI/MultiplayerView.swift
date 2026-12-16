@@ -71,7 +71,7 @@ public struct MultiplayerView: View {
                 if let room = client.roomCode {
                     Text(room)
                         .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(BladesTheme.accentInk(accent))
                         .textSelection(.enabled)
                     Text(statusLine).font(.system(size: 12, design: .monospaced)).foregroundStyle(BladesTheme.textSecondary)
                     BladeActionButton("Leave Room", systemImage: "xmark.circle", accent: accent, isPrimary: false) { client.disconnect() }

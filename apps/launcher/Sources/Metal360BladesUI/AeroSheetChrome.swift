@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Shared chrome for every sheet and subscreen, so they read as part of the dashboard: the hub's sunlit sky and
 /// silver floor behind everything, a glossy header bar in the hub's deep colour, and white Avenir type.
-/// Content sits on `BladeCard` / `BladeGroup` smoky glass (6 pt corners) and uses `BladeActionButton` gels.
+/// Content sits on `BladeCard` / `BladeGroup` frosted pearl glass (6 pt corners, dark slate ink) and uses
+/// `BladeActionButton` gels and pearl-chrome secondary buttons.
 extension View {
     /// Sunlit sky and silver floor behind this view, with a glossy header bar carrying `title` and optional
     /// leading / trailing buttons. Apply to the content *inside* a `NavigationStack`. The system navigation bar is
@@ -32,16 +33,9 @@ extension View {
     func aeroBackdrop(_ blade: BladeTab = .games) -> some View {
         background { AeroBackdrop(blade: blade, horizon: 0.62, parallax: 0).ignoresSafeArea() }
             .preferredColorScheme(.dark)
+            // Sheets inherit the presenter's environment; one opened from inside pearl glass must not stay light.
+            .environment(\.colorScheme, .dark)
             .tint(BladesTheme.accent(for: blade))
-    }
-
-    /// A row in a `Form` or `List`: smoky glass instead of the system's flat grey cell.
-    func aeroListRow() -> some View {
-        listRowBackground(
-            Rectangle().fill(BladesTheme.gunmetal)
-        )
-        .listRowSeparatorTint(Color.white.opacity(0.14))
-        .foregroundStyle(BladesTheme.textPrimary)
     }
 }
 
@@ -53,6 +47,8 @@ private struct AeroSheetStyle: ViewModifier {
             .scrollContentBackground(.hidden)
             .background { AeroBackdrop(blade: blade, horizon: 0.62, parallax: 0).ignoresSafeArea() }
             .preferredColorScheme(.dark)
+            // Sheets inherit the presenter's environment; one opened from inside pearl glass must not stay light.
+            .environment(\.colorScheme, .dark)
             .tint(BladesTheme.accent(for: blade))
     }
 }
@@ -123,7 +119,7 @@ struct AeroProgressBar: View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                shape.fill(Color.black.opacity(0.45))
+                shape.fill(BladesTheme.adaptive(dark: Color.black.opacity(0.45), light: BladesTheme.panelTextSecondary.opacity(0.18)))
                 shape.fill(BladesTheme.jewelFill(accent))
                     .overlay(shape.fill(LinearGradient(stops: [.init(color: Color.white.opacity(0.5), location: 0),
                                                                .init(color: .clear, location: 0.5)],

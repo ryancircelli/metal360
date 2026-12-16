@@ -865,7 +865,8 @@ private enum AppStoreSlideRenderer {
             }
         }
         .padding(14)
-        .background(Color(red: 0.047, green: 0.062, blue: 0.088))
+        // The Games hub's sunlit sky, so the pearl glass cards sit on the same backdrop as in the app.
+        .background(LinearGradient(colors: BladesTheme.sky(for: .games), startPoint: .top, endPoint: .bottom))
 
         return snapshotSwiftUIView(
             deck,

@@ -4,15 +4,34 @@ import Metal360LauncherCore
 import SwiftUI
 
 /// Original clean-room palette for the Metal360 dashboard: a sunlit glossy "aero" look. Each hub has its own sky
-/// over a shared reflective silver floor; content sits on smoky glass or on lime glass cards.
+/// over a shared reflective silver floor; content sits on frosted pearl glass or on lime glass cards.
 public enum BladesTheme {
     /// Dark backdrop for sheets presented over the dashboard.
     public static let canvasBackground = Color(hex: 0x0B0F0D)
     public static let panelBackground = Color(hex: 0x121714)
     public static let cardBackground = Color(hex: 0x182019)
-    public static let cardBorder = Color.white.opacity(0.18)
-    public static let textPrimary = Color.white
-    public static let textSecondary = Color.white.opacity(0.80)
+    public static let cardBorder = adaptive(dark: Color.white.opacity(0.18), light: Color(hex: 0x1A2E42).opacity(0.16))
+    /// Recessed well for logs and URLs: dark over the sky, milky white inside pearl glass.
+    static let well = adaptive(dark: Color.black.opacity(0.55), light: Color.white.opacity(0.62))
+    /// Etched groove between rows on pearl glass; `GlassDivider` lays a white highlight under it.
+    public static let panelDivider = Color(hex: 0x1A2E42).opacity(0.12)
+    /// Body text. White over the sky (dark appearance); deep slate ink inside frosted pearl glass, which switches
+    /// its contents to the light appearance.
+    public static let textPrimary = adaptive(dark: .white, light: panelTextPrimary)
+    public static let textSecondary = adaptive(dark: Color.white.opacity(0.80), light: panelTextSecondary)
+
+    /// Ink on frosted pearl glass and pearl-chrome buttons: about 15:1 and 7.5:1 on the glass.
+    public static let panelTextPrimary = Color(hex: 0x13202C)
+    public static let panelTextSecondary = Color(hex: 0x3D5164)
+
+    /// `light` in the light appearance, else `dark`; SwiftUI resolves it against the view's `colorScheme`.
+    static func adaptive(dark: Color, light: Color) -> Color {
+        #if canImport(UIKit)
+        Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(light) : UIColor(dark) })
+        #else
+        Color(NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? NSColor(light) : NSColor(dark) })
+        #endif
+    }
 
     /// Leaf green (Games, toggles); `emeraldGlow` is its sunlit highlight.
     public static let emerald = Color(hex: 0x5CC81A)
@@ -72,25 +91,49 @@ public enum BladesTheme {
         }
     }
 
+    /// Accent-coloured text: the accent over the sky, a deep shade of it (at least 4.5:1) inside pearl glass.
+    static func accentInk(_ accent: Color) -> Color {
+        let deep: Color
+        switch accent {
+        case emerald: deep = Color(hex: 0x2F730B)
+        case cobalt: deep = Color(hex: 0x1D5EA8)
+        case cyan: deep = Color(hex: 0x0E5F75)
+        case amber: deep = Color(hex: 0x8A5508)
+        default: deep = panelTextPrimary
+        }
+        return adaptive(dark: accent, light: deep)
+    }
+
     /// Text on a `jewelFill`. White everywhere; the drop shadow from `aeroText()` keeps it legible on the bright tops.
     public static func onJewel(_ accent: Color) -> Color { .white }
 
     /// Floor seen past the sky's edge: the same reflective silver everywhere.
     public static let obsidian = Color(hex: 0x63666B)
 
-    /// Smoky translucent glass behind lists and cards; the sky and floor tint it from behind.
-    public static let gunmetal = LinearGradient(
-        colors: [Color(hex: 0x18222A).opacity(0.84), Color(hex: 0x18222A).opacity(0.80)],
+    /// Frosted pearl glass behind lists and cards: milky white to cool pearl, the sky faintly showing through.
+    public static let frostedPearl = LinearGradient(stops: [
+        .init(color: Color.white.opacity(0.84), location: 0),
+        .init(color: Color(hex: 0xEAF1F7).opacity(0.76), location: 0.5),
+        .init(color: Color(hex: 0xD5E1EC).opacity(0.82), location: 1),
+    ], startPoint: .top, endPoint: .bottom)
+
+    /// Inner specular rim of the glass: bright at the top, softer down the sides.
+    public static let hairline = LinearGradient(
+        colors: [Color.white.opacity(0.92), Color.white.opacity(0.45)],
         startPoint: .top,
         endPoint: .bottom
     )
 
-    /// Glass rim: a bright top edge fading down the sides.
-    public static let hairline = LinearGradient(
-        colors: [Color.white.opacity(0.65), Color.white.opacity(0.10)],
-        startPoint: .top,
-        endPoint: .bottom
-    )
+    /// Outer cool steel edge of a glass panel.
+    static let glassEdge = Color(hex: 0x2B4359).opacity(0.28)
+
+    /// Pearl-chrome secondary button: two-tier wet gloss split at the middle.
+    static let pearlChrome = LinearGradient(stops: [
+        .init(color: Color(hex: 0xFFFFFF), location: 0),
+        .init(color: Color(hex: 0xEFF4F8), location: 0.45),
+        .init(color: Color(hex: 0xD5E0EA), location: 0.50),
+        .init(color: Color(hex: 0xE4ECF3), location: 1),
+    ], startPoint: .top, endPoint: .bottom)
 
     /// Lime glass card: a sunlit chartreuse top deepening into a dark forest-green footer band for the title.
     /// Used for every game card, so a library reads as one set; real cover art is drawn over it.
@@ -520,27 +563,46 @@ struct HubUnderline: View {
     }
 }
 
+/// White type over the sky gets a soft drop shadow; dark ink on pearl glass gets a crisp white emboss instead.
+private struct AeroTextShadow: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        scheme == .light
+            ? content.shadow(color: .white.opacity(0.7), radius: 0, x: 0, y: 1)
+            : content.shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+    }
+}
+
 extension View {
-    /// The soft drop shadow that keeps white text legible on a bright sky.
+    /// The soft drop shadow that keeps white text legible on a bright sky (an emboss on pearl glass).
     func aeroText() -> some View {
-        shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+        modifier(AeroTextShadow())
     }
 
-    /// Smoky translucent glass with a glossy top strip and a bright rim, in tight `cornerRadius` corners.
+    /// White type on a coloured gel, even inside pearl glass: the gel keeps the dark appearance.
+    func onGel() -> some View {
+        environment(\.colorScheme, .dark)
+    }
+
+    /// Frosted pearl glass with a wet top highlight and a double bevel, in tight `cornerRadius` corners.
+    /// Its contents take the light appearance, so `textPrimary` turns to dark ink and system controls render light.
     func aeroGlass(cornerRadius: CGFloat = 6) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background {
-            ZStack {
-                shape.fill(BladesTheme.gunmetal)
-                shape.fill(LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0.16), location: 0),
-                    .init(color: Color.white.opacity(0.05), location: 0.42),
-                    .init(color: .clear, location: 0.43),
-                ], startPoint: .top, endPoint: .bottom))
+        return environment(\.colorScheme, .light)
+            .background {
+                ZStack {
+                    shape.fill(BladesTheme.frostedPearl)
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: Color.white.opacity(0.65), location: 0),
+                        .init(color: Color.white.opacity(0.18), location: 0.42),
+                        .init(color: .clear, location: 0.42),
+                    ], startPoint: .top, endPoint: .bottom))
+                }
             }
-        }
-        .overlay(shape.strokeBorder(BladesTheme.hairline, lineWidth: 1))
-        .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+            .overlay(shape.strokeBorder(BladesTheme.hairline, lineWidth: 1).padding(0.8))
+            .overlay(shape.strokeBorder(BladesTheme.glassEdge, lineWidth: 0.8))
+            .shadow(color: Color(hex: 0x102438).opacity(0.18), radius: 10, y: 5)
     }
 
     /// A faded mirror image of this view on the floor just below it (drawn outside its frame; leave room under it).
@@ -867,7 +929,7 @@ public struct BrushedGrain: View {
 
 // MARK: - Shared controls
 
-/// Smoky glass panel; highlighted cards get a rim in `accent`.
+/// Frosted pearl glass panel; highlighted cards get a rim in `accent`.
 public struct BladeCard<Content: View>: View {
     private let accent: Color?
     private let isHighlighted: Bool
@@ -935,25 +997,39 @@ public struct BladeActionButton: View {
                     .font(BladesTheme.font(15, .bold))
                     .lineLimit(1)
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(isPrimary ? Color.white : BladesTheme.panelTextPrimary)
             .aeroText()
+            .environment(\.colorScheme, isPrimary ? .dark : .light)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 44)
             .background {
-                ZStack {
-                    shape.fill(isPrimary ? AnyShapeStyle(BladesTheme.jewelFill(accent)) : AnyShapeStyle(BladesTheme.gunmetal))
-                    // Glass highlight: a bright gel across the top half with a crisp lower edge.
-                    shape.fill(LinearGradient(stops: [
-                        .init(color: Color.white.opacity(isPrimary ? 0.58 : 0.18), location: 0),
-                        .init(color: Color.white.opacity(isPrimary ? 0.08 : 0.04), location: 0.45),
-                        .init(color: .clear, location: 0.46),
-                    ], startPoint: .top, endPoint: .bottom))
+                if isPrimary {
+                    ZStack {
+                        shape.fill(BladesTheme.jewelFill(accent))
+                        // Glass highlight: a bright gel across the top half with a crisp lower edge.
+                        shape.fill(LinearGradient(stops: [
+                            .init(color: Color.white.opacity(0.58), location: 0),
+                            .init(color: Color.white.opacity(0.08), location: 0.45),
+                            .init(color: .clear, location: 0.46),
+                        ], startPoint: .top, endPoint: .bottom))
+                    }
+                } else {
+                    shape.fill(BladesTheme.pearlChrome)
                 }
             }
-            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .shadow(color: .black.opacity(0.28), radius: 5, y: 3)
+            .overlay {
+                if isPrimary {
+                    shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                } else {
+                    // White inner top bevel inside a cool steel border.
+                    shape.strokeBorder(LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .top, endPoint: .center),
+                                       lineWidth: 1).padding(1)
+                    shape.strokeBorder(Color(hex: 0x5B7186).opacity(0.45), lineWidth: 1)
+                }
+            }
+            .shadow(color: .black.opacity(isPrimary ? 0.28 : 0.14), radius: isPrimary ? 5 : 4, y: isPrimary ? 3 : 2)
             .opacity(isDisabled ? 0.45 : 1.0)
             .contentShape(shape)
         }
@@ -1022,6 +1098,7 @@ struct BladeRow<Trailing: View>: View {
                                                           .init(color: .clear, location: 0.5)],
                                                   startPoint: .top, endPoint: .bottom)))
                 .overlay(tile.strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75))
+                .onGel()
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -1074,7 +1151,18 @@ struct BladeChevron: View {
     }
 }
 
-/// Group of rows on one smoky glass panel.
+/// Etched glass divider: a faint ink groove over a 1 px white highlight.
+struct GlassDivider: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            BladesTheme.panelDivider.frame(height: 1)
+            Color.white.opacity(0.75).frame(height: 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Group of rows on one frosted pearl glass panel.
 struct BladeGroup<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -1097,7 +1185,7 @@ struct OverrideBadge: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(isCustom ? AnyShapeStyle(BladesTheme.jewelFill(BladesTheme.emerald)) : AnyShapeStyle(Color.white.opacity(0.12))))
+                .fill(isCustom ? AnyShapeStyle(BladesTheme.jewelFill(BladesTheme.emerald)) : AnyShapeStyle(BladesTheme.textSecondary.opacity(0.12))))
             .accessibilityLabel(isCustom ? "Custom for this game" : "Uses the default\(defaultValue.map { ", \($0)" } ?? "")")
     }
 }

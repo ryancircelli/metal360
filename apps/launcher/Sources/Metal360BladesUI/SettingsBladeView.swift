@@ -196,6 +196,7 @@ public struct SettingsBladeView: View {
                 ForEach(ExecutionEngineMode.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.menu)
+            .tint(BladesTheme.accentInk(BladesTheme.amber))
         }
         #if os(macOS)
         SettingPickerRow(icon: "folder.fill", tint: BladesTheme.silver, title: "Games Folder") {

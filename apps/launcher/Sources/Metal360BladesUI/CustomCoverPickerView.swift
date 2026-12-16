@@ -141,7 +141,7 @@ public struct CustomCoverPickerView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                                .strokeBorder(BladesTheme.cardBorder, lineWidth: 1)
                         )
 
                         if hasCustomCover {
@@ -232,6 +232,7 @@ public struct CustomCoverPickerView: View {
             }
             .foregroundStyle(Color.white)
             .aeroText()
+            .onGel()
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 44)

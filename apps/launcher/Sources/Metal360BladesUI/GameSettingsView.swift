@@ -252,7 +252,7 @@ public struct GameSettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                            .strokeBorder(BladesTheme.cardBorder, lineWidth: 1)
                     )
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -302,7 +302,7 @@ public struct GameSettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Label("macOS Bundle • v\(liveGame.version)", systemImage: "macstudio.fill")
                     .font(BladesTheme.font(11, .semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(BladesTheme.accentInk(accent))
                 Text(bundleURL.path)
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(BladesTheme.textSecondary)
@@ -324,7 +324,7 @@ public struct GameSettingsView: View {
                     if let m360 = liveGame.m360Metadata {
                         Text(m360.badgeSummary)
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(accent)
+                            .foregroundStyle(BladesTheme.accentInk(accent))
                             .lineLimit(2)
                     } else if let size = fileSize(at: assetsURL) {
                         Text(M360ArchiveMetadata.formatByteCount(size))
@@ -366,7 +366,7 @@ public struct GameSettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // Frame Generation (2x)
                 VStack(alignment: .leading, spacing: 6) {
@@ -388,7 +388,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // Execution mode (Native AOT vs Universal Zero-JIT VM)
                 VStack(alignment: .leading, spacing: 6) {
@@ -410,7 +410,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // MetalFX Upscaling + Metal render scale
                 VStack(alignment: .leading, spacing: 6) {
@@ -443,7 +443,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -463,7 +463,7 @@ public struct GameSettingsView: View {
                         .foregroundStyle(BladesTheme.textSecondary)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // Precompile Shaders Before Play
                 VStack(alignment: .leading, spacing: 6) {
@@ -482,7 +482,7 @@ public struct GameSettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // Render Scale
                 VStack(alignment: .leading, spacing: 6) {
@@ -503,7 +503,7 @@ public struct GameSettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                GlassDivider()
 
                 // Shader Cache Status & Actions
                 VStack(alignment: .leading, spacing: 10) {
@@ -789,7 +789,7 @@ public struct GameSettingsView: View {
                 if let m360 = liveGame.m360Metadata {
                     Text(m360.badgeSummary)
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(BladesTheme.accentInk(accent))
                 } else {
                     Text("This game needs its .m360 archive before it can play.")
                         .font(BladesTheme.font(12))
@@ -972,7 +972,7 @@ public struct GameSettingsView: View {
     private func badgePill(_ text: String, tint: Color) -> some View {
         Text(text)
             .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(BladesTheme.textPrimary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(tint.opacity(0.24)))

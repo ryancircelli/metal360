@@ -115,8 +115,8 @@ public struct TVModeAndControllersView: View {
             if !slot.isEmpty && slot.slot > 0 {
                 Button("Swap to P1") { pads.moveToP1(slot.slot) }
                     .buttonStyle(.bordered)
-                    .tint(accent)
-                    .font(BladesTheme.font(12))
+                    .tint(BladesTheme.accentInk(accent))
+                    .font(BladesTheme.font(12, .semibold))
             }
             if slot.slot < ControllerSlotAssigner.maxPlayers - 1 {
                 Button { pads.swap(slot.slot, slot.slot + 1) } label: {

@@ -127,7 +127,7 @@ public struct TouchLayoutEditorView: View {
                             .font(BladesTheme.font(11, .medium))
                             .foregroundStyle(
                                 editorState.isUsingPerGameOverride(currentProfile: profile)
-                                    ? BladesTheme.accent(for: .games)
+                                    ? BladesTheme.accentInk(BladesTheme.accent(for: .games))
                                     : BladesTheme.textSecondary
                             )
                             .lineLimit(2)
@@ -152,6 +152,7 @@ public struct TouchLayoutEditorView: View {
                 )) {
                     ForEach(TouchLayoutPreset.allCases) { Text($0.displayName).tag($0) }
                 }
+                .tint(BladesTheme.accentInk(BladesTheme.accent(for: .games)))
 
                 labeledSlider("Opacity", value: $profile.opacity, in: TouchLayoutProfile.opacityRange)
                 labeledSlider("Scale", value: $profile.scale, in: TouchLayoutProfile.scaleRange)
@@ -163,6 +164,7 @@ public struct TouchLayoutEditorView: View {
                 Picker("Gyro Aim", selection: $profile.gyroMode) {
                     ForEach(GyroAimMode.allCases) { Text($0.displayName).tag($0) }
                 }
+                .tint(BladesTheme.accentInk(BladesTheme.accent(for: .games)))
                 if profile.gyroMode != .off {
                     labeledSlider("Sensitivity", value: $profile.gyroSensitivity, in: GyroAimProcessor.sensitivityRange)
                     Toggle("Invert Y", isOn: $profile.gyroInvertY)

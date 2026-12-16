@@ -152,6 +152,8 @@ public struct BladesDashboardView: View {
             .animation(.spring(response: 0.42, dampingFraction: 0.86), value: active)
         }
         .modifier(HubSwipe(drag: drag, onSwipe: step))
+        // A hub opened any way (swipe, tap, controller) starts centred.
+        .onChange(of: active) { _, _ in drag.x = 0 }
     }
 
     /// Moves `delta` hubs along, looping round both ends; the new hub slides in from the side the swipe came from.
@@ -162,6 +164,7 @@ public struct BladesDashboardView: View {
 
     private func open(_ blade: BladeTab, forward: Bool) {
         guard blade != active else { return }
+        drag.x = 0
         self.forward = forward
         viewModel.selectBlade(blade)
     }
@@ -421,7 +424,7 @@ public struct BladesDashboardView: View {
             Label(viewModel.connectedControllerName ?? "Controller", systemImage: "gamecontroller.fill")
                 .font(BladesTheme.font(11, .semibold))
                 .lineLimit(1)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(BladesTheme.textPrimary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .aeroGlass(cornerRadius: 5)
@@ -503,22 +506,27 @@ public struct BladesDashboardView: View {
 
 /// The dashboard's sideways swipe. The hub follows the finger; a long drag or a quick flick moves one hub.
 /// Its gesture state lives here, so each drag tick re-runs only this modifier and the views reading `drag.x`.
+///
+/// `tracking` is the only writer of `drag.x` while a finger is down. Gesture state always returns to 0 when the
+/// gesture ends or is cancelled (a scroll view or toggle taking the touch), so the hub can never stay off-centre.
 private struct HubSwipe: ViewModifier {
     let drag: SwipeDrag
     let onSwipe: (Int) -> Void
     @GestureState private var tracking: CGFloat = 0
+
+    /// Furthest the hub follows the finger before the swipe commits.
+    static let reach: CGFloat = 220
+    private static let settle = Animation.spring(response: 0.32, dampingFraction: 0.86)
 
     func body(content: Content) -> some View {
         content
             .simultaneousGesture(
                 DragGesture(minimumDistance: 14)
                     .updating($tracking) { value, state, _ in
-                        if let dx = Self.sideways(value) { state = dx }
-                    }
-                    .onChanged { value in
-                        if let dx = Self.sideways(value) { drag.x = dx }
+                        if let dx = Self.sideways(value) { state = Self.clamped(dx) }
                     }
                     .onEnded { value in
+                        withAnimation(Self.settle) { drag.x = 0 }
                         guard let dx = Self.sideways(value) else { return }
                         let flick = value.predictedEndTranslation.width
                         if abs(dx) > 60 || (abs(flick) > 140 && (flick < 0) == (dx < 0)) {
@@ -526,11 +534,16 @@ private struct HubSwipe: ViewModifier {
                         }
                     }
             )
-            // Spring back when the drag ends, or is cancelled when a scroll view takes the touch.
             .onChange(of: tracking) { _, x in
-                if x == 0 { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { drag.x = 0 } }
+                if x == 0 {
+                    withAnimation(Self.settle) { drag.x = 0 }
+                } else {
+                    drag.x = x
+                }
             }
     }
+
+    static func clamped(_ dx: CGFloat) -> CGFloat { min(max(dx, -reach), reach) }
 
     /// The drag's sideways travel, when it is clearly sideways rather than a scroll.
     private static func sideways(_ value: DragGesture.Value) -> CGFloat? {

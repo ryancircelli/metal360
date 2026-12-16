@@ -37,7 +37,7 @@ public struct SplitScreenBladeView: View {
                         viewportPreviewGrid(copies: viewModel.settings.splitScreen.copies)
                     }
 
-                    Divider().overlay(Color.white.opacity(0.12))
+                    GlassDivider()
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Copy Count (2–4 Players)")

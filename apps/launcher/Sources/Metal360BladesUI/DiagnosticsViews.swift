@@ -114,8 +114,8 @@ struct DiagnosticTailView: View {
                 .padding(8)
             }
             .frame(maxHeight: maxHeight)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.55)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BladesTheme.well))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(BladesTheme.cardBorder, lineWidth: 1))
             .onAppear { proxy.scrollTo(lines.count - 1, anchor: .bottom) }
         }
     }

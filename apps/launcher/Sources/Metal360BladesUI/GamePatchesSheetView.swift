@@ -185,7 +185,7 @@ public struct GamePatchesSheetView: View {
                         HStack(spacing: 8) {
                             Text(canonicalTitleID)
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(BladesTheme.accentInk(accent))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(accent.opacity(0.16)))
@@ -257,7 +257,7 @@ public struct GamePatchesSheetView: View {
                 .foregroundStyle(BladesTheme.textSecondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white.opacity(0.10)))
+                .background(Capsule().fill(BladesTheme.cardBorder))
         }
     }
 
@@ -330,7 +330,7 @@ public struct GamePatchesSheetView: View {
             HStack(spacing: 8) {
                 Image(systemName: category.systemImage)
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(BladesTheme.accentInk(accent))
                 Text(category.displayTitle)
                     .font(BladesTheme.font(14, .bold))
                     .foregroundStyle(BladesTheme.textPrimary)
@@ -340,7 +340,7 @@ public struct GamePatchesSheetView: View {
                     .foregroundStyle(BladesTheme.textSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                    .background(Capsule().fill(BladesTheme.cardBorder))
             }
             .padding(.horizontal, 4)
 
@@ -435,7 +435,7 @@ public struct GamePatchesSheetView: View {
                 .foregroundStyle(BladesTheme.textSecondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white.opacity(0.10)))
+                .background(Capsule().fill(BladesTheme.cardBorder))
         }
     }
 

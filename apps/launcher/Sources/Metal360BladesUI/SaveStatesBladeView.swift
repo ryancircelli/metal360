@@ -224,7 +224,7 @@ public struct SaveStatesBladeView: View {
                         } label: {
                             Image(systemName: "ellipsis.circle.fill")
                                 .font(.system(size: 22))
-                                .foregroundStyle(BladesTheme.silver)
+                                .foregroundStyle(BladesTheme.textSecondary)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
